@@ -28,6 +28,7 @@ Test range controls:
 | Brakes (hold) | B | X |
 | Gear up or down | G | D-pad up |
 | Hook up or down | K | D-pad down |
+| Fire a missile | Space | B |
 | Hardcore (assists off) on and off | H | |
 | Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
 | Fly again after a crash | R | A or Start |
@@ -44,6 +45,13 @@ and hands off holds the flight path: fly the approach at the approach angle of
 attack (12° on the light fighter), flare by raising the nose to it, and hold
 it off until the wheels touch. Lower the hook for the carrier and fly into the
 deck without a flare.
+
+Each jet carries a magazine of its own base missile: 4 on the light fighter, 6
+on the heavy interceptor. A missile drops off its rail, lights its motor and,
+until Stage 8 gives it a seeker, flies straight along the line your nose was
+pointing. Fired fast and high it reaches about 6 km; slow and low, about 2 km.
+Empty the magazine and nothing fires until it's full again, 3 s for every
+missile it holds.
 
 Three target drones (red) fly over the airfield: a steady turn, a jinking
 target to the north and a straight runner to the east. Each is flown by a

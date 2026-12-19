@@ -320,5 +320,14 @@
 			"name": "centreline",
 			"position_m": [0, -0.7, 0.2]
 		}
+	],
+	"base_missile": "light_fighter_base",
+	"magazine": 4,
+	"missile_reload_s": 3.0,
+	"missile_rails_m": [
+		[-5.4, -0.25, 2.0],
+		[5.4, -0.25, 2.0],
+		[-3.6, -0.6, 1.0],
+		[3.6, -0.6, 1.0]
 	]
 }

@@ -7,9 +7,23 @@ const SimInput = preload("res://sim/sim_input.gd")
 const Terrain = preload("res://sim/world/terrain.gd")
 const Structures = preload("res://sim/world/structures.gd")
 const WindField = preload("res://sim/air/wind_field.gd")
+const Missile = preload("res://sim/bodies/missile.gd")
+const MissileType = preload("res://sim/bodies/missile_type.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+
+const MISSILES_FILE: String = "res://data/missiles/missiles.json"
 
 var tick: int = 0
 var jets: Array = []
+## Missiles in flight, in the order they were fired.
+var missiles: Array = []
+## Missile types, in the order jets brought them into the world. A missile's
+## state names its type by its place in this list.
+var missile_types: Array = []
+## How each missile that ended in the last tick ended: one Dictionary each,
+## with the missile as it was when it ended.
+var missile_ends: Array = []
+var next_missile_id: int = 1
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -17,6 +31,8 @@ var structures: RefCounted = Structures.new()
 ## Wind by altitude: calm until a map's weather is loaded.
 var wind: RefCounted = WindField.new()
 var _flat_inputs := PackedFloat32Array()
+var _jet_from := PackedVector3Array()
+var _missile_catalog: Dictionary = {}
 
 
 func _init() -> void:
@@ -27,7 +43,34 @@ func _init() -> void:
 func add_jet(jet: RefCounted) -> int:
 	jets.append(jet)
 	_flat_inputs.resize(jets.size() * SimInput.FIELDS)
+	_jet_from.resize(jets.size())
+	if jet.base_missile != "":
+		jet.missile_type = missile_type_index(jet.base_missile)
 	return jets.size() - 1
+
+
+## The place of a missile type in missile_types, loading it from the missile
+## data the first time a jet brings it.
+func missile_type_index(type_id: String) -> int:
+	for i in missile_types.size():
+		if missile_types[i].id == type_id:
+			return i
+	if _missile_catalog.is_empty():
+		_missile_catalog = DataFiles.load_json(MISSILES_FILE)
+	assert(_missile_catalog.has(type_id), "No missile '%s' in %s" % [type_id, MISSILES_FILE])
+	missile_types.append(MissileType.new().configure(type_id, _missile_catalog[type_id]))
+	return missile_types.size() - 1
+
+
+## Puts a missile in flight. Jets fire through their missile button; this is
+## where every missile enters the world.
+func launch_missile(type_index: int, from_jet: int, at: Vector3, start_velocity: Vector3, nose: Vector3) -> RefCounted:
+	var type: RefCounted = missile_types[type_index]
+	var missile: RefCounted = (type.body if type.body != null else Missile).new()
+	missile.launch(next_missile_id, type, type_index, from_jet, at, start_velocity, nose)
+	next_missile_id += 1
+	missiles.append(missile)
+	return missile
 
 
 func input_width() -> int:
@@ -53,8 +96,10 @@ func step(inputs: Array) -> PackedFloat32Array:
 ## Every moving body checks the whole path it moved this tick against the
 ## terrain and the structures, so nothing skips through them at any speed.
 func step_flat(flat: PackedFloat32Array) -> void:
+	missile_ends.clear()
 	for i in jets.size():
 		var jet: RefCounted = jets[i]
+		_jet_from[i] = jet.position
 		if jet.crashed:
 			continue
 		var from: Vector3 = jet.position
@@ -80,7 +125,99 @@ func step_flat(flat: PackedFloat32Array) -> void:
 				hit = 1.0
 		if hit >= 0.0:
 			jet.crash(from.lerp(jet.position, hit), from_orientation.slerp(jet.orientation, hit))
+	_step_missiles()
+	# Missiles fired this tick leave the rail where their jets ended the tick,
+	# and fly from the next.
+	for i in jets.size():
+		var jet: RefCounted = jets[i]
+		if jet.launch_rail >= 0:
+			if not jet.crashed:
+				_launch_from(i, jet)
+			jet.launch_rail = -1
 	tick += 1
+
+
+func _step_missiles() -> void:
+	var any_ended: bool = false
+	var solid_top: float = maxf(terrain.max_height, structures.top())
+	for missile in missiles:
+		var from: Vector3 = missile.position
+		var from_velocity: Vector3 = missile.velocity
+		var was_armed: bool = missile.armed
+		missile.step(self)
+		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
+		if end != null:
+			end["from_velocity"] = from_velocity
+			missile_ends.append(end)
+			any_ended = true
+	if any_ended:
+		var flying: Array = []
+		var ended: Dictionary = {}
+		for end in missile_ends:
+			ended[end.missile] = true
+		for missile in missiles:
+			if not ended.has(missile):
+				flying.append(missile)
+		missiles = flying
+
+
+## How a missile's flight ended this tick, if it did: the whole path it moved
+## is checked against the ground, the structures and every jet, and the first
+## thing it reaches ends it.
+func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top: float) -> Variant:
+	var to: Vector3 = missile.position
+	var crash_at: float = -1.0
+	if minf(from.y, to.y) <= solid_top:
+		crash_at = _first_hit(from, to, 0.0)
+	# The proximity fuse, armed since before this tick: it fires at the closest
+	# point of approach to a jet when that's inside its outer edge. Until
+	# Stage 10's hitboxes, the distance is to the jet's centre of mass.
+	var fuse_at: float = -1.0
+	var fuse_jet: int = -1
+	var fuse_miss: float = 0.0
+	if was_armed and not jets.is_empty():
+		var edge: float = missile.type.fuse_radius
+		for j in jets.size():
+			var jet: RefCounted = jets[j]
+			if j == missile.launcher or jet.crashed:
+				continue
+			var r0: Vector3 = from - _jet_from[j]
+			var closing: Vector3 = (to - jet.position) - r0
+			var span: float = closing.length_squared()
+			var t: float = 0.0 if span == 0.0 else clampf(-r0.dot(closing) / span, 0.0, 1.0)
+			var miss: float = (r0 + closing * t).length()
+			if miss <= edge and (fuse_at < 0.0 or t < fuse_at):
+				fuse_at = t
+				fuse_jet = j
+				fuse_miss = miss
+	if crash_at >= 0.0 and (fuse_at < 0.0 or crash_at <= fuse_at):
+		return _ended(missile, Missile.End.CRASH, from.lerp(to, crash_at), crash_at, -1, 0.0)
+	if fuse_at >= 0.0:
+		return _ended(missile, Missile.End.FUSE, from.lerp(to, fuse_at), fuse_at, fuse_jet, fuse_miss)
+	if missile.out_of_energy():
+		return _ended(missile, Missile.End.OUT_OF_ENERGY, to, 1.0, -1, 0.0)
+	return null
+
+
+## `share`: how far through the tick it ended, 0 to 1.
+func _ended(missile: RefCounted, how: int, at: Vector3, share: float, jet: int, miss: float) -> Dictionary:
+	return {
+		"missile": missile, "id": missile.id, "launcher": missile.launcher, "how": how,
+		"tick": tick, "share": share, "at": at, "jet": jet, "miss": miss,
+		"from_launch": at.distance_to(missile.launch_point),
+	}
+
+
+## A missile off one of a jet's rails: at the rail, with the jet's velocity
+## there (its spin included) plus the ejection kick straight down from the
+## jet, nose along the jet's.
+func _launch_from(index: int, jet: RefCounted) -> void:
+	var type: RefCounted = missile_types[jet.missile_type]
+	var rail: Vector3 = jet.missile_rails[jet.launch_rail]
+	var at: Vector3 = jet.world_point(rail)
+	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(rail - jet.center_of_mass)
+	var kick: Vector3 = jet.orientation * Vector3(0.0, -type.ejection_speed, 0.0)
+	launch_missile(jet.missile_type, index, at, jet.velocity + spin + kick, jet.orientation * Vector3.FORWARD)
 
 
 func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
@@ -91,12 +228,17 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 	return t
 
 
-## The whole world's state as one array: the tick, then every body in order.
+## The whole world's state as one array: the tick, every jet in order, then
+## every missile in flight.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
 	for jet in jets:
 		jet.write_state(out)
+	out.append(float(next_missile_id))
+	out.append(float(missiles.size()))
+	for missile in missiles:
+		missile.write_state(out)
 	return out
 
 
@@ -105,3 +247,14 @@ func restore(state: PackedFloat64Array) -> void:
 	var offset: int = 1
 	for jet in jets:
 		offset = jet.read_state(state, offset)
+	next_missile_id = int(state[offset])
+	var count: int = int(state[offset + 1])
+	offset += 2
+	missiles = []
+	for k in count:
+		var type: RefCounted = missile_types[int(state[offset + 1])]
+		var missile: RefCounted = (type.body if type.body != null else Missile).new()
+		missile.type = type
+		offset = missile.read_state(state, offset)
+		missiles.append(missile)
+	missile_ends.clear()

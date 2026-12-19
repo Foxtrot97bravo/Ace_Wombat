@@ -43,7 +43,9 @@ const BUTTON_BRAKES: int = 2
 const BUTTON_GEAR: int = 4
 ## SimInput.buttons: tailhook up or down, on each press.
 const BUTTON_HOOK: int = 8
-const BASE_STATE_SIZE: int = 37
+## SimInput.buttons: fire a base missile from the magazine, on each press.
+const BUTTON_FIRE_MISSILE: int = 16
+const BASE_STATE_SIZE: int = 40
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -181,6 +183,24 @@ var pilot := PilotG.new()
 var over_g_time: float = 0.0
 var over_g_peak: float = 0.0
 
+## The magazine: this airframe's own base missile, how many it holds, how long
+## each one takes to reload once it's emptied, and the rails they leave from,
+## in firing order. Total ammo is infinite: an emptied magazine always reloads.
+var base_missile: String = ""
+var magazine_size: int = 0
+var missile_reload_time: float = 3.0  # s per missile
+var missile_rails: Array[Vector3] = []
+## Set by the world when the jet joins it: base_missile's place in its list.
+var missile_type: int = -1
+## Missiles ready to fire, and ticks left before an emptied magazine is full
+## again (0 when it isn't reloading).
+var magazine: int = 0
+var reload_ticks: int = 0
+var next_rail: int = 0
+## The rail a missile leaves from at the end of this tick, or -1. The world
+## launches it and clears this.
+var launch_rail: int = -1
+
 # --- Derived from the loads ---
 var mass: float = 10000.0
 var center_of_mass := Vector3.ZERO
@@ -220,6 +240,12 @@ var _telemetry: bool = false
 
 func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}) -> void:
 	pilot.configure(pilot_data if not pilot_data.is_empty() else DataFiles.load_json(PILOT_FILE))
+	base_missile = String(data.get("base_missile", ""))
+	magazine_size = int(data.get("magazine", 0))
+	missile_reload_time = float(data.get("missile_reload_s", missile_reload_time))
+	missile_rails = []
+	for r in data.get("missile_rails_m", []):
+		missile_rails.append(Vector3(float(r[0]), float(r[1]), float(r[2])))
 	var structure: Dictionary = data.get("structure", {})
 	g_limit = float(structure.get("g_limit", g_limit))
 	g_limit_negative = float(structure.get("g_limit_negative", g_limit_negative))
@@ -379,6 +405,10 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	pilot.reset()
 	over_g_time = 0.0
 	over_g_peak = 0.0
+	magazine = magazine_size
+	reload_ticks = 0
+	next_rail = 0
+	launch_rail = -1
 
 
 ## Sets the gear (and hook) down and locked at once: for a jet that starts on
@@ -414,6 +444,9 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 		hook_down = not hook_down
 		if not hook_down:
 			wire = -1
+	_reload_tick()
+	if buttons & BUTTON_FIRE_MISSILE and not previous_buttons & BUTTON_FIRE_MISSILE:
+		_fire_missile()
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
@@ -913,6 +946,32 @@ func _ground_forces(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 	return [force, moment]
 
 
+## Fires the next missile in the magazine, if there is one. Emptying the
+## magazine starts its reload: the reload time for every missile it holds,
+## with nothing to fire until it's full again.
+func _fire_missile() -> void:
+	if magazine <= 0 or missile_type < 0 or missile_rails.is_empty():
+		return
+	magazine -= 1
+	launch_rail = next_rail
+	next_rail = (next_rail + 1) % missile_rails.size()
+	if magazine == 0:
+		reload_ticks = roundi(missile_reload_time * magazine_size * SimConstants.TICK_RATE)
+
+
+## An emptied magazine counts down its reload and comes back full.
+func _reload_tick() -> void:
+	if reload_ticks > 0:
+		reload_ticks -= 1
+		if reload_ticks == 0:
+			magazine = magazine_size
+
+
+## Seconds until an emptied magazine is full again: 0 when it isn't reloading.
+func reload_left() -> float:
+	return reload_ticks * SimConstants.DT
+
+
 func _release_next_store() -> void:
 	for i in loads.size():
 		if loads[i] >= 0:
@@ -969,7 +1028,8 @@ func write_state(out: PackedFloat64Array) -> void:
 			1.0 if crashed else 0.0, mass, center_of_mass.x, center_of_mass.y,
 			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command,
 			gear_position, 1.0 if gear_down else 0.0, hook_position, 1.0 if hook_down else 0.0,
-			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak]:
+			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak,
+			float(magazine), float(reload_ticks), float(next_rail)]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -1001,6 +1061,9 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	pilot.meter = src[offset + 34]
 	over_g_time = src[offset + 35]
 	over_g_peak = src[offset + 36]
+	magazine = int(src[offset + 37])
+	reload_ticks = int(src[offset + 38])
+	next_rail = int(src[offset + 39])
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
 	_update_mass_properties()

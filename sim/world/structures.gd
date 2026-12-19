@@ -108,6 +108,11 @@ func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 	return [h, "runway" if on_runway(x, z) else "ground"]
 
 
+## The highest point of anything solid here (the carrier's deck), or -INF.
+func top() -> float:
+	return deck_centre.y if has_carrier else -INF
+
+
 ## Swept collision with the hull: the fraction along p0 -> p1 where the path,
 ## kept a clearance away, first meets the hull box, or -1.0.
 func first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:

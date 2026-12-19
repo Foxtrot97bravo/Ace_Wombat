@@ -65,3 +65,20 @@ static func density(altitude: float) -> float:
 ## The speed of sound in m/s.
 static func speed_of_sound(altitude: float) -> float:
 	return sqrt(HEAT_RATIO * GAS_CONSTANT * temperature(altitude))
+
+
+## Density (kg/m³) and the speed of sound (m/s) together, for bodies that need
+## both every tick: the same numbers as density() and speed_of_sound().
+static func air(altitude: float) -> Vector2:
+	var geo: float = EARTH_RADIUS * altitude / (EARTH_RADIUS + altitude)
+	var i: int = _layer(geo)
+	var base_temperature: float = LAYER_TEMPERATURE[i]
+	var lapse: float = LAYER_LAPSE[i]
+	var rise: float = geo - LAYER_BASE[i]
+	var t: float = base_temperature + lapse * rise
+	var p: float
+	if lapse == 0.0:
+		p = LAYER_PRESSURE[i] * exp(-G0 * rise / (GAS_CONSTANT * base_temperature))
+	else:
+		p = LAYER_PRESSURE[i] * pow(t / base_temperature, -G0 / (GAS_CONSTANT * lapse))
+	return Vector2(p / (GAS_CONSTANT * t), sqrt(HEAT_RATIO * GAS_CONSTANT * t))

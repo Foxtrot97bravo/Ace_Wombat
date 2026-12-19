@@ -23,6 +23,8 @@ const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const TerrainShader = preload("res://game/test_range/terrain_view.gdshader")
 const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
+const Missile = preload("res://sim/bodies/missile.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
 const GSound = preload("res://game/test_range/g_sound.gd")
 
@@ -53,6 +55,7 @@ const KEYBOARD: Dictionary = {
 	"brakes": KEY_B,
 	"gear": KEY_G,
 	"hook": KEY_K,
+	"fire_missile": KEY_SPACE,
 	"start_air": KEY_1,
 	"start_runway": KEY_2,
 	"start_final": KEY_3,
@@ -96,6 +99,15 @@ var _drone_prev: Array[Transform3D] = []
 var _drone_cur: Array[Transform3D] = []
 var _vignette: ColorRect
 var _vignette_layer: CanvasLayer
+## Missiles as drawn: each one's position at the last two ticks (by id), the
+## smoke trail its motor leaves, and a brief mark where each one ended.
+var _missile_prev: Dictionary = {}
+var _missile_cur: Dictionary = {}
+var _missile_nose: Dictionary = {}
+var _trails: Dictionary = {}  # id -> {"points": PackedVector3Array, "until": tick}
+var _missile_marks: Array = []  # {"at": Vector3, "fused": bool, "until": tick}
+var _missile_lines: ImmediateMesh
+var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _g_sound: AudioStreamPlayer
 
@@ -136,6 +148,13 @@ func _ready() -> void:
 		var visual: MeshInstance3D = _make_jet_wireframe(Color(1.0, 0.35, 0.3))
 		add_child(visual)
 		_drone_visuals.append(visual)
+	_missile_lines = ImmediateMesh.new()
+	var missile_instance := MeshInstance3D.new()
+	missile_instance.mesh = _missile_lines
+	add_child(missile_instance)
+	_missile_material = StandardMaterial3D.new()
+	_missile_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_missile_material.vertex_color_use_as_albedo = true
 	_gear_visual = _make_gear_wireframe(jet)
 	_jet_visual.add_child(_gear_visual)
 	_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
@@ -182,6 +201,7 @@ func _process(delta: float) -> void:
 	_gear_visual.visible = world.jets[0].gear_position > 0.0
 	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
+	_draw_missiles(alpha)
 	_update_camera(position_now, rotation_now, delta)
 	_update_pilot()
 	_update_hud()
@@ -206,7 +226,60 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		var drone: RefCounted = sim_world.jets[k + 1]
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
+	_track_missiles(sim_world)
 	history.record(sim_world.snapshot(), inputs)
+
+
+## Each tick: where each missile is, the smoke its motor lays down, and where
+## any ended.
+func _track_missiles(sim_world: RefCounted) -> void:
+	for missile in sim_world.missiles:
+		_missile_prev[missile.id] = _missile_cur.get(missile.id, missile.position)
+		_missile_cur[missile.id] = missile.position
+		_missile_nose[missile.id] = missile.nose
+		if missile.burning():
+			var trail: Dictionary = _trails.get(missile.id, {"points": PackedVector3Array(), "until": 0})
+			if sim_world.tick % 3 == 0:
+				trail.points.append(missile.position)
+			trail.until = sim_world.tick + 4 * SimConstants.TICK_RATE
+			_trails[missile.id] = trail
+	for end in sim_world.missile_ends:
+		_missile_prev.erase(end.id)
+		_missile_cur.erase(end.id)
+		_missile_nose.erase(end.id)
+		_missile_marks.append({"at": end.at, "fused": end.how == Missile.End.FUSE,
+			"until": sim_world.tick + 2 * SimConstants.TICK_RATE})
+	for id in _trails.keys():
+		if _trails[id].until < sim_world.tick:
+			_trails.erase(id)
+	_missile_marks = _missile_marks.filter(func(mark: Dictionary) -> bool: return mark.until >= sim_world.tick)
+
+
+## Missiles as short white darts, their smoke as grey trails, and a star
+## where one ended: orange if its fuse fired.
+func _draw_missiles(alpha: float) -> void:
+	_missile_lines.clear_surfaces()
+	if _missile_cur.is_empty() and _trails.is_empty() and _missile_marks.is_empty():
+		return
+	_missile_lines.surface_begin(Mesh.PRIMITIVE_LINES, _missile_material)
+	for id in _missile_cur:
+		var at: Vector3 = (_missile_prev[id] as Vector3).lerp(_missile_cur[id], alpha)
+		var nose: Vector3 = _missile_nose[id]
+		_missile_lines.surface_set_color(Color(1.0, 1.0, 1.0))
+		_missile_lines.surface_add_vertex(at - nose * 1.5)
+		_missile_lines.surface_add_vertex(at + nose * 1.5)
+	for id in _trails:
+		var points: PackedVector3Array = _trails[id].points
+		_missile_lines.surface_set_color(Color(0.75, 0.75, 0.75))
+		for i in range(1, points.size()):
+			_missile_lines.surface_add_vertex(points[i - 1])
+			_missile_lines.surface_add_vertex(points[i])
+	for mark in _missile_marks:
+		_missile_lines.surface_set_color(Color(1.0, 0.55, 0.1) if mark.fused else Color(0.6, 0.6, 0.6))
+		for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+			_missile_lines.surface_add_vertex(mark.at - axis * 6.0)
+			_missile_lines.surface_add_vertex(mark.at + axis * 6.0)
+	_missile_lines.surface_end()
 
 
 ## Target drones over the airfield, each flying its move through the same
@@ -380,6 +453,8 @@ func _read_controls(delta: float) -> void:
 		player.buttons |= jet.BUTTON_GEAR
 	if Input.is_action_pressed("hook") or _pad_held(JOY_BUTTON_DPAD_DOWN):
 		player.buttons |= jet.BUTTON_HOOK
+	if Input.is_action_pressed("fire_missile") or _pad_held(JOY_BUTTON_B):
+		player.buttons |= jet.BUTTON_FIRE_MISSILE
 	player.clamp_ranges()
 
 
@@ -603,6 +678,10 @@ func _update_hud() -> void:
 		"Gear %s   Hook %s%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
 			"   Brakes" if player.buttons & jet.BUTTON_BRAKES else "", "   Wheels on the ground" if jet.weight_on_wheels else ""],
 	]
+	if jet.reload_ticks > 0:
+		lines.append("Missiles 0/%d, reloading %.1f s   (Space fires)" % [jet.magazine_size, jet.reload_left()])
+	else:
+		lines.append("Missiles %d/%d   (Space fires)" % [jet.magazine, jet.magazine_size])
 	if jet.wire >= 0:
 		lines.append("Trapped on wire %d" % (jet.wire + 1))
 	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")

@@ -306,5 +306,16 @@
 			"name": "right outer wing",
 			"position_m": [3.8, -0.6, 1.2]
 		}
+	],
+	"base_missile": "heavy_interceptor_base",
+	"magazine": 6,
+	"missile_reload_s": 3.0,
+	"missile_rails_m": [
+		[-1.0, -1.45, -0.5],
+		[1.0, -1.45, -0.5],
+		[-1.0, -1.45, 3.0],
+		[1.0, -1.45, 3.0],
+		[-4.2, -0.85, 2.5],
+		[4.2, -0.85, 2.5]
 	]
 }

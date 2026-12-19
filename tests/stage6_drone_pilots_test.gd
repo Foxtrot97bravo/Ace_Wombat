@@ -161,8 +161,10 @@ func test_drone_flies_a_player_recording() -> Dictionary:
 	}
 
 
+## One snapshot's length in the recorded path: a one-jet world with no
+## missiles in flight.
 static func _stride() -> int:
-	return 1 + JetFactory.create().state_size()
+	return TestWorlds.jets(1).snapshot().size()
 
 
 ## Flies a one-jet recording in the test range, as the player's jet or as a
