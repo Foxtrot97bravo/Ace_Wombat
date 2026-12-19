@@ -27,10 +27,21 @@ const Missile = preload("res://sim/bodies/missile.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
 const GSound = preload("res://game/test_range/g_sound.gd")
+const StormCell = preload("res://sim/air/storm_cell.gd")
 
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
 const MAP_FILE: String = "res://data/maps/test_range.json"
-const WIND_FILE: String = "res://data/weather/test_range_wind.json"
+const WEATHER_FILE: String = "res://data/weather/test_range_weather.json"
+## Cloud as drawn: storm cells dark, cloud banks pale.
+const STORM_COLOR := Color(0.24, 0.26, 0.31, 0.9)
+const BANK_COLOR := Color(0.86, 0.88, 0.92, 0.7)
+## Clear-air haze, and how fast the view closes in and opens up again as the
+## camera goes in and out of cloud (per second).
+const HAZE_DENSITY: float = 0.00004
+const HAZE_COLOR := Color(0.62, 0.70, 0.80)
+const CLOUD_FOG_COLOR := Color(0.70, 0.72, 0.76)
+const STORM_FOG_COLOR := Color(0.27, 0.29, 0.33)
+const FOG_RATE: float = 4.0
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 ## Nose up by the angle of attack that holds 1 G at the spawn speed.
@@ -110,6 +121,9 @@ var _missile_lines: ImmediateMesh
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _g_sound: AudioStreamPlayer
+## Each weather feature's cloud, drawn where the sim has it.
+var _cloud_visuals: Array = []
+var _environment: Environment
 
 ## For scripted runs (the visual gate tests): when set, called each frame
 ## with this scene to fill `player` instead of reading the devices.
@@ -125,7 +139,7 @@ func _ready() -> void:
 	if terrain.load_file(TERRAIN_FILE):
 		world.terrain = terrain
 	world.structures.configure(DataFiles.load_json(MAP_FILE))
-	world.wind.configure(DataFiles.load_json(WIND_FILE).get("layers", []))
+	world.wind.configure_weather(DataFiles.load_json(WEATHER_FILE))
 	var jet: RefCounted = JetFactory.create()
 	world.add_jet(jet)
 	_place(jet, Start.AIR)
@@ -140,6 +154,7 @@ func _ready() -> void:
 	_packed.resize(world.input_width())
 
 	_build_environment()
+	_build_clouds()
 	add_child(_make_terrain_mesh(world.terrain))
 	add_child(_make_structures_mesh(world.structures))
 	_jet_visual = _make_jet_wireframe()
@@ -203,6 +218,7 @@ func _process(delta: float) -> void:
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_draw_missiles(alpha)
 	_update_camera(position_now, rotation_now, delta)
+	_update_weather(delta)
 	_update_pilot()
 	_update_hud()
 	_remember_pad()
@@ -470,15 +486,79 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.62, 0.70, 0.80)
-	environment.fog_density = 0.00004
+	environment.fog_light_color = HAZE_COLOR
+	environment.fog_density = HAZE_DENSITY
 	environment.fog_sky_affect = 0.0
+	_environment = environment
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	add_child(world_environment)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
 	add_child(sun)
+
+
+## The weather's clouds: a translucent tower for each storm cell and a
+## translucent block for each cloud bank, the same size and place as the
+## cloud the sim flies through and sees through.
+func _build_clouds() -> void:
+	for feature in world.wind.features:
+		var mesh_instance := MeshInstance3D.new()
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		if feature.get_script() == StormCell:
+			var tower := CylinderMesh.new()
+			tower.top_radius = feature.radius
+			tower.bottom_radius = feature.radius
+			tower.height = feature.top - feature.base
+			tower.radial_segments = 48
+			tower.rings = 1
+			mesh_instance.mesh = tower
+			material.albedo_color = STORM_COLOR
+			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		else:
+			var block := BoxMesh.new()
+			block.size = feature.half * 2.0
+			mesh_instance.mesh = block
+			material.albedo_color = BANK_COLOR
+		mesh_instance.material_override = material
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mesh_instance)
+		_cloud_visuals.append(mesh_instance)
+	_update_clouds()
+
+
+## Moves each cloud to where the sim has it now: they drift with the wind.
+func _update_clouds() -> void:
+	for i in _cloud_visuals.size():
+		var feature: RefCounted = world.wind.features[i]
+		if feature.get_script() == StormCell:
+			var c: Vector2 = feature.centre_at(world.tick)
+			_cloud_visuals[i].position = Vector3(c.x, 0.5 * (feature.base + feature.top), c.y)
+		else:
+			_cloud_visuals[i].transform = Transform3D(Basis(Vector3.UP, -feature.heading), feature.centre_at(world.tick))
+
+
+## In cloud the view closes in to the cloud's visibility, sky and all, grey in
+## a cloud bank and dark in a storm; out of it, it opens back up to the
+## clear-air haze.
+func _update_weather(delta: float) -> void:
+	_update_clouds()
+	var at: Vector3 = _camera.global_position
+	var seen: float = world.wind.visibility_at(at, world.tick)
+	var in_cloud: bool = seen < world.wind.clear_visibility
+	var color: Color = HAZE_COLOR
+	for feature in world.wind.features:
+		if feature.inside_cloud(at, world.tick):
+			color = STORM_FOG_COLOR if feature.get_script() == StormCell else CLOUD_FOG_COLOR
+			break
+	var blend: float = 1.0 - exp(-FOG_RATE * delta)
+	_environment.fog_density = lerpf(_environment.fog_density, 3.912 / seen if in_cloud else HAZE_DENSITY, blend)
+	_environment.fog_light_color = _environment.fog_light_color.lerp(color, blend)
+	_environment.fog_sky_affect = lerpf(_environment.fog_sky_affect, 1.0 if in_cloud else 0.0, blend)
 
 
 func _make_line_mesh(points: PackedVector3Array, color: Color) -> MeshInstance3D:
@@ -684,6 +764,10 @@ func _update_hud() -> void:
 		lines.append("Missiles %d/%d   (Space fires)" % [jet.magazine, jet.magazine_size])
 	if jet.wire >= 0:
 		lines.append("Trapped on wire %d" % (jet.wire + 1))
+	var seen: float = world.wind.visibility_at(jet.position, world.tick)
+	if seen < world.wind.clear_visibility or jet.turbulence > 0.0:
+		lines.append("In cloud: you can see %d m   Rough air: gusts %.1f m/s" % [roundi(seen), jet.turbulence] if seen < world.wind.clear_visibility
+			else "Rough air: gusts %.1f m/s" % jet.turbulence)
 	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")
 	if jet.crashed:
 		lines.append("")

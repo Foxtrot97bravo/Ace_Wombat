@@ -58,6 +58,16 @@ target to the north and a straight runner to the east. Each is flown by a
 drone pilot through the same controls you use, so it can only do what your
 jet can.
 
+The test range has weather. A light westerly blows, stronger with height, and
+your jet drifts with it. A bank of cloud fills the valley west of the airfield:
+inside it you can see about 250 m, so it's a corridor to sneak along unseen.
+A storm cell stands to the north-east and drifts east on the wind. Inside it
+you can see about 150 m, the air is rough enough to bounce the G meter about
+±0.5 G with assists off (the fly-by-wire rides out about two thirds of that),
+its updraft lifts you and its rain shaft drops you. Slower jets bounce less,
+as real ones do. None of it runs on a timer: the weather moves with the air,
+and the same air always gives the same ride.
+
 ## Layout
 
 | Folder | What lives there |

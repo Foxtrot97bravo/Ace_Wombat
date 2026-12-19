@@ -1,0 +1,26 @@
+{
+	"note": "The test range's weather. Godot axes: -Z is north, +X east. Wind layers: altitude in metres, wind velocity [x, y, z] in m/s (a light westerly, stronger aloft). Features drift with the wind unless they give drift_m_s. The cloud bank fills the valley west of the airfield like valley fog, and stays put; the storm cell stands to the north-east and drifts east.",
+	"layers": [
+		{"altitude": 0.0, "wind": [3.0, 0.0, 0.0]},
+		{"altitude": 3000.0, "wind": [6.0, 0.0, -1.0]},
+		{"altitude": 9000.0, "wind": [10.0, 0.0, -2.0]}
+	],
+	"clear_visibility_m": 40000.0,
+	"turbulence_seed": 7,
+	"features": [
+		{
+			"type": "cloud_bank",
+			"name": "valley fog",
+			"centre_m": [-2500.0, 650.0, -2500.0],
+			"size_m": [2000.0, 1000.0, 15000.0],
+			"heading_deg": 0.0,
+			"drift_m_s": [0.0, 0.0, 0.0]
+		},
+		{
+			"type": "storm_cell",
+			"name": "north-east storm",
+			"centre_m": [5000.0, -15000.0],
+			"rain_shaft_bearing_deg": 120.0
+		}
+	]
+}

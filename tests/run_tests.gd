@@ -18,6 +18,7 @@ const SUITES: Array = [
 	preload("res://tests/stage5_pilot_g_test.gd"),
 	preload("res://tests/stage6_drone_pilots_test.gd"),
 	preload("res://tests/stage7_missiles_test.gd"),
+	preload("res://tests/stage12_weather_test.gd"),
 ]
 
 

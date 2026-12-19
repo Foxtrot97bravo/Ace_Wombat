@@ -1,0 +1,25 @@
+{
+	"note": "The kinds of weather a map can place. Each map gives a feature's place and size; these are the numbers every feature of a kind shares. turbulence_rms_m_s: the gusts' root-mean-square speed inside. turbulence_scale_m: the biggest eddies' size (gusts stay connected over about a quarter of it). edge_m: rough air eases in over this distance either side of the cloud's edge. visibility_m: how far you can see inside the cloud.",
+	"storm_cell": {
+		"note": "Tuned so a jet at corner speed at 3,000 m with assists off feels the True Star storm buffet, about +/-0.5 G. Drafts: an updraft at the heart and a downdraft in the rain shaft, off to one side.",
+		"base_m": 600.0,
+		"top_m": 11000.0,
+		"radius_m": 3500.0,
+		"turbulence_rms_m_s": 5.0,
+		"turbulence_scale_m": 1500.0,
+		"edge_m": 500.0,
+		"updraft_m_s": 15.0,
+		"updraft_radius_fraction": 0.35,
+		"downdraft_m_s": 8.0,
+		"shaft_radius_fraction": 0.3,
+		"shaft_offset_fraction": 0.55,
+		"visibility_m": 150.0
+	},
+	"cloud_bank": {
+		"note": "Light turbulence and little to see by: a corridor to hide in.",
+		"turbulence_rms_m_s": 1.0,
+		"turbulence_scale_m": 600.0,
+		"edge_m": 150.0,
+		"visibility_m": 250.0
+	}
+}

@@ -219,6 +219,13 @@ var thrust: float = 0.0
 ## The wind at the jet: what the airspeed and sideslip instruments measure
 ## against, m/s.
 var wind := Vector3.ZERO
+## How rough the air is at the jet: the gusts' RMS speed, m/s.
+var turbulence: float = 0.0
+## Gusts that differ across the airframe twist it: an updraft under one wing
+## acts like a roll toward the other, one under the tail like a pitch up, and
+## air pushing the tail sideways like a yaw. These are those rolls, pitches
+## and yaws, rad/s: roll right, pitch up, yaw right.
+var gust_rates := Vector3.ZERO
 ## What the stick (or the fly-by-wire) asked of the surfaces this tick, in
 ## radians: elevator, aileron, rudder, before the actuators.
 var surface_commands := Vector3.ZERO
@@ -233,6 +240,13 @@ var _low: bool = false  # close enough to the ground for the wheels to reach it
 var _brakes: float = 0.0
 var _steering: float = 0.0
 var _wind := Vector3.ZERO
+var _rough: bool = false
+## Where the jet feels the air across its airframe: the wingtips, the nose and
+## the tail (body m), from its outline points.
+var _probe_left := Vector3(-5.0, 0.0, 0.0)
+var _probe_right := Vector3(5.0, 0.0, 0.0)
+var _probe_nose := Vector3(0.0, 0.0, -6.0)
+var _probe_tail := Vector3(0.0, 0.0, 6.0)
 var _density: float = SEA_LEVEL_DENSITY
 var _sound: float = 340.0
 var _telemetry: bool = false
@@ -345,6 +359,27 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 	reach = 0.0
 	for point in airframe_points:
 		reach = maxf(reach, point.length())
+	# The wingtips and the nose and tail from the outline points (the tail is the
+	# hindmost point near the fuselage line, not the top of the fin); without
+	# an outline, the span either side and two chords fore and aft.
+	_probe_left = Vector3(-0.5 * span, 0.0, 0.0)
+	_probe_right = Vector3(0.5 * span, 0.0, 0.0)
+	_probe_nose = Vector3(0.0, 0.0, -2.0 * chord)
+	_probe_tail = Vector3(0.0, 0.0, 2.0 * chord)
+	if not airframe_points.is_empty():
+		_probe_left = airframe_points[0]
+		_probe_right = airframe_points[0]
+		_probe_nose = airframe_points[0]
+		_probe_tail = airframe_points[0]
+		for point in airframe_points:
+			if point.x < _probe_left.x:
+				_probe_left = point
+			if point.x > _probe_right.x:
+				_probe_right = point
+			if point.z < _probe_nose.z:
+				_probe_nose = point
+			if point.z > _probe_tail.z and absf(point.y) < 1.0:
+				_probe_tail = point
 	for strut in gear:
 		reach = maxf(reach, strut.attach.length() + strut.stroke)
 	reach = maxf(reach, hook_tip.length())
@@ -454,8 +489,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	_world = world
 
 	# The air this tick.
-	_wind = world.wind.wind_at(position, world.tick)
-	wind = _wind
+	_read_air(world)
 	var altitude: float = position.y
 	_density = Atmosphere.density(altitude)
 	_sound = Atmosphere.speed_of_sound(altitude)
@@ -530,8 +564,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 ## telemetry (angle of attack, G and so on) after a tick or a restore.
 func measure(world: RefCounted) -> void:
 	_world = world
-	_wind = world.wind.wind_at(position, world.tick)
-	wind = _wind
+	_read_air(world)
 	_density = Atmosphere.density(position.y)
 	_sound = Atmosphere.speed_of_sound(position.y)
 	thrust = thrust_at(position.y, (velocity - _wind).length() / _sound, core_spool, afterburner)
@@ -615,6 +648,34 @@ func gear_collapsed(world: RefCounted) -> bool:
 			if -point_velocity.y > gear_collapse_speed:
 				return true
 	return false
+
+
+## The air at the jet this tick: the wind at its centre of mass and, in rough
+## air, how the gusts differ across the airframe. The wind is read once at
+## the start of the tick, from where the jet is, so a replay reads the same.
+func _read_air(world: RefCounted) -> void:
+	_wind = world.wind.wind_at(position, world.tick)
+	wind = _wind
+	turbulence = 0.0
+	gust_rates = Vector3.ZERO
+	_rough = false
+	if world.wind.features.is_empty():
+		return
+	turbulence = world.wind.roughness_at(position, world.tick)
+	if turbulence <= 0.0:
+		return
+	_rough = true
+	var inverse: Quaternion = orientation.inverse()
+	var left: Vector3 = inverse * world.wind.wind_at(world_point(_probe_left), world.tick)
+	var right: Vector3 = inverse * world.wind.wind_at(world_point(_probe_right), world.tick)
+	var nose: Vector3 = inverse * world.wind.wind_at(world_point(_probe_nose), world.tick)
+	var tail: Vector3 = inverse * world.wind.wind_at(world_point(_probe_tail), world.tick)
+	# Body axes: +X right, +Y up. Rising air under the right wing meets it as a
+	# right wing going down would; under the tail, as a pitch up would; air
+	# pushing the tail right, as a yaw right would.
+	var across: float = _probe_right.x - _probe_left.x
+	var along: float = _probe_tail.z - _probe_nose.z
+	gust_rates = Vector3((right.y - left.y) / across, (tail.y - nose.y) / along, (tail.x - nose.x) / along)
 
 
 ## Angle of attack from the current state, in radians.
@@ -813,6 +874,11 @@ func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 		var p: float = -body_rate.z  # roll rate, right wing down
 		var pitch_rate: float = body_rate.x  # nose up
 		var r: float = -body_rate.y  # yaw rate, nose right
+		if _rough:
+			# The airframe meets the air's twist as it would its own rotation.
+			p += gust_rates.x
+			pitch_rate += gust_rates.y
+			r += gust_rates.z
 		var span_scale: float = span / (2.0 * speed)
 		var chord_scale: float = chord / (2.0 * speed)
 
