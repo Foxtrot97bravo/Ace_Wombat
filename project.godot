@@ -1,0 +1,22 @@
+; Engine configuration file.
+; Ace Wombat runs on Godot 4.8. The sim core lives in res://sim and has no
+; rendering code; the game in res://game only reads sim state and feeds input.
+
+config_version=5
+
+[application]
+
+config/name="Ace Wombat"
+config/description="Multiplayer fighter jet game flown by critter pilots."
+run/main_scene="res://game/test_range/test_range.tscn"
+config/features=PackedStringArray("4.8")
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

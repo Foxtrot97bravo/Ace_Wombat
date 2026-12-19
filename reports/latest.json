@@ -1,0 +1,39 @@
+{
+	"all_passed": true,
+	"engine": "4.8-stable (official)",
+	"results": [
+		{
+			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 6.5 km); control: a different recording diverged, as it must",
+			"name": "Same recording, same flight, 100 times",
+			"passed": true,
+			"seconds": 3.68176,
+			"stage": "Stage 0: Foundation",
+			"test": "test_replay_is_identical"
+		},
+		{
+			"detail": "30 fps matched every tick, 60 fps matched every tick, 144 fps matched every tick",
+			"name": "Frame rate never changes the flight",
+			"passed": true,
+			"seconds": 0.095334,
+			"stage": "Stage 0: Foundation",
+			"test": "test_frame_rate_does_not_change_the_flight"
+		},
+		{
+			"detail": "50 of 50 rewinds to random ticks re-simulated the next 120 ticks exactly; control: a 0.001 stick nudge was caught",
+			"name": "Rewind and re-simulate is exact",
+			"passed": true,
+			"seconds": 0.076812,
+			"stage": "Stage 0: Foundation",
+			"test": "test_rewind_is_exact"
+		},
+		{
+			"detail": "a 10-minute flight (72000 ticks) ran in 0.27 s; budget 12 s",
+			"name": "Headless speed budget",
+			"passed": true,
+			"seconds": 0.324594,
+			"stage": "Stage 0: Foundation",
+			"test": "test_headless_speed_budget"
+		}
+	],
+	"run": "2026-12-19T16:24:53 UTC"
+}
