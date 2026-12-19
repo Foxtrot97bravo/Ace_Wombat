@@ -22,6 +22,8 @@ const Terrain = preload("res://sim/world/terrain.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const TerrainShader = preload("res://game/test_range/terrain_view.gdshader")
+const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
+const GSound = preload("res://game/test_range/g_sound.gd")
 
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
 const MAP_FILE: String = "res://data/maps/test_range.json"
@@ -79,6 +81,16 @@ var _camera: Camera3D
 var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
+var _vignette: ColorRect
+var _vignette_layer: CanvasLayer
+var _hud_layer: CanvasLayer
+var _g_sound: AudioStreamPlayer
+
+## For scripted runs (the visual gate tests): when set, called each frame
+## with this scene to fill `player` instead of reading the devices.
+var input_override: Callable
+## For scripted runs: holds the sim still while the frame keeps drawing.
+var frozen: bool = false
 
 
 func _ready() -> void:
@@ -110,7 +122,10 @@ func _ready() -> void:
 	_camera.far = 60000.0
 	add_child(_camera)
 	_camera.current = true
+	_build_vignette()
 	_build_hud()
+	_g_sound = GSound.new()
+	add_child(_g_sound)
 
 	_cur_position = jet.position
 	_prev_position = jet.position
@@ -129,9 +144,13 @@ func _process(delta: float) -> void:
 		_fly_again((_start + 1) % Start.size())
 	if Input.is_action_just_pressed("hardcore"):
 		world.jets[0].assists = not world.jets[0].assists
-	_read_controls(delta)
+	if input_override.is_valid():
+		input_override.call(self)
+	else:
+		_read_controls(delta)
 	player.write_to(_packed, 0)
-	driver.advance(delta, _input_for_tick, _on_tick)
+	if not frozen:
+		driver.advance(delta, _input_for_tick, _on_tick)
 	var alpha: float = driver.interpolation_alpha()
 	var position_now: Vector3 = _prev_position.lerp(_cur_position, alpha)
 	var rotation_now: Quaternion = _prev_rotation.slerp(_cur_rotation, alpha)
@@ -140,6 +159,7 @@ func _process(delta: float) -> void:
 	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_update_camera(position_now, rotation_now, delta)
+	_update_pilot()
 	_update_hud()
 	_remember_pad()
 
@@ -464,13 +484,42 @@ func _make_gear_wireframe(jet: RefCounted) -> MeshInstance3D:
 	return _make_line_mesh(p, Color(0.8, 0.9, 1.0))
 
 
+## The pilot's vision under G, over the world and under the heads-up display.
+func _build_vignette() -> void:
+	_vignette_layer = CanvasLayer.new()
+	_vignette_layer.layer = 1
+	add_child(_vignette_layer)
+	_vignette = ColorRect.new()
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material := ShaderMaterial.new()
+	material.shader = VignetteShader
+	_vignette.material = material
+	_vignette.visible = false
+	_vignette_layer.add_child(_vignette)
+
+
 func _build_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
+	_hud_layer = CanvasLayer.new()
+	_hud_layer.layer = 2
+	add_child(_hud_layer)
 	_hud = Label.new()
 	_hud.position = Vector2(24.0, 24.0)
 	_hud.add_theme_font_size_override("font_size", 22)
-	layer.add_child(_hud)
+	_hud.add_theme_constant_override("outline_size", 6)
+	_hud.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_hud_layer.add_child(_hud)
+
+
+## What the G is doing to the pilot: the vignette they see and the strain
+## they hear. The G meter itself stays hidden.
+func _update_pilot() -> void:
+	var jet: RefCounted = world.jets[0]
+	var depth: float = 0.0 if jet.crashed else jet.pilot.vignette()
+	_vignette.visible = depth > 0.0
+	(_vignette.material as ShaderMaterial).set_shader_parameter("depth", depth)
+	_g_sound.strain = 0.0 if jet.crashed else jet.pilot.strain()
+	_g_sound.g = jet.load_factor
 
 
 ## A rigid chase camera: always the same distance behind the jet, at any speed.

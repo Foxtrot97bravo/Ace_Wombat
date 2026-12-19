@@ -1,0 +1,10 @@
+{
+	"note": "The pilot's body under G, from the True Star's numbers: the vignette starts after about 3 s above 7 G and clears within 1 s of easing off. One tolerance for every pilot until Kish decides whether critter species change play.",
+	"g_tolerance": {
+		"onset_g": 7.0,
+		"onset_s": 3.0,
+		"creep_s": 4.0,
+		"build_per_g": 0.1,
+		"clear_s": 1.0
+	}
+}

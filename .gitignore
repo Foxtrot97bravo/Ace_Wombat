@@ -1,3 +1,4 @@
 .godot/
 reports/tmp/
 *.tmp
+reports/visual.json

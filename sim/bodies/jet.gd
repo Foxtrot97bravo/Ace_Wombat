@@ -25,6 +25,11 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const SimInput = preload("res://sim/sim_input.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const Table = preload("res://sim/math/table.gd")
+const PilotG = preload("res://sim/bodies/pilot_g.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+
+## The pilot's G tolerance, shared by every pilot for now.
+const PILOT_FILE: String = "res://data/pilots/pilot.json"
 
 ## SimInput.buttons: release the next store, in pylon order.
 const BUTTON_RELEASE_STORE: int = 1
@@ -38,7 +43,7 @@ const BUTTON_BRAKES: int = 2
 const BUTTON_GEAR: int = 4
 ## SimInput.buttons: tailhook up or down, on each press.
 const BUTTON_HOOK: int = 8
-const BASE_STATE_SIZE: int = 34
+const BASE_STATE_SIZE: int = 37
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -134,6 +139,11 @@ var airframe_points: Array = []
 ## on the jet can be touching it.
 var reach: float = 10.0
 
+## The load the airframe is built for. Today nothing breaks past it: every
+## over-G is recorded, so a structural limit can be switched on later.
+var g_limit: float = 9.0
+var g_limit_negative: float = -3.0
+
 ## Pylons: position in Godot body axes (m) and a name.
 var pylons: Array = []
 ## Store types: name -> {"mass_kg", "drag_area_m2", "drag_mach" Table}.
@@ -165,6 +175,11 @@ var hook_position: float = 0.0  # 0 up, 1 down
 var hook_down: bool = false
 var wire: int = -1  # the arresting wire the hook holds, or -1
 var wire_anchor: float = 0.0  # where that wire crosses the deck (m along it)
+## The pilot's G meter.
+var pilot := PilotG.new()
+## Seconds spent past the airframe's G limits, and the furthest past them (G).
+var over_g_time: float = 0.0
+var over_g_peak: float = 0.0
 
 # --- Derived from the loads ---
 var mass: float = 10000.0
@@ -203,7 +218,11 @@ var _sound: float = 340.0
 var _telemetry: bool = false
 
 
-func configure(data: Dictionary, stores: Dictionary) -> void:
+func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}) -> void:
+	pilot.configure(pilot_data if not pilot_data.is_empty() else DataFiles.load_json(PILOT_FILE))
+	var structure: Dictionary = data.get("structure", {})
+	g_limit = float(structure.get("g_limit", g_limit))
+	g_limit_negative = float(structure.get("g_limit_negative", g_limit_negative))
 	airframe_id = data.get("id", "")
 	display_name = data.get("name", airframe_id)
 	empty_mass = float(data["mass_kg"])
@@ -357,6 +376,9 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	wire = -1
 	wire_anchor = 0.0
 	weight_on_wheels = false
+	pilot.reset()
+	over_g_time = 0.0
+	over_g_peak = 0.0
 
 
 ## Sets the gear (and hook) down and locked at once: for a jet that starts on
@@ -460,6 +482,13 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	angular_velocity += k2[1] * dt
 	if hooking:
 		_catch_wire(world, hook_before, hook_point(world))
+	# What this tick's G did to the pilot and the airframe. The pilot's meter
+	# never feeds back into the flight.
+	pilot.update(load_factor, dt)
+	var past: float = maxf(load_factor - g_limit, g_limit_negative - load_factor)
+	if past > 0.0:
+		over_g_time += dt
+		over_g_peak = maxf(over_g_peak, past)
 	# Hold no reference to the world between ticks: it holds the jet.
 	_world = null
 
@@ -940,7 +969,7 @@ func write_state(out: PackedFloat64Array) -> void:
 			1.0 if crashed else 0.0, mass, center_of_mass.x, center_of_mass.y,
 			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command,
 			gear_position, 1.0 if gear_down else 0.0, hook_position, 1.0 if hook_down else 0.0,
-			float(wire), wire_anchor]:
+			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -969,6 +998,9 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	hook_down = src[offset + 31] != 0.0
 	wire = int(src[offset + 32])
 	wire_anchor = src[offset + 33]
+	pilot.meter = src[offset + 34]
+	over_g_time = src[offset + 35]
+	over_g_peak = src[offset + 36]
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
 	_update_mass_properties()

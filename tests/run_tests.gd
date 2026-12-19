@@ -1,7 +1,13 @@
 ## Headless test runner. Runs every gate test, prints the results and writes
-## reports/latest.md and reports/latest.json.
+## reports/latest.md and reports/latest.json. The tests that need pixels run
+## in a window of their own (run_visual_tests.gd), started from here, and
+## their results join the rest.
 ## Run: godot --headless --path . --script res://tests/run_tests.gd
 extends SceneTree
+
+const VISUAL_RUNNER: String = "res://tests/run_visual_tests.gd"
+const VISUAL_REPORT: String = "res://reports/visual.json"
+const VISUAL_STAGES: Array[String] = ["Stage 5: Pilot G"]
 
 const SUITES: Array = [
 	preload("res://tests/stage0_foundation_test.gd"),
@@ -9,6 +15,7 @@ const SUITES: Array = [
 	preload("res://tests/stage2_flight_solver_test.gd"),
 	preload("res://tests/stage3_controls_test.gd"),
 	preload("res://tests/stage4_ground_handling_test.gd"),
+	preload("res://tests/stage5_pilot_g_test.gd"),
 ]
 
 
@@ -36,10 +43,35 @@ func _initialize() -> void:
 			all_passed = all_passed and bool(result.get("passed", false))
 			print("%s  %s | %s: %s (%.2f s)" % [
 				"PASS" if result.passed else "FAIL", suite.STAGE, result.name, result.detail, result.seconds])
+	var run_visual: bool = only == "" or "visual" in only.to_lower()
+	for stage in VISUAL_STAGES:
+		run_visual = run_visual or only in stage
+	if run_visual:
+		for result in _visual_tests():
+			results.append(result)
+			all_passed = all_passed and bool(result.get("passed", false))
+			print("%s  %s | %s: %s (%.2f s)" % [
+				"PASS" if result.passed else "FAIL", result.stage, result.name, result.detail, result.seconds])
 	if only == "":
 		_write_reports(results, all_passed)
 	print("ALL PASSED" if all_passed else "SOME TESTS FAILED")
 	quit(0 if all_passed else 1)
+
+
+## Runs the visual tests in a window of their own and reads back their results.
+func _visual_tests() -> Array:
+	var report: String = ProjectSettings.globalize_path(VISUAL_REPORT)
+	if FileAccess.file_exists(report):
+		DirAccess.remove_absolute(report)
+	var args := PackedStringArray(["--path", ProjectSettings.globalize_path("res://"), "--rendering-driver", "opengl3",
+		"--resolution", "1280x720", "--script", VISUAL_RUNNER])
+	var output: Array = []
+	OS.execute(OS.get_executable_path(), args, output, true)
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(report)) if FileAccess.file_exists(report) else null
+	if parsed is Dictionary and parsed.has("results"):
+		return parsed["results"]
+	return [{"stage": "Visual tests", "test": "visual", "name": "Visual tests ran", "passed": false, "seconds": 0.0,
+		"detail": "the visual tests couldn't open a window to draw in, so they didn't run: on a machine with no screen, start an X server such as Xvfb and set DISPLAY (their output ends: %s)" % str(output).right(200)}]
 
 
 func _write_reports(results: Array, all_passed: bool) -> void:

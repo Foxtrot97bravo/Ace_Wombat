@@ -6,7 +6,7 @@
 			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 9.7 km); control: a different recording diverged, as it must",
 			"name": "Same recording, same flight, 100 times",
 			"passed": true,
-			"seconds": 77.812858,
+			"seconds": 86.744294,
 			"stage": "Stage 0: Foundation",
 			"test": "test_replay_is_identical"
 		},
@@ -14,7 +14,7 @@
 			"detail": "30 fps matched every tick, 60 fps matched every tick, 144 fps matched every tick",
 			"name": "Frame rate never changes the flight",
 			"passed": true,
-			"seconds": 2.006364,
+			"seconds": 2.36634,
 			"stage": "Stage 0: Foundation",
 			"test": "test_frame_rate_does_not_change_the_flight"
 		},
@@ -22,15 +22,15 @@
 			"detail": "50 of 50 rewinds to random ticks re-simulated the next 120 ticks exactly; control: a 0.001 stick nudge was caught",
 			"name": "Rewind and re-simulate is exact",
 			"passed": true,
-			"seconds": 1.403193,
+			"seconds": 1.494786,
 			"stage": "Stage 0: Foundation",
 			"test": "test_rewind_is_exact"
 		},
 		{
-			"detail": "a 10-minute flight (72000 ticks) ran in 3.16 s; budget 12 s; the jet flew the whole 10 minutes",
+			"detail": "a 10-minute flight (72000 ticks) ran in 3.26 s; budget 12 s; the jet flew the whole 10 minutes",
 			"name": "Headless speed budget",
 			"passed": true,
-			"seconds": 6.578702,
+			"seconds": 6.562812,
 			"stage": "Stage 0: Foundation",
 			"test": "test_headless_speed_budget"
 		},
@@ -38,7 +38,7 @@
 			"detail": "at 31 altitudes from 0 to 15,000 m, density was off by at most 0.005% and the speed of sound by at most 0.002% (limit 1%); control: an atmosphere with no tropopause was off by 9.0%, and was caught",
 			"name": "Air density and the speed of sound match the standard atmosphere",
 			"passed": true,
-			"seconds": 0.000117,
+			"seconds": 0.000127,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_standard_atmosphere"
 		},
@@ -46,7 +46,7 @@
 			"detail": "7 of 7 altitudes gave the right wind, and calm air gives none; control: snapping to the nearest layer got 2 wrong, and was caught",
 			"name": "Wind by altitude",
 			"passed": true,
-			"seconds": 0.000053,
+			"seconds": 0.000057,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_wind_by_altitude"
 		},
@@ -54,7 +54,7 @@
 			"detail": "100000 of 100000 objects fired at up to 3000 km/h hit the ground; 0 pass-throughs and 0 misplaced hits in 968526 ticks checked against a brute-force check; 1000 of 1000 jets flown into ridges and canyon walls at 3,000 km/h stopped with the part that hit first (fuselage, nose, tail or a wingtip) at the surface, and 0 had any part below it; control: checking only where each tick ends let 8 of 10000 objects through, and was caught",
 			"name": "Nothing passes through the terrain",
 			"passed": true,
-			"seconds": 24.59671,
+			"seconds": 24.478051,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_nothing_passes_through_terrain"
 		},
@@ -62,7 +62,7 @@
 			"detail": "10000 of 10000 agreed (1359 blocked, 8641 clear, 0 grazes within 1 mm); controls: sampling every 50 m saw through ridges 10 times, and testing against each block's highest point blocked clear lines 2657 times; both were caught",
 			"name": "Line of sight matches a point-by-point check",
 			"passed": true,
-			"seconds": 9.564853,
+			"seconds": 11.307463,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_line_of_sight"
 		},
@@ -70,7 +70,7 @@
 			"detail": "with drag and thrust off, a dive to 60° and a zoom to 70° ended -0.0002% from its starting energy, never drifting more than 0.0003% (limit 1%); control: with drag on at idle the same flight lost 40.4%, and was caught",
 			"name": "Honest energy",
 			"passed": true,
-			"seconds": 0.237555,
+			"seconds": 0.271256,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_honest_energy"
 		},
@@ -78,7 +78,7 @@
 			"detail": "a full 360° at 650 km/h, sea level, full afterburner, held to ±5 km/h and ±30 m, took 17.54 s (True Star about 18 s, within 1 s); control: the heavy interceptor took 23.06 s, which this check rejects",
 			"name": "Sustained turn",
 			"passed": true,
-			"seconds": 0.371024,
+			"seconds": 0.318127,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_sustained_turn"
 		},
@@ -86,7 +86,7 @@
 			"detail": "a max-G level turn just under the lift peak (25° angle of attack) from 650 km/h lost 72.5 km/h in its first second (True Star about 70, within 10%); control: an 18° turn lost 10.6 km/h a second, which this check rejects",
 			"name": "Bleed",
 			"passed": true,
-			"seconds": 0.056642,
+			"seconds": 0.050157,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_bleed"
 		},
@@ -94,7 +94,7 @@
 			"detail": "level at sea level on full afterburner, 350 to 650 km/h took 13.3 s (True Star 12–15 s); control: without the afterburner it took 23.5 s, which this check rejects",
 			"name": "Speed back",
 			"passed": true,
-			"seconds": 0.179305,
+			"seconds": 0.154875,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_speed_back"
 		},
@@ -102,7 +102,7 @@
 			"detail": "a 45° dive from 500 km/h, on the throttle that held 500 km/h level, gained 197 km/h per 1,000 m (True Star about 200, within 15%); control: on full afterburner it gained 281, which this check rejects",
 			"name": "Dive",
 			"passed": true,
-			"seconds": 0.30971,
+			"seconds": 0.291548,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_dive"
 		},
@@ -110,7 +110,7 @@
 			"detail": "the same stick (30% pull) at 650 km/h true airspeed turned on a 720 m radius at sea level and 1999 m at 9,000 m: 2.78 times wider (True Star at least 1.5); control: sea level against sea level gave 1.00, which this check rejects",
 			"name": "Altitude",
 			"passed": true,
-			"seconds": 0.140819,
+			"seconds": 0.143636,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_altitude_turn_width"
 		},
@@ -118,7 +118,7 @@
 			"detail": "across 6776 moments above 5 G and below 800 km/h, in level turns from 5 to 9 G between sea level and 6,000 m, the nose sat at least 9.5° off the flight path (True Star at least 8°); control: a wing with 70% more lift per degree sat as little as 5.5°, and was caught",
 			"name": "Nose and flight path",
 			"passed": true,
-			"seconds": 3.06788,
+			"seconds": 2.849405,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_nose_off_flight_path"
 		},
@@ -126,7 +126,7 @@
 			"detail": "idle to full afterburner thrust took 3.00 s (True Star about 3 s, within 0.3 s); control: an engine with no spool took 0.01 s, which this check rejects",
 			"name": "Spool",
 			"passed": true,
-			"seconds": 0.02565,
+			"seconds": 0.025757,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_spool"
 		},
@@ -134,7 +134,7 @@
 			"detail": "two heavy bombs cut sea-level top speed from 1224 to 1126 km/h (8.0%, True Star about 8%) and the first second of a full roll from 190° to 158° (16.8%, True Star about 15%); dropping the left bomb rolled the jet 17.9° toward the loaded right wing in a second, hands still; control: bombs hung on the centreline rolled it 0.0°, and were caught",
 			"name": "Ordnance",
 			"passed": true,
-			"seconds": 0.39024,
+			"seconds": 0.404406,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_ordnance"
 		},
@@ -142,7 +142,7 @@
 			"detail": "the heavy interceptor won 20 of 20 acceleration tests from 1,250 to 1,800 km/h, sea level to 11,000 m; the light fighter won 12 of 12 sustained-turn tests from 400 to 690 km/h, sea level to 6,000 m; control: a jet against itself won 0 and 0, and was caught",
 			"name": "Shapes, not sliders",
 			"passed": true,
-			"seconds": 5.044076,
+			"seconds": 5.63663,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_shapes_not_sliders"
 		},
@@ -150,7 +150,7 @@
 			"detail": "in 1000 scripted stall entries (250 to 600 km/h, 500 to 9,000 m, banked up to 60°, any throttle), 1000 went past the critical angle of attack, lift broke in 1000, and throttle alone with the stick held back recovered none: 1000 stayed stalled for 5 s on full afterburner; controls: easing the stick to neutral with rudder against the sideslip recovered 62 of 100, so recovery is possible, and a lift curve with no break was caught in 50 of 50 entries",
 			"name": "Stalls",
 			"passed": true,
-			"seconds": 24.455885,
+			"seconds": 25.699043,
 			"stage": "Stage 2: Flight solver",
 			"test": "test_stalls"
 		},
@@ -158,7 +158,7 @@
 			"detail": "flown with assists on, then flown in Hardcore with the stick moved exactly as the computer moved the surfaces, the same maneuvers bled energy within 0.0001% of each other (limit 2%; 6 G at 750 km/h: 56.3 MJ, 4 G at 600 km/h with reversals: 79.8 MJ, 3 G at 500 km/h: 15.1 MJ, 5 G at 800 km/h with reversals: 67.8 MJ); control: the same surface movements on a jet with 5% less drag bled at least 2.7% less, and were caught",
 			"name": "Assists never cheat",
 			"passed": true,
-			"seconds": 0.334967,
+			"seconds": 0.30254,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_assists_never_cheat"
 		},
@@ -166,7 +166,7 @@
 			"detail": "in 1000 full-stick pulls held 4 s, from sea level to 10,000 m and 1.1 times stall speed to 1,200 km/h, with assists on, the angle of attack never passed 25.39° (limit about 25°, wing stalls past 26°): 775 reached the limit and none stalled; control: in Hardcore, 85 of 100 pulls stalled, and were caught",
 			"name": "Limiter",
 			"passed": true,
-			"seconds": 24.526766,
+			"seconds": 28.219788,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_limiter"
 		},
@@ -174,7 +174,7 @@
 			"detail": "after 200 random pulls and rolls, letting go of the stick with assists on settled every jet into steady 1 G flight (G within 0.1, roll stopped) within 1.42 s (limit 2 s); control: in Hardcore the slowest of 50 took longer than 4 s, and was caught",
 			"name": "Hands off",
 			"passed": true,
-			"seconds": 5.75656,
+			"seconds": 5.711017,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_hands_off"
 		},
@@ -182,7 +182,7 @@
 			"detail": "100 of 100 stalls with assists on (30° to 60° angle of attack, 70% to 100% of stall speed, level to 30° climb, banked to 90°, with sideslip and rotation, sea level to 9,000 m) recovered to controlled flight, hands off, in 0.49 to 3.86 s (True Star 3–5 s); control: the raw jet, hands off, recovered 53 of 100 in time, and was caught",
 			"name": "Recovery",
 			"passed": true,
-			"seconds": 3.071738,
+			"seconds": 3.351476,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_stall_recovery"
 		},
@@ -190,7 +190,7 @@
 			"detail": "full back stick with full roll at 300 to 500 km/h, past the limit in Hardcore, departed 100 of 100 times (sideslip past 20°); control: the same inputs with assists on departed 0 times",
 			"name": "Hardcore departs",
 			"passed": true,
-			"seconds": 2.674032,
+			"seconds": 2.571507,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_hardcore_departs"
 		},
@@ -198,7 +198,7 @@
 			"detail": "an uncoordinated full-stick roll at 300 km/h in Hardcore swung the nose against the roll by 13.5° rolling right and 13.5° rolling left; control: with assists on, the computer held the sideslip under 1.1°",
 			"name": "Hardcore adverse yaw",
 			"passed": true,
-			"seconds": 0.066705,
+			"seconds": 0.091669,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_hardcore_adverse_yaw"
 		},
@@ -206,7 +206,7 @@
 			"detail": "released from a full-rate roll at 650 km/h, the Hardcore jet rolled on 8.5° (True Star 5°–15°); with assists on, the computer stopped it in 10.1°; control: a jet with four times the roll inertia rolled on 23.6°, which this check rejects",
 			"name": "Hardcore roll overshoot",
 			"passed": true,
-			"seconds": 0.054515,
+			"seconds": 0.053956,
 			"stage": "Stage 3: Controls and Hardcore",
 			"test": "test_hardcore_roll_overshoot"
 		},
@@ -214,7 +214,7 @@
 			"detail": "100 of 100 scripted landings at approach speed (light fighter and heavy interceptor, assists on and Hardcore, crosswinds up to 20 km/h, starting up to 30 m off the centreline and 10 m off the glide path) touched down on the runway 352 to 1221 m past the threshold at up to 3.0 m/s sink and stopped on it 1462 to 2201 m past the threshold, with 0 bounces; at 30% too fast, flown the same way, 100 of 100 failed to stop on the runway: 100 floated past its end before touching down, 0 ran off the end, 0 bounced (0 crashed)",
 			"name": "Landings",
 			"passed": true,
-			"seconds": 115.559596,
+			"seconds": 110.917852,
 			"stage": "Stage 4: Ground handling",
 			"test": "test_landings"
 		},
@@ -222,7 +222,7 @@
 			"detail": "on approach in a 30 km/h crosswind from either side, a pilot holding the nose on the runway heading drifted downwind every time, at least 100% of the wind's own drift in 30 s (250 m); a pilot tracking the centreline crabbed into the wind within 0.02° of the angle the wind needs and stayed within 0.01 m of the centreline; control: in calm air the first pilot drifted 0.00 m; then all 8 crabbed approaches kicked out the crab, landed within 7.6 m of the centreline and stopped on the runway (light fighter and heavy interceptor, assists on and Hardcore)",
 			"name": "Crosswind",
 			"passed": true,
-			"seconds": 10.87986,
+			"seconds": 9.745461,
 			"stage": "Stage 4: Ground handling",
 			"test": "test_crosswind"
 		},
@@ -230,7 +230,7 @@
 			"detail": "in 200 carrier passes (both airframes, assists on and Hardcore, up to 22 m off the centreline, short and long, low passes 0 to 1.5 m over the deck, hook down, up or lowered late) the hook caught a wire 56 times and the sim agreed with the test's own prediction from the hook's path every time (200 of 200); passes that caught nothing: hook up 48, hook still lowering 23, outside the span 50, above the wire 10, past the wires 13; every trap stopped the jet on the deck, 121 to 121 m of runout (0 crashed); control: a hook that catches any wire it passes near, up or down, disagreed with the prediction in 32 of 60 passes, and was caught",
 			"name": "Carrier",
 			"passed": true,
-			"seconds": 41.182221,
+			"seconds": 45.255068,
 			"stage": "Stage 4: Ground handling",
 			"test": "test_carrier"
 		},
@@ -238,10 +238,42 @@
 			"detail": "in 100 hands-off touchdowns at approach speed (banked up to 8°, crabbed up to 6°, sinking 0.5 to 3 m/s, both airframes, assists on and Hardcore) the attitude never turned more than the jet's angular velocity carried it (worst 0.00000° beyond, limit 0.01°), the low wing's wheel touched first in 78 of 78 banked ones, and none crashed; in 50 gear drop tests (banked 3° to 8°, sinking 0.5 to 3 m/s), over 539 ticks with one wheel down, every change in the jet's spin was the moment of the ground's push at that wheel, within 1.20% (limit 5%), and 50 of 50 came level; controls: a jet that snaps level when a wheel touches turned 7.9° beyond its angular velocity, one that sets a levelling roll rate showed a moment 35 times what the push could make, and one with a hidden righting torque was off by 11%; all three were caught",
 			"name": "Nothing snaps the jet upright",
 			"passed": true,
-			"seconds": 10.314088,
+			"seconds": 7.80451,
 			"stage": "Stage 4: Ground handling",
 			"test": "test_no_snap"
+		},
+		{
+			"detail": "in 8 hard turns (7.5, 8 and 9 G on the light fighter, 7.5 G on the heavy interceptor, assists on and Hardcore) the vignette started 2.53 to 2.87 s after the pull passed 7 G (True Star about 3 s, within 0.6 s), crept to at least 81% depth, and cleared 0.69 s at most after the stick eased off (True Star within 1 s); a 6.5 G turn held 30 s never started it; controls: a pilot whose vision clears in 3 s took 1.44 s, and one whose vision narrows at once started it 0.00 s after 7 G; both were caught",
+			"name": "Vignette timing",
+			"passed": true,
+			"seconds": 0.632724,
+			"stage": "Stage 5: Pilot G",
+			"test": "test_vignette_timing"
+		},
+		{
+			"detail": "after 30 s of the hardest pull each jet could make (both airframes, assists on and Hardcore, up to 13.1 G, 8.5 to 29.4 s of it past 7 G), 12 of 12 stick sequences (full deflections in every axis, and random sticks and throttle) flew the same 5-second flight, to the tick, whether the pilot's G meter was as the pull left it, full, or empty as at 1 G: the meter never reaches the controls; control: a jet whose stick goes soft as the meter fills flew 11 of 12 differently, and was caught",
+			"name": "No lockout",
+			"passed": true,
+			"seconds": 2.417183,
+			"stage": "Stage 5: Pilot G",
+			"test": "test_no_lockout"
+		},
+		{
+			"detail": "in Hardcore, full back stick at 900 km/h pulled 13.6 G, and the light fighter recorded 1.26 s past its 9 G limit, 4.6 G past it at worst; with assists on the computer held 8.80 G, recording 0.00 G past the limit; a gentle pull recorded nothing; the record came back exactly through a rewind; nothing breaks yet; control: an airframe rated to 20 G recorded nothing from the Hardcore pull, so the check sees the difference",
+			"name": "Over-G recorded",
+			"passed": true,
+			"seconds": 0.050004,
+			"stage": "Stage 5: Pilot G",
+			"test": "test_over_g_recorded"
+		},
+		{
+			"detail": "in a 8.6 G turn flown in the test range, with the pilot's vignette at 100% (the screen's corner 0.000 luminance, its centre 0.279), the heads-up display's 11346 text pixels stood out from what lay under them at a median 21.0 to 1 contrast (readable text needs 4.5 to 1), 100% of them at 3 to 1 or better; control: with the vignette drawn over the display, only 0 text pixels stood out, at a median 0.0 to 1, and it was caught",
+			"name": "Display readable at the deepest vignette",
+			"passed": true,
+			"seconds": 42.446674,
+			"stage": "Stage 5: Pilot G",
+			"test": "Display readable at the deepest vignette"
 		}
 	],
-	"run": "2026-12-19T19:34:42 UTC"
+	"run": "2026-12-19T19:54:21 UTC"
 }

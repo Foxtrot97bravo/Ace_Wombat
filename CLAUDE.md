@@ -21,6 +21,9 @@ optional.
 2. **Gates are measured, not eyeballed.** Every gate test is an automated
    scenario in `tests/`. Run them all after every change:
    `godot --headless --path . --script res://tests/run_tests.gd`
+   The tests that need pixels (`tests/run_visual_tests.gd`) open a window of
+   their own from that run; on a machine with no screen, start an X server
+   (`Xvfb :99 &`) and set `DISPLAY=:99` first, or they fail.
 3. **Every test must be able to fail.** Give each one a control that proves it
    catches a difference.
 4. **Nothing gets faked to pass a gate.** No speed caps standing in for drag,

@@ -256,6 +256,11 @@
 		"sideslip_per_pedal_deg": 8.0,
 		"landing_path_rate_max_deg_s": 10.0
 	},
+	"structure": {
+		"note": "The load the airframe is built for. Nothing breaks past it yet: over-G is recorded so a limit can be switched on.",
+		"g_limit": 9.0,
+		"g_limit_negative": -3.0
+	},
 	"landing_gear": {
 		"struts": [
 			{

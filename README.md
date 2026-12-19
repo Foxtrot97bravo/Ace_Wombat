@@ -14,6 +14,8 @@ You need [Godot 4.8](https://godotengine.org/download).
 - **Fly the test range:** open this folder in Godot and press Play, or run
   `godot --path .`
 - **Run every gate test:** `godot --headless --path . --script res://tests/run_tests.gd`
+  (the few that measure the picture open a window of their own; on a machine
+  with no screen, start Xvfb and set `DISPLAY` first)
 
 Test range controls:
 
@@ -32,6 +34,10 @@ Test range controls:
 
 Click in the window to fly with the mouse (it moves the stick, which springs
 back to centre); Esc frees the mouse.
+
+Pull hard and the G tells: past 7 G for about 3 s the pilot's vision greys and
+narrows, with strained breathing and the G-suit creaking; ease off and it
+clears within a second. The controls never go soft.
 
 With the gear down, the stick asks for a climb or descent rate instead of G,
 and hands off holds the flight path: fly the approach at the approach angle of
