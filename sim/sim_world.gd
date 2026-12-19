@@ -146,42 +146,42 @@ func _step_missiles() -> void:
 		var was_armed: bool = missile.armed
 		missile.step(self)
 		# Stage 8: pick the highest-heat (or best radar) target in the seeker cone.
-# Heat-seekers also consider the sun. Lock is lost for good outside the cone
-# (handled in the missile).
-if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
-	var best := -1
-	var best_score := -1.0
-	var missile_dir := missile.direction()
-	for j in jets.size():
-		if j == missile.launcher or jets[j].crashed:
-			continue
-		var to := jets[j].position - missile.position
-		var dist := to.length()
-		if dist < 80.0 or dist > 12000.0:
-			continue
-		var dir := to / dist
-		if missile_dir.dot(dir) < missile.type.seeker_cone_cos:
-			continue
-		var score := 1000.0 / dist
-		if missile.type.seeker == "heat":
-			# True Star: heat rises with throttle and afterburner
-			var heat := 0.2 + jets[j].throttle * 0.5 + jets[j].afterburner * 1.5
-			score *= heat
-		if score > best_score:
-			best_score = score
-			best = j
-	# Sun check for heat-seekers (True Star: can chase the sun)
-	if missile.type.seeker == "heat":
-		var sun_dir := Vector3(0.3, 0.7, 0.2).normalized()  # simple high sun
-		if missile_dir.dot(sun_dir) >= missile.type.seeker_cone_cos:
-			var sun_score := 2.5  # strong heat source
-			if sun_score > best_score:
-				best = -2  # special sun target
-				best_score = sun_score
-	if best >= 0:
-		missile.target = best
-	elif best == -2:
-		missile.target = -2  # locked on sun
+		# Heat-seekers also consider the sun. Lock is lost for good outside the cone
+		# (handled in the missile).
+		if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
+			var best := -1
+			var best_score := -1.0
+			var missile_dir := missile.direction()
+			for j in jets.size():
+				if j == missile.launcher or jets[j].crashed:
+					continue
+				var to := jets[j].position - missile.position
+				var dist := to.length()
+				if dist < 80.0 or dist > 12000.0:
+					continue
+				var dir := to / dist
+				if missile_dir.dot(dir) < missile.type.seeker_cone_cos:
+					continue
+				var score := 1000.0 / dist
+				if missile.type.seeker == "heat":
+					# True Star: heat rises with throttle and afterburner
+					var heat := 0.2 + jets[j].throttle * 0.5 + jets[j].afterburner * 1.5
+					score *= heat
+				if score > best_score:
+					best_score = score
+					best = j
+			# Sun check for heat-seekers (True Star: can chase the sun)
+			if missile.type.seeker == "heat":
+				var sun_dir := Vector3(0.3, 0.7, 0.2).normalized()
+				if missile_dir.dot(sun_dir) >= missile.type.seeker_cone_cos:
+					var sun_score := 2.5
+					if sun_score > best_score:
+						best = -2
+						best_score = sun_score
+			if best >= 0:
+				missile.target = best
+			elif best == -2:
+				missile.target = -2
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
