@@ -45,6 +45,11 @@ attack (12° on the light fighter), flare by raising the nose to it, and hold
 it off until the wheels touch. Lower the hook for the carrier and fly into the
 deck without a flare.
 
+Three target drones (red) fly over the airfield: a steady turn, a jinking
+target to the north and a straight runner to the east. Each is flown by a
+drone pilot through the same controls you use, so it can only do what your
+jet can.
+
 ## Layout
 
 | Folder | What lives there |

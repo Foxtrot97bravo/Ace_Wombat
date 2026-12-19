@@ -22,6 +22,7 @@ const Terrain = preload("res://sim/world/terrain.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const TerrainShader = preload("res://game/test_range/terrain_view.gdshader")
+const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
 const GSound = preload("res://game/test_range/g_sound.gd")
 
@@ -60,6 +61,14 @@ const KEYBOARD: Dictionary = {
 
 enum Start { AIR, RUNWAY, FINAL, CARRIER }
 
+## Target drones in the test range: a steady turn round the airfield, a
+## jinking target to the north and a straight runner to the east.
+const DRONES: Array = [
+	{"airframe": "light_fighter", "move": DronePilot.Move.TURN, "position": Vector3(1500.0, 2500.0, -3000.0), "heading": 270.0, "speed_kmh": 650.0, "g": 3.0, "direction": -1.0},
+	{"airframe": "light_fighter", "move": DronePilot.Move.JINK, "position": Vector3(0.0, 3000.0, -6000.0), "heading": 0.0, "speed_kmh": 750.0},
+	{"airframe": "heavy_interceptor", "move": DronePilot.Move.STRAIGHT, "position": Vector3(-2000.0, 2000.0, -1500.0), "heading": 90.0, "speed_kmh": 800.0},
+]
+
 var world: RefCounted
 var driver: RefCounted
 var history: RefCounted
@@ -81,6 +90,10 @@ var _camera: Camera3D
 var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
+var _drone_pilots: Array = []
+var _drone_visuals: Array[MeshInstance3D] = []
+var _drone_prev: Array[Transform3D] = []
+var _drone_cur: Array[Transform3D] = []
 var _vignette: ColorRect
 var _vignette_layer: CanvasLayer
 var _hud_layer: CanvasLayer
@@ -104,6 +117,11 @@ func _ready() -> void:
 	var jet: RefCounted = JetFactory.create()
 	world.add_jet(jet)
 	_place(jet, Start.AIR)
+	for k in DRONES.size():
+		var drone: RefCounted = JetFactory.create(DRONES[k].airframe)
+		world.add_jet(drone)
+		_drone_pilots.append(DronePilot.new())
+	_place_drones()
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
@@ -114,6 +132,10 @@ func _ready() -> void:
 	add_child(_make_structures_mesh(world.structures))
 	_jet_visual = _make_jet_wireframe()
 	add_child(_jet_visual)
+	for k in DRONES.size():
+		var visual: MeshInstance3D = _make_jet_wireframe(Color(1.0, 0.35, 0.3))
+		add_child(visual)
+		_drone_visuals.append(visual)
 	_gear_visual = _make_gear_wireframe(jet)
 	_jet_visual.add_child(_gear_visual)
 	_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
@@ -155,6 +177,8 @@ func _process(delta: float) -> void:
 	var position_now: Vector3 = _prev_position.lerp(_cur_position, alpha)
 	var rotation_now: Quaternion = _prev_rotation.slerp(_cur_rotation, alpha)
 	_jet_visual.transform = Transform3D(Basis(rotation_now), position_now)
+	for k in _drone_visuals.size():
+		_drone_visuals[k].transform = _drone_prev[k].interpolate_with(_drone_cur[k], alpha)
 	_gear_visual.visible = world.jets[0].gear_position > 0.0
 	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
@@ -164,7 +188,11 @@ func _process(delta: float) -> void:
 	_remember_pad()
 
 
+## Each tick's inputs: the player's, then each drone pilot's, through the
+## same controls.
 func _input_for_tick(_next_tick: int) -> PackedFloat32Array:
+	for k in _drone_pilots.size():
+		_drone_pilots[k].fly(world.jets[k + 1]).write_to(_packed, (k + 1) * SimInput.FIELDS)
 	return _packed
 
 
@@ -174,7 +202,37 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 	_prev_rotation = _cur_rotation
 	_cur_position = jet.position
 	_cur_rotation = jet.orientation
+	for k in _drone_pilots.size():
+		var drone: RefCounted = sim_world.jets[k + 1]
+		_drone_prev[k] = _drone_cur[k]
+		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
 	history.record(sim_world.snapshot(), inputs)
+
+
+## Target drones over the airfield, each flying its move through the same
+## controls a player uses. The test range only: in a match, drones spawn
+## through the sim like everything else.
+func _place_drones() -> void:
+	_drone_prev.clear()
+	_drone_cur.clear()
+	for k in DRONES.size():
+		var setup: Dictionary = DRONES[k]
+		var drone: RefCounted = world.jets[k + 1]
+		var heading: float = deg_to_rad(setup.heading)
+		var forward := Vector3(sin(heading), 0.0, -cos(heading))
+		var speed: float = setup.speed_kmh / 3.6
+		drone.place(setup.position, forward * speed, Quaternion(Vector3.UP, -heading) * Quaternion(Vector3.RIGHT, 0.04))
+		drone.measure(world)
+		var pilot: RefCounted = _drone_pilots[k]
+		pilot.altitude = setup.position.y
+		pilot.speed = speed
+		pilot.heading = heading
+		pilot.g = setup.get("g", 4.0)
+		pilot.direction = setup.get("direction", 1.0)
+		pilot.start(setup.move)
+		var pose := Transform3D(Basis(drone.orientation), drone.position)
+		_drone_prev.append(pose)
+		_drone_cur.append(pose)
 
 
 func _fly_again_pressed() -> bool:
@@ -253,6 +311,7 @@ static func _approach_speed(jet: RefCounted, altitude: float) -> float:
 func _fly_again(start: int) -> void:
 	var jet: RefCounted = world.jets[0]
 	_place(jet, start)
+	_place_drones()
 	_cur_position = jet.position
 	_prev_position = jet.position
 	_cur_rotation = jet.orientation
@@ -411,7 +470,7 @@ func _make_terrain_mesh(terrain: RefCounted) -> MeshInstance3D:
 
 
 ## A 15 m wireframe jet: fuselage, delta wing, tailplane and fin. Nose points -Z.
-func _make_jet_wireframe() -> MeshInstance3D:
+func _make_jet_wireframe(color: Color = Color(1.0, 0.85, 0.3)) -> MeshInstance3D:
 	var p := PackedVector3Array([
 		Vector3(0, 0, -8), Vector3(0, 0, 7),
 		Vector3(0, 0, -3), Vector3(-5, 0, 2.5),
@@ -425,7 +484,7 @@ func _make_jet_wireframe() -> MeshInstance3D:
 		Vector3(0, 0, -6), Vector3(0, 0.8, -4),
 		Vector3(0, 0.8, -4), Vector3(0, 0.6, -1),
 	])
-	return _make_line_mesh(p, Color(1.0, 0.85, 0.3))
+	return _make_line_mesh(p, color)
 
 
 ## The runway and the carrier, drawn from the same numbers the sim uses.
