@@ -34,6 +34,9 @@ var ejection_speed: float = 3.0
 var arming_distance: float = 300.0
 ## m: the proximity fuse's outer edge.
 var fuse_radius: float = 6.0
+var seeker: String = "heat"
+var seeker_cone_deg: float = 40.0
+var seeker_cone_cos: float = 0.766
 ## The script that flies missiles of this type: missile.gd, unless a test
 ## swaps in a control.
 var body: GDScript = null
@@ -55,6 +58,9 @@ func configure(type_id: String, data: Dictionary) -> RefCounted:
 	ejection_speed = float(data["ejection_m_s"])
 	arming_distance = float(data["arming_distance_m"])
 	fuse_radius = float(data["fuse_outer_edge_m"])
+	seeker = String(data.get("seeker", "heat"))
+seeker_cone_deg = float(data.get("seeker_cone_deg", 40.0))
+seeker_cone_cos = cos(deg_to_rad(seeker_cone_deg))
 	return self
 
 
