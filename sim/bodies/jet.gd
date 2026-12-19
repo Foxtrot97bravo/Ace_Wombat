@@ -12,9 +12,13 @@
 ## check every sign against a textbook. Angles in the data files are degrees;
 ## inside, radians.
 ##
-## The stick moves the control surfaces through rate-limited actuators. Stage 2
-## flies them directly (assists off); Stage 3 adds the fly-by-wire that flies
-## the same surfaces for the pilot.
+## The stick moves the control surfaces through rate-limited actuators. With
+## assists on (the default), a fly-by-wire computer reads the stick as a G and
+## roll-rate request and flies the surfaces for the pilot: it limits angle of
+## attack, trims itself, coordinates turns and recovers stalls. It only ever
+## moves the same surfaces, so it can't add energy or performance. Hardcore
+## switches it off: the stick moves the surfaces directly, and the angle of
+## attack is the pilot's job.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -24,8 +28,9 @@ const Table = preload("res://sim/math/table.gd")
 
 ## SimInput.buttons: release the next store, in pylon order.
 const BUTTON_RELEASE_STORE: int = 1
-const BASE_STATE_SIZE: int = 23
+const BASE_STATE_SIZE: int = 28
 const SEA_LEVEL_DENSITY: float = 1.225
+const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
 # --- Airframe: set by configure() from a data file ---
 var airframe_id: String = ""
@@ -84,6 +89,14 @@ var spool_down_time: float = 1.6  # s, military to idle
 var afterburner_light_time: float = 0.6  # s, military to full afterburner
 var afterburner_cut_time: float = 0.3  # s
 
+# Fly-by-wire limits.
+var fbw_g_max: float = 9.0
+var fbw_g_min: float = -3.0
+var fbw_alpha_limit: float = deg_to_rad(25.0)
+var fbw_alpha_negative_limit: float = deg_to_rad(-12.0)
+var fbw_roll_rate_max: float = deg_to_rad(240.0)
+var fbw_sideslip_per_pedal: float = deg_to_rad(8.0)
+
 ## Pylons: position in Godot body axes (m) and a name.
 var pylons: Array = []
 ## Store types: name -> {"mass_kg", "drag_area_m2", "drag_mach" Table}.
@@ -103,6 +116,12 @@ var afterburner: float = 0.0  # 0 off to 1 full
 var loads := PackedInt32Array()  # store type index per pylon, -1 empty
 var previous_buttons: int = 0
 var crashed: bool = false
+## Assists on: the fly-by-wire flies the surfaces. Off: Hardcore.
+var assists: bool = true
+var fbw_trim: float = 0.0  # the computer's G trim: a fraction on the load it asks for
+var fbw_last_alpha: float = 0.0
+var fbw_alpha_command: float = 0.0  # rad, slewed toward what the stick asks
+var fbw_roll_command: float = 0.0  # rad/s, slewed so the rudder can keep up
 
 # --- Derived from the loads ---
 var mass: float = 10000.0
@@ -119,6 +138,9 @@ var dynamic_pressure: float = 0.0
 var load_factor: float = 1.0
 var lift_coefficient: float = 0.0
 var thrust: float = 0.0
+## What the stick (or the fly-by-wire) asked of the surfaces this tick, in
+## radians: elevator, aileron, rudder, before the actuators.
+var surface_commands := Vector3.ZERO
 
 # Per-tick air, set before integrating.
 var _wind := Vector3.ZERO
@@ -186,6 +208,14 @@ func configure(data: Dictionary, stores: Dictionary) -> void:
 	afterburner_light_time = float(engine["afterburner_light_s"])
 	afterburner_cut_time = float(engine["afterburner_cut_s"])
 
+	var fbw: Dictionary = data["fly_by_wire"]
+	fbw_g_max = float(fbw["g_max"])
+	fbw_g_min = float(fbw["g_min"])
+	fbw_alpha_limit = deg_to_rad(float(fbw["alpha_limit_deg"]))
+	fbw_alpha_negative_limit = deg_to_rad(float(fbw["alpha_negative_limit_deg"]))
+	fbw_roll_rate_max = deg_to_rad(float(fbw["roll_rate_max_deg_s"]))
+	fbw_sideslip_per_pedal = deg_to_rad(float(fbw["sideslip_per_pedal_deg"]))
+
 	pylons = []
 	for p in data.get("pylons", []):
 		var at: Array = p["position_m"]
@@ -228,6 +258,10 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	afterburner = 0.0
 	previous_buttons = 0
 	crashed = false
+	fbw_trim = 0.0
+	fbw_last_alpha = _air_alpha()
+	fbw_alpha_command = fbw_last_alpha
+	fbw_roll_command = 0.0
 
 
 ## The jet hit the ground: it stops where it hit.
@@ -257,10 +291,17 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	var air_speed: float = (velocity - _wind).length()
 	var q: float = 0.5 * _density * air_speed * air_speed
 
+	# Surface commands: straight from the stick in Hardcore, or from the
+	# fly-by-wire computer.
+	var commands := Vector3(stick_pitch * elevator_max, stick_roll * aileron_max, stick_yaw * rudder_max)
+	if assists:
+		commands = _fly_by_wire(stick_pitch, stick_roll, stick_yaw, air_speed, q, dt)
+	surface_commands = commands
+
 	# Actuators: rate-limited, and short of full travel at high dynamic pressure.
-	elevator = move_toward(elevator, _limited(stick_pitch * elevator_max, elevator_max, elevator_force_limit_q, q), elevator_rate * dt)
-	aileron = move_toward(aileron, _limited(stick_roll * aileron_max, aileron_max, aileron_force_limit_q, q), aileron_rate * dt)
-	rudder = move_toward(rudder, _limited(stick_yaw * rudder_max, rudder_max, rudder_force_limit_q, q), rudder_rate * dt)
+	elevator = move_toward(elevator, _limited(commands.x, elevator_max, elevator_force_limit_q, q), elevator_rate * dt)
+	aileron = move_toward(aileron, _limited(commands.y, aileron_max, aileron_force_limit_q, q), aileron_rate * dt)
+	rudder = move_toward(rudder, _limited(commands.z, rudder_max, rudder_force_limit_q, q), rudder_rate * dt)
 
 	# Engine: the core spools to military first, then the afterburner lights.
 	var dry_target: float = clampf(throttle / military_detent, 0.0, 1.0)
@@ -298,6 +339,146 @@ func measure(world: RefCounted) -> void:
 	_telemetry = true
 	_accelerations(velocity, orientation, angular_velocity)
 	_telemetry = false
+
+
+## Angle of attack from the current state, in radians.
+func _air_alpha() -> float:
+	var air: Vector3 = orientation.inverse() * (velocity - _wind)
+	return atan2(-air.y, -air.z)
+
+
+## The fly-by-wire computer. Reads the stick as requests and returns surface
+## commands (elevator, aileron, rudder, in radians), worked out from the
+## current state alone, so a replay or a rewind computes the same.
+##
+## Pitch: the stick asks for G (full back is the G limit, centre is 1 G, full
+## forward the negative limit). The computer turns the G into an angle of
+## attack from the airframe's lift curve, trims out any error, and never asks
+## past the angle-of-attack limit, so it can't stall the wing; above the limit
+## it drives the nose down, which is the stall recovery.
+## Roll: the stick asks for a roll rate. Rudder: the computer holds the
+## sideslip at zero, or at what the pedals ask for.
+func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed: float, q: float, dt: float) -> Vector3:
+	if speed < 1.0 or q < 1.0:
+		return Vector3.ZERO
+	var air: Vector3 = orientation.inverse() * (velocity - _wind)
+	var a: float = atan2(-air.y, -air.z)
+	var b: float = asin(clampf(air.x / speed, -1.0, 1.0))
+	var m: float = speed / _sound
+	var a_deg: float = rad_to_deg(a)
+	var factor: float = lift_mach.at(m)
+	var g_now: float = q * wing_area * (lift.at(a_deg) * factor * cos(a) + (drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)) * sin(a)) / (mass * SimConstants.GRAVITY)
+
+	var g_wanted: float = 1.0 + stick_pitch * ((fbw_g_max - 1.0) if stick_pitch >= 0.0 else (1.0 - fbw_g_min))
+	var load_coefficient: float = mass * SimConstants.GRAVITY / (q * wing_area)
+	var a_wanted: float = _alpha_for_load(g_wanted * load_coefficient * (1.0 + fbw_trim), factor, m)
+	# Too slow for what's asked and the pilot isn't hauling on the stick:
+	# unload, so the jet gathers speed instead of mushing at the limit.
+	if a_wanted >= fbw_alpha_limit and stick_pitch < 0.3:
+		a_wanted = fbw_alpha_limit - deg_to_rad(10.0)
+	var limited: bool = a_wanted >= fbw_alpha_limit or a_wanted <= fbw_alpha_negative_limit
+	a_wanted = clampf(a_wanted, fbw_alpha_negative_limit, fbw_alpha_limit)
+	var alpha_rate: float = (a - fbw_last_alpha) / dt
+	# Trim only in steady flight, once the nose has caught up with the
+	# command, so manoeuvring never winds it up.
+	var steady: bool = absf(fbw_alpha_command - a) < deg_to_rad(0.3) and absf(alpha_rate) < deg_to_rad(1.0) \
+		and absf(angular_velocity.z) < deg_to_rad(10.0)
+	if not limited and steady and absf(g_wanted) > 0.2:
+		fbw_trim = clampf(fbw_trim + 0.5 * (g_wanted - g_now) / g_wanted * dt, -0.15, 0.15)
+	# The command moves at a finite rate, so the nose arrives at the limit
+	# without overshooting it.
+	fbw_alpha_command = move_toward(fbw_alpha_command, a_wanted, FBW_ALPHA_SLEW * dt)
+	fbw_last_alpha = a
+	var pitch_rate: float = angular_velocity.x
+	var held: float = -(pitch_static.at(rad_to_deg(fbw_alpha_command)) * pitch_static_mach.at(m)
+		+ pitch_damping * pitch_rate * chord / (2.0 * speed)) / pitch_per_elevator
+	var elevator_command: float = held + 1.2 * (fbw_alpha_command - a) - 0.5 * alpha_rate
+	# The limiter looks ahead and pushes back before the nose gets to the
+	# angle-of-attack limit, or to the angle that would pull past the G limit.
+	# (That angle is never below the command, so it's only worked out when
+	# the nose is heading past the command.)
+	var ahead: float = a + alpha_rate * 0.3
+	if ahead > a_wanted:
+		var top: float = minf(fbw_alpha_limit, _alpha_for_load(fbw_g_max * load_coefficient * (1.0 + fbw_trim), factor, m))
+		if ahead > top:
+			elevator_command -= 3.0 * (ahead - top)
+	elif ahead < fbw_alpha_negative_limit:
+		elevator_command -= 3.0 * (ahead - fbw_alpha_negative_limit)
+
+	var span_scale: float = span / (2.0 * speed)
+	var p: float = -angular_velocity.z
+	# Rolling about the flight path at an angle of attack takes a yaw rate of
+	# p·tan(α), so the roll rate may only build as fast as half the rudder's
+	# yaw authority can follow.
+	var rudder_reach: float = rudder_max if q <= rudder_force_limit_q else rudder_max * rudder_force_limit_q / q
+	var yaw_accel: float = 0.5 * q * wing_area * span * yaw_per_rudder * rudder_reach / inertia.y.y
+	var roll_accel: float = yaw_accel / maxf(absf(tan(clampf(a, -1.2, 1.2))), 0.02)
+	var previous_roll_command: float = fbw_roll_command
+	var roll_target: float = stick_roll * fbw_roll_rate_max
+	# Easing off: the command never runs ahead of the roll the jet has, and it
+	# stops a roll four times as fast as it starts one, for a crisp stop.
+	var easing: bool = absf(roll_target) < absf(fbw_roll_command)
+	if easing and absf(p) < absf(fbw_roll_command):
+		fbw_roll_command = signf(fbw_roll_command) * maxf(absf(p), absf(roll_target))
+	fbw_roll_command = move_toward(fbw_roll_command, roll_target, roll_accel * (4.0 if easing else 1.0) * dt)
+	var roll_command_rate: float = (fbw_roll_command - previous_roll_command) / dt
+	var p_wanted: float = fbw_roll_command
+	var aileron_command: float = (-roll_damping * p_wanted * span_scale - roll_stability.at(a_deg) * b
+		+ 1.0 * (p_wanted - p) * span_scale) / roll_per_aileron
+
+	# Rudder: roll about the flight path, not the nose. That takes a yaw rate
+	# of p·tan(α), and the rudder that cancels adverse yaw from the ailerons
+	# and the roll; feedback holds the sideslip.
+	var r: float = -angular_velocity.y
+	var r_wanted: float = p * tan(clampf(a, -1.2, 1.2))
+	var b_wanted: float = -stick_yaw * fbw_sideslip_per_pedal
+	# Wing stalled: recover first. Ailerons neutral, so they can't feed a spin;
+	# rudder against the yaw and the slide; the nose eased down.
+	if a > fbw_alpha_limit + deg_to_rad(3.0) or a < fbw_alpha_negative_limit - deg_to_rad(3.0):
+		fbw_roll_command = 0.0
+		var spin_rudder: float = -1.0 * r * span_scale / yaw_per_rudder + 1.0 * b
+		return Vector3(maxf(elevator_command, -deg_to_rad(16.0)), 0.0, spin_rudder)
+	var tan_a: float = tan(clampf(a, -1.2, 1.2))
+	var yaw_accel_wanted: float = roll_command_rate * tan_a
+	var rudder_command: float = -(yaw_damping * r_wanted * span_scale + yaw_from_roll_rate * p * span_scale
+		+ yaw_per_aileron * aileron_command) / yaw_per_rudder \
+		+ yaw_accel_wanted * inertia.y.y / (q * wing_area * span * yaw_per_rudder) \
+		+ 3.0 * (b - b_wanted) + 1.5 * (r_wanted - r) * span_scale / yaw_per_rudder
+	return Vector3(elevator_command, aileron_command, rudder_command)
+
+
+## Angle of attack (radians) that makes a body normal-force coefficient (lift
+## and drag resolved square to the body, what the G meter feels), searched
+## on the unstalled part of the curves, between the limits.
+func _alpha_for_load(load: float, factor: float, flight_mach: float) -> float:
+	var lo: float = rad_to_deg(fbw_alpha_negative_limit)
+	var hi: float = rad_to_deg(fbw_alpha_limit)
+	if _normal_coefficient(hi, factor, flight_mach) <= load:
+		return fbw_alpha_limit
+	if _normal_coefficient(lo, factor, flight_mach) >= load:
+		return fbw_alpha_negative_limit
+	# Start from a straight-line guess on the lift curve's slope at 10°, and
+	# narrow the search to 2° either side of it when that brackets the answer.
+	var slope: float = lift.at(10.0) * factor / 10.0
+	if slope > 0.0:
+		var guess: float = clampf(load / slope, lo, hi)
+		var g_lo: float = maxf(guess - 2.0, lo)
+		var g_hi: float = minf(guess + 2.0, hi)
+		if _normal_coefficient(g_lo, factor, flight_mach) <= load and _normal_coefficient(g_hi, factor, flight_mach) >= load:
+			lo = g_lo
+			hi = g_hi
+	for k in 12:
+		var mid: float = 0.5 * (lo + hi)
+		if _normal_coefficient(mid, factor, flight_mach) < load:
+			lo = mid
+		else:
+			hi = mid
+	return deg_to_rad(0.5 * (lo + hi))
+
+
+func _normal_coefficient(a_deg: float, factor: float, flight_mach: float) -> float:
+	var a: float = deg_to_rad(a_deg)
+	return lift.at(a_deg) * factor * cos(a) + (drag_zero_lift.at(flight_mach) + drag_alpha.at(a_deg) * drag_alpha_mach.at(flight_mach)) * sin(a)
 
 
 static func _limited(command: float, travel: float, limit_q: float, q: float) -> float:
@@ -450,7 +631,8 @@ func write_state(out: PackedFloat64Array) -> void:
 			orientation.x, orientation.y, orientation.z, orientation.w,
 			angular_velocity.x, angular_velocity.y, angular_velocity.z,
 			elevator, aileron, rudder, core_spool, afterburner, float(previous_buttons),
-			1.0 if crashed else 0.0, mass, center_of_mass.x, center_of_mass.y]:
+			1.0 if crashed else 0.0, mass, center_of_mass.x, center_of_mass.y,
+			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -468,6 +650,11 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	afterburner = src[offset + 17]
 	previous_buttons = int(src[offset + 18])
 	crashed = src[offset + 19] != 0.0
+	assists = src[offset + 23] != 0.0
+	fbw_trim = src[offset + 24]
+	fbw_last_alpha = src[offset + 25]
+	fbw_alpha_command = src[offset + 26]
+	fbw_roll_command = src[offset + 27]
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
 	_update_mass_properties()

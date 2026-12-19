@@ -1,5 +1,12 @@
-## The wireframe test range: fly the sim core with a gamepad or keyboard.
-## This scene only reads sim state and feeds input. It never changes the sim.
+## The wireframe test range: fly the sim core with a gamepad, or with the
+## keyboard and mouse. This scene only reads sim state and feeds input; it
+## never changes the sim.
+##
+## Gamepad: left stick flies, triggers set the throttle, bumpers yaw.
+## Keyboard and mouse: click to fly with the mouse (it moves the stick and
+## springs back to centre), W/S and A/D also fly, Q/E yaw, Shift/Ctrl
+## throttle, Esc frees the mouse. H switches Hardcore (assists off) on and
+## off. R, or A or Start on a gamepad, flies again after a crash.
 extends Node3D
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -21,6 +28,8 @@ const SPAWN_ATTITUDE := Quaternion(Vector3.RIGHT, 0.05)
 const THROTTLE_RATE: float = 0.5
 const STICK_DEADZONE: float = 0.12
 const STICK_RATE: float = 3.0  # full travel per second, for keyboard flying
+const MOUSE_SENSITIVITY: float = 0.004  # stick travel per pixel
+const MOUSE_RECENTER: float = 1.5  # stick travel per second back to centre
 
 const KEYBOARD: Dictionary = {
 	"pitch_up": KEY_S,
@@ -32,6 +41,7 @@ const KEYBOARD: Dictionary = {
 	"throttle_up": KEY_SHIFT,
 	"throttle_down": KEY_CTRL,
 	"fly_again": KEY_R,
+	"hardcore": KEY_H,
 }
 
 var world: RefCounted
@@ -40,6 +50,8 @@ var history: RefCounted
 var player: RefCounted = SimInput.new()
 var throttle_level: float = 0.8
 var _packed := PackedFloat32Array()
+var _key_stick := Vector3.ZERO  # pitch, roll, yaw from the keys, rate-limited
+var _mouse_stick := Vector2.ZERO  # roll (x) and pitch (y) from the mouse
 
 var _prev_position: Vector3
 var _prev_rotation: Quaternion
@@ -87,6 +99,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if world.jets[0].crashed and _fly_again_pressed():
 		_fly_again()
+	if Input.is_action_just_pressed("hardcore"):
+		world.jets[0].assists = not world.jets[0].assists
 	_read_controls(delta)
 	player.write_to(_packed, 0)
 	driver.advance(delta, _input_for_tick, _on_tick)
@@ -144,10 +158,28 @@ func _register_keyboard() -> void:
 			InputMap.action_add_event(action, event)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_mouse_stick = Vector2.ZERO
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		# Mouse forward pushes the stick forward; mouse right rolls right.
+		_mouse_stick = (_mouse_stick + event.relative * MOUSE_SENSITIVITY).limit_length(1.0)
+
+
 func _read_controls(delta: float) -> void:
-	var pitch: float = Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down")
-	var roll: float = Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left")
-	var yaw: float = Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left")
+	# Keys are all-or-nothing, so their stick moves at a finite rate.
+	var key_target := Vector3(
+		Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down"),
+		Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left"),
+		Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left"))
+	_key_stick = _key_stick.move_toward(key_target, STICK_RATE * delta)
+	_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, MOUSE_RECENTER * delta)
+	var pitch: float = _key_stick.x + _mouse_stick.y
+	var roll: float = _key_stick.y + _mouse_stick.x
+	var yaw: float = _key_stick.z
 	var throttle_change: float = Input.get_action_strength("throttle_up") - Input.get_action_strength("throttle_down")
 	var pads: Array[int] = Input.get_connected_joypads()
 	if not pads.is_empty():
@@ -164,10 +196,9 @@ func _read_controls(delta: float) -> void:
 			yaw -= 1.0
 		throttle_change += Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
 	throttle_level = clampf(throttle_level + throttle_change * THROTTLE_RATE * delta, 0.0, 1.0)
-	# Keys are all-or-nothing, so the stick moves toward them at a finite rate.
-	player.pitch = move_toward(player.pitch, clampf(pitch, -1.0, 1.0), STICK_RATE * delta)
-	player.roll = move_toward(player.roll, clampf(roll, -1.0, 1.0), STICK_RATE * delta)
-	player.yaw = move_toward(player.yaw, clampf(yaw, -1.0, 1.0), STICK_RATE * delta)
+	player.pitch = clampf(pitch, -1.0, 1.0)
+	player.roll = clampf(roll, -1.0, 1.0)
+	player.yaw = clampf(yaw, -1.0, 1.0)
 	player.throttle = throttle_level
 	player.clamp_ranges()
 
@@ -303,7 +334,7 @@ func _update_hud() -> void:
 		"G %.1f   Angle of attack %.1f°" % [jet.load_factor, rad_to_deg(jet.alpha)],
 		"Throttle %d%%%s" % [roundi(throttle_level * 100.0), afterburner],
 		"Tick %d   %s" % [world.tick, jet.display_name],
-		"Assists off: raw stick to control surfaces until Stage 3",
+		"%s   Stick %+.2f pitch, %+.2f roll   (H switches)" % ["Assists on" if jet.assists else "HARDCORE: assists off", player.pitch, player.roll],
 	]
 	if jet.crashed:
 		lines.append("")

@@ -181,7 +181,7 @@
 		"yaw_from_roll_rate": -0.02,
 		"pitch_per_elevator": 0.75,
 		"roll_per_aileron": 0.09,
-		"yaw_per_rudder": 0.028,
+		"yaw_per_rudder": 0.06,
 		"yaw_per_aileron": -0.006,
 		"roll_per_rudder": -0.003,
 		"side_force_per_rudder": -0.09
@@ -228,6 +228,14 @@
 		"spool_down_s": 1.8,
 		"afterburner_light_s": 0.7,
 		"afterburner_cut_s": 0.3
+	},
+	"fly_by_wire": {
+		"g_max": 7.5,
+		"g_min": -3.0,
+		"alpha_limit_deg": 27.0,
+		"alpha_negative_limit_deg": -15.0,
+		"roll_rate_max_deg_s": 180.0,
+		"sideslip_per_pedal_deg": 6.0
 	},
 	"pylons": [
 		{

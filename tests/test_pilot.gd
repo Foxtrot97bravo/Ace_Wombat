@@ -1,6 +1,8 @@
 ## The scripted test pilot. Flies a jet through the same controls a player
-## uses (stick, rudder, throttle), with assists off, closing loops on what the
-## instruments show: angle of attack, G, bank, climb rate and airspeed.
+## uses (stick, rudder, throttle), closing loops on what the instruments show:
+## angle of attack, G, bank, climb rate and airspeed. With assists off it
+## flies the surfaces itself; with assists on it asks the fly-by-wire for G
+## and roll rate, as a player does.
 ##
 ## Like a real test pilot, it knows its jet's published numbers: the lift peak
 ## and the elevator it takes to hold an angle of attack. It never reaches into
@@ -31,6 +33,8 @@ var _g_correction: float = 0.0
 var _lift_peak: float = 0.4  # rad
 var _last_alpha: float = 0.0
 var _g_smooth: float = 1.0
+var _g_ramp: float = 1.0  # level turns ease into their G at G_ONSET per second
+const G_ONSET: float = 3.0
 
 
 func _init(jet: RefCounted) -> void:
@@ -132,6 +136,7 @@ func fly(jet: RefCounted, world: RefCounted) -> RefCounted:
 		_capture_altitude = false
 		target_altitude = jet.position.y
 		_g_correction = maxf(g, 1.0)
+		_g_ramp = maxf(g, 1.0)
 	var height_error: float = jet.position.y - target_altitude
 	# The G the bank is set for: smoothed, so the wings don't chase every wobble.
 	_g_smooth += (g - _g_smooth) * dt / 0.6
@@ -143,7 +148,8 @@ func fly(jet: RefCounted, world: RefCounted) -> RefCounted:
 			stick_pitch = _hold_g(jet, clampf(want_g, -1.0, 3.0), speed, dt)
 			bank_target = 0.0
 		Mode.LEVEL_TURN:
-			stick_pitch = _hold_g(jet, target_g, speed, dt)
+			_g_ramp = move_toward(_g_ramp, target_g, G_ONSET * dt)
+			stick_pitch = _hold_g(jet, _g_ramp, speed, dt)
 			bank_target = turn_direction * _level_bank(g, climb, height_error)
 		Mode.SUSTAINED_TURN:
 			# Too fast: pull harder; too slow: ease off.
@@ -156,7 +162,8 @@ func fly(jet: RefCounted, world: RefCounted) -> RefCounted:
 			stick_pitch = _hold_g(jet, want_g, speed, dt)
 			bank_target = turn_direction * _level_bank(g, climb, height_error)
 		Mode.ALPHA_TURN:
-			stick_pitch = _hold_alpha(jet, target_alpha, speed, dt)
+			# With assists on, full back stick is the hardest pull the computer allows.
+			stick_pitch = 1.0 if jet.assists else _hold_alpha(jet, target_alpha, speed, dt)
 			bank_target = turn_direction * _level_bank(g, climb, height_error)
 		Mode.PATH:
 			var gamma: float = path_of(jet)
@@ -168,8 +175,15 @@ func fly(jet: RefCounted, world: RefCounted) -> RefCounted:
 			bank_target = turn_direction * _level_bank(g, climb, height_error)
 
 	var p: float = -jet.angular_velocity.z
-	var stick_roll: float = clampf(1.6 * wrapf(bank_target - bank, -PI, PI) - 0.25 * p, -1.0, 1.0)
-	var stick_yaw: float = clampf(4.0 * beta_of(jet), -1.0, 1.0)
+	var bank_error: float = wrapf(bank_target - bank, -PI, PI)
+	var stick_roll: float
+	var stick_yaw: float
+	if jet.assists:
+		stick_roll = clampf(2.5 * bank_error / jet.fbw_roll_rate_max, -1.0, 1.0)
+		stick_yaw = 0.0
+	else:
+		stick_roll = clampf(1.6 * bank_error - 0.25 * p, -1.0, 1.0)
+		stick_yaw = clampf(4.0 * beta_of(jet), -1.0, 1.0)
 
 	if target_speed > 0.0 and mode != Mode.SUSTAINED_TURN:
 		_throttle_trim = clampf(_throttle_trim + 0.02 * (target_speed - speed) * dt, 0.0, 1.0)
@@ -191,6 +205,8 @@ func _level_bank(g: float, climb: float, height_error: float) -> float:
 ## Pitch stick to hold a G: the angle of attack that should give it, then
 ## the elevator for that angle of attack, trimmed by what the G meter says.
 func _hold_g(jet: RefCounted, g: float, speed: float, dt: float) -> float:
+	if jet.assists:
+		return (g - 1.0) / (jet.fbw_g_max - 1.0) if g >= 1.0 else (g - 1.0) / (1.0 - jet.fbw_g_min)
 	var q: float = jet.dynamic_pressure
 	if q < 1.0:
 		return 0.0

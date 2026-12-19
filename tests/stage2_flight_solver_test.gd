@@ -1,5 +1,5 @@
-## Stage 2 gate: the flight solver, raw physics with assists off, flown by
-## the scripted test pilot. The True Star's flight numbers are flown on the
+## Stage 2 gate: the flight solver, raw physics with assists off (every jet
+## here is built by _raw), flown by the scripted test pilot. The True Star's flight numbers are flown on the
 ## light fighter, the reference airframe; the heavy interceptor shows the
 ## shape differences.
 extends RefCounted
@@ -45,6 +45,13 @@ const BOMBS_ROLL_CUT: float = 0.15
 const STALL_ENTRIES: int = 1000
 
 
+## A jet with assists off: the raw physics these gates test.
+static func _raw(airframe: Variant) -> RefCounted:
+	var jet: RefCounted = JetFactory.create_from_data(airframe) if airframe is Dictionary else JetFactory.create(String(airframe))
+	jet.assists = false
+	return jet
+
+
 func _fly(world: RefCounted, pilot: RefCounted, seconds: float) -> void:
 	var jet: RefCounted = world.jets[0]
 	for i in roundi(seconds * 120.0):
@@ -79,9 +86,9 @@ func test_honest_energy() -> Dictionary:
 	data["aero"]["drag_alpha"] = [[-180, 0.0], [180, 0.0]]
 	for key in ["thrust_idle_n", "thrust_military_n", "thrust_afterburner_n"]:
 		data["engine"][key] = 0.0
-	var frictionless: Array = _dive_and_zoom(JetFactory.create_from_data(data), 0.0)
+	var frictionless: Array = _dive_and_zoom(_raw(data), 0.0)
 	# Control: the real jet, drag on, at idle, must lose energy beyond 1%.
-	var control: Array = _dive_and_zoom(JetFactory.create(REFERENCE), 0.0)
+	var control: Array = _dive_and_zoom(_raw(REFERENCE), 0.0)
 	var passed: bool = absf(frictionless[0]) < 0.01 and frictionless[1] < 0.01 and absf(control[0]) > 0.01
 	return {
 		"name": "Honest energy",
@@ -94,7 +101,7 @@ func test_honest_energy() -> Dictionary:
 ## Seconds for a full 360° in the best sustained turn at a speed, or 0 if the
 ## turn didn't hold steady.
 func _sustained_360(airframe: String, speed_kmh: float, altitude: float) -> float:
-	var world: RefCounted = TestWorlds.open_air(airframe, altitude, speed_kmh * KMH)
+	var world: RefCounted = TestWorlds.open_air(_raw(airframe), altitude, speed_kmh * KMH)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.sustained_turn(speed_kmh * KMH, 1.0)
@@ -131,7 +138,7 @@ func test_sustained_turn() -> Dictionary:
 ## counted from when the pull reaches it, from 650 km/h at sea level, full
 ## afterburner.
 func _bleed(alpha_deg: float) -> float:
-	var world: RefCounted = TestWorlds.open_air(REFERENCE, 0.0, 650.0 * KMH)
+	var world: RefCounted = TestWorlds.open_air(_raw(REFERENCE), 0.0, 650.0 * KMH)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	# Roll in with a 3 G turn holding 650 km/h, then pull to the angle.
@@ -169,7 +176,7 @@ func test_bleed() -> Dictionary:
 
 ## Seconds to go from 350 to 650 km/h in level flight at sea level.
 func _speed_back(afterburner: bool) -> float:
-	var world: RefCounted = TestWorlds.open_air(REFERENCE, 0.0, 350.0 * KMH, afterburner)
+	var world: RefCounted = TestWorlds.open_air(_raw(REFERENCE), 0.0, 350.0 * KMH, afterburner)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.level(0.0, 0.0)
@@ -194,7 +201,7 @@ func test_speed_back() -> Dictionary:
 
 ## km/h gained over the first 1,000 m of a 45° dive from 500 km/h at 4,000 m.
 func _dive(full_afterburner: bool) -> float:
-	var world: RefCounted = TestWorlds.open_air(REFERENCE, 4000.0, 500.0 * KMH, false)
+	var world: RefCounted = TestWorlds.open_air(_raw(REFERENCE), 4000.0, 500.0 * KMH, false)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.level(4000.0, 500.0 * KMH)
@@ -231,7 +238,7 @@ func test_dive() -> Dictionary:
 ## Turn radius in a level turn with the stick fixed at a pitch input, holding
 ## a true airspeed.
 func _turn_radius(altitude: float, stick: float, speed_kmh: float) -> float:
-	var world: RefCounted = TestWorlds.open_air(REFERENCE, altitude, speed_kmh * KMH)
+	var world: RefCounted = TestWorlds.open_air(_raw(REFERENCE), altitude, speed_kmh * KMH)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.fixed_stick_turn(stick, 1.0, speed_kmh * KMH)
@@ -283,14 +290,14 @@ func _least_nose_angle(jet_maker: Callable) -> Array:
 
 
 func test_nose_off_flight_path() -> Dictionary:
-	var real: Array = _least_nose_angle(func() -> RefCounted: return JetFactory.create(REFERENCE))
+	var real: Array = _least_nose_angle(func() -> RefCounted: return _raw(REFERENCE))
 	# Control: a wing with 70% more lift per degree needs far less angle.
 	var data: Dictionary = JetFactory.airframe_data(REFERENCE)
 	var steeper: Array = []
 	for point in data["aero"]["lift"]:
 		steeper.append([point[0], float(point[1]) * 1.7])
 	data["aero"]["lift"] = steeper
-	var control: Array = _least_nose_angle(func() -> RefCounted: return JetFactory.create_from_data(data))
+	var control: Array = _least_nose_angle(func() -> RefCounted: return _raw(data))
 	return {
 		"name": "Nose and flight path",
 		"passed": real[1] > 0 and real[0] >= NOSE_OFF_PATH_DEG and control[0] < NOSE_OFF_PATH_DEG,
@@ -317,11 +324,11 @@ func _spool(jet: RefCounted) -> float:
 
 
 func test_spool() -> Dictionary:
-	var seconds: float = _spool(JetFactory.create(REFERENCE))
+	var seconds: float = _spool(_raw(REFERENCE))
 	var data: Dictionary = JetFactory.airframe_data(REFERENCE)
 	for key in ["spool_up_s", "afterburner_light_s"]:
 		data["engine"][key] = 0.001
-	var control: float = _spool(JetFactory.create_from_data(data))
+	var control: float = _spool(_raw(data))
 	var close := func(s: float) -> bool: return absf(s - SPOOL_S) <= SPOOL_TOLERANCE_S
 	return {
 		"name": "Spool",
@@ -332,7 +339,7 @@ func test_spool() -> Dictionary:
 
 
 func _with_bombs(data: Dictionary) -> RefCounted:
-	var jet: RefCounted = JetFactory.create_from_data(data)
+	var jet: RefCounted = _raw(data)
 	jet.load_store(0, "heavy_bomb")
 	jet.load_store(1, "heavy_bomb")
 	return jet
@@ -404,9 +411,9 @@ func _release_roll(jet: RefCounted) -> float:
 
 func test_ordnance() -> Dictionary:
 	var data: Dictionary = JetFactory.airframe_data(REFERENCE)
-	var clean_top: float = _top_speed(func() -> RefCounted: return JetFactory.create(REFERENCE))
+	var clean_top: float = _top_speed(func() -> RefCounted: return _raw(REFERENCE))
 	var bombs_top: float = _top_speed(func() -> RefCounted: return _with_bombs(data))
-	var clean_roll: float = _first_second_roll(JetFactory.create(REFERENCE))
+	var clean_roll: float = _first_second_roll(_raw(REFERENCE))
 	var bombs_roll: float = _first_second_roll(_with_bombs(data))
 	var release: float = _release_roll(_with_bombs(data))
 	var top_cut: float = 1.0 - bombs_top / clean_top
@@ -428,7 +435,7 @@ func test_ordnance() -> Dictionary:
 
 ## Level acceleration (km/h per s) on full afterburner at a speed and altitude.
 func _acceleration(airframe: String, speed_kmh: float, altitude: float) -> float:
-	var world: RefCounted = TestWorlds.open_air(airframe, altitude, speed_kmh * KMH)
+	var world: RefCounted = TestWorlds.open_air(_raw(airframe), altitude, speed_kmh * KMH)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.level(altitude, 0.0)
@@ -441,7 +448,7 @@ func _acceleration(airframe: String, speed_kmh: float, altitude: float) -> float
 
 ## Best sustained turn rate (deg/s) at a speed and altitude.
 func _sustained_rate(airframe: String, speed_kmh: float, altitude: float) -> float:
-	var world: RefCounted = TestWorlds.open_air(airframe, altitude, speed_kmh * KMH)
+	var world: RefCounted = TestWorlds.open_air(_raw(airframe), altitude, speed_kmh * KMH)
 	var jet: RefCounted = world.jets[0]
 	var pilot := TestPilot.new(jet)
 	pilot.sustained_turn(speed_kmh * KMH, 1.0)
@@ -571,7 +578,7 @@ func _stall_campaign(make_jet: Callable, entries: int, recovery_every: int) -> A
 
 
 func test_stalls() -> Dictionary:
-	var real: Array = _stall_campaign(func() -> RefCounted: return JetFactory.create(REFERENCE), STALL_ENTRIES, 10)
+	var real: Array = _stall_campaign(func() -> RefCounted: return _raw(REFERENCE), STALL_ENTRIES, 10)
 	# Control: a lift curve that never breaks, carried straight on to 45°.
 	var data: Dictionary = JetFactory.airframe_data(REFERENCE)
 	var unbroken: Array = []
@@ -579,7 +586,7 @@ func test_stalls() -> Dictionary:
 		var a: float = float(point[0])
 		unbroken.append([a, 0.058 * a if a >= 0.0 and a <= 45.0 else float(point[1])])
 	data["aero"]["lift"] = unbroken
-	var control: Array = _stall_campaign(func() -> RefCounted: return JetFactory.create_from_data(data), 50, 0)
+	var control: Array = _stall_campaign(func() -> RefCounted: return _raw(data), 50, 0)
 	var passed: bool = real[0] == STALL_ENTRIES and real[1] == STALL_ENTRIES and real[2] == STALL_ENTRIES \
 		and real[3] > 0 and control[1] < control[0]
 	return {
