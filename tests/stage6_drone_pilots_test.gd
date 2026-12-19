@@ -10,6 +10,7 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const CheatingDronePilot = preload("res://tests/controls/cheating_drone_pilot.gd")
+const WrongWayDronePilot = preload("res://tests/controls/wrong_way_drone_pilot.gd")
 
 const STAGE: String = "Stage 6: Drone pilots"
 const TESTS: Array[String] = [
@@ -23,6 +24,16 @@ const KMH: float = 1.0 / 3.6
 const DT: float = 1.0 / 120.0
 const AIRFRAMES: Array[String] = ["light_fighter", "heavy_interceptor"]
 const DRONE_PILOT_FILE: String = "res://sim/pilots/drone_pilot.gd"
+## "0.60 s" when a range's ends print the same, else "0.58 to 0.62 s".
+static func _span(ends: Vector2, unit: String) -> String:
+	var low: String = "%.2f" % ends.x
+	var high: String = "%.2f" % ends.y
+	return "%s %s" % [low, unit] if low == high else "%s to %s %s" % [low, high, unit]
+
+
+## A break into the threat turns at least this far toward its side before it
+## arrives.
+const MIN_TURN_INTO_DEG: float = 10.0
 
 
 ## A threat for the reactive moves until missiles arrive in Stage 7: a point
@@ -266,9 +277,10 @@ func test_scripted_moves() -> Dictionary:
 ## from a bearing. Returns [seconds from the threat coming inside the drone's
 ## detection range to the drone reacting, the threat's angle off the nose
 ## when the drone broke (deg), share of the available pull in the break,
-## seconds to go when it broke].
-func _defend(airframe: String, bearing: float, reactive: bool) -> Array:
-	var made: Array = _drone(airframe)
+## seconds to go when it broke, how far the drone turned toward the threat's
+## side from the break until the threat arrived (deg; negative is away)].
+func _defend(airframe: String, bearing: float, reactive: bool, pilot_script: GDScript = null) -> Array:
+	var made: Array = _drone(airframe, pilot_script)
 	var world: RefCounted = made[0]
 	var jet: RefCounted = made[1]
 	var pilot: RefCounted = made[2]
@@ -284,6 +296,8 @@ func _defend(airframe: String, bearing: float, reactive: bool) -> Array:
 	var break_angle: float = 0.0
 	var break_to_go: float = 0.0
 	var pull: float = 0.0
+	var side: float = 0.0
+	var break_heading: float = 0.0
 	for i in 120 * 40:
 		threat.chase(jet.position, DT)
 		var to_threat: Vector3 = threat.position - jet.position
@@ -298,23 +312,29 @@ func _defend(airframe: String, bearing: float, reactive: bool) -> Array:
 			break_angle = rad_to_deg(acos(clampf(jet.velocity.normalized().dot(to_threat / distance), -1.0, 1.0)))
 			var closing: float = -(threat.velocity - jet.velocity).dot(to_threat / distance)
 			break_to_go = distance / closing
+			side = 1.0 if to_threat.dot(jet.orientation * Vector3.RIGHT) >= 0.0 else -1.0
+			break_heading = DronePilot.heading_of(jet)
 		if broke >= 0:
 			pull = maxf(pull, jet.load_factor / _available_g(jet))
 		if distance < 30.0:
 			break
-	return [(reacted - inside) / 120.0 if reacted >= 0 else -1.0, break_angle, pull, break_to_go if broke >= 0 else -1.0]
+	var turned: float = rad_to_deg(wrapf(DronePilot.heading_of(jet) - break_heading, -PI, PI)) * side
+	return [(reacted - inside) / 120.0 if reacted >= 0 else -1.0, break_angle, pull, break_to_go if broke >= 0 else -1.0,
+		turned if broke >= 0 else 0.0]
 
 
-## Reactive moves: against a threat closing from ahead, the beam, the side,
+## Reactive moves: against a threat closing from ahead, 60° off, the beam,
 ## the rear quarter and behind, a drone holds its scripted move until it has
 ## had the threat in sight for its reaction time, then beams it, then breaks
-## into it at full pull when it's 3 s away. (Flares and chaff join in Stage 9.)
-## Control: a drone that isn't reacting holds its move throughout, and the
-## check sees the difference.
+## into it at full pull when it's 3 s away, turning toward the side it comes
+## from. (Flares and chaff join in Stage 9.) Controls: a drone that isn't
+## reacting holds its move throughout, and a drone that breaks away from the
+## threat turns the wrong way; the check catches both.
 func test_reactive_moves() -> Dictionary:
 	var reaction := Vector2(INF, -INF)
 	var pull: float = 1.0
 	var to_go := Vector2(INF, -INF)
+	var turned: float = INF
 	var all_broke: bool = true
 	var defences: int = 0
 	for airframe in AIRFRAMES:
@@ -327,13 +347,22 @@ func test_reactive_moves() -> Dictionary:
 			reaction = Vector2(minf(reaction.x, r[0]), maxf(reaction.y, r[0]))
 			pull = minf(pull, r[2])
 			to_go = Vector2(minf(to_go.x, r[3]), maxf(to_go.y, r[3]))
+			turned = minf(turned, r[4])
 	var idle: Array = _defend("light_fighter", 60.0, false)
+	var wrong_way: float = INF
+	for bearing in [60.0, -90.0]:
+		var r: Array = _defend("light_fighter", bearing, true, WrongWayDronePilot)
+		wrong_way = minf(wrong_way, r[4] if r[3] >= 0.0 else INF)
 	var reaction_time: float = DronePilot.new().reaction_time
+	var caught_idle: bool = idle[0] < 0.0
+	var caught_wrong_way: bool = wrong_way < MIN_TURN_INTO_DEG
 	var passed: bool = all_broke and reaction.x >= reaction_time and reaction.y <= reaction_time + 0.1 and pull >= 0.9 \
-		and to_go.y <= 3.05 and idle[0] < 0.0
+		and to_go.x >= 2.9 and to_go.y <= 3.05 and turned >= MIN_TURN_INTO_DEG and caught_idle and caught_wrong_way
 	return {
 		"name": "Reactive moves",
 		"passed": passed,
-		"detail": "in %d defences (threats closing at 700 km/h from ahead, 60° off, the beam, the rear quarter and behind, both airframes) every drone held its scripted move until it had seen the threat for %.2f to %.2f s (its reaction time %.1f s), then beamed it, then broke into it %.2f to %.2f s before it arrived, rolling toward it and pulling to %.0f%% or more of the hardest pull it had before it got there; control: a drone that wasn't reacting held its move throughout, and the check saw the difference" % [
-			defences, reaction.x, reaction.y, reaction_time, to_go.x, to_go.y, pull * 100.0],
+		"detail": "in %d defences (a threat flying straight at the drone at 700 m/s, about 2,500 km/h, from ahead, 60° off, the beam, the rear quarter and behind; both airframes at 700 km/h) every drone held its scripted move until it had seen the threat for %s (its reaction time %.1f s), then beamed it, then broke into it %s before it arrived, pulling to %.0f%% or more of the hardest pull it had and turning %.0f° or more toward the side the threat came from before it got there; controls: a drone that wasn't reacting held its move throughout (%s), and a drone that broke away from the threat turned %.0f° %s it (%s)" % [
+			defences, _span(reaction, "s"), reaction_time, _span(to_go, "s"), pull * 100.0, turned,
+			"caught" if caught_idle else "NOT caught", absf(wrong_way), "away from" if wrong_way < 0.0 else "toward",
+			"caught" if caught_wrong_way else "NOT caught"],
 	}

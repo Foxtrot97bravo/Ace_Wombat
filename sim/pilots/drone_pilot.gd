@@ -56,13 +56,16 @@ var _ticks: int = 0
 var _seen_at: int = -1
 var _throttle_trim: float = 0.6
 var _break_direction: float = 1.0
+var _breaking: bool = false
 
 
 ## Starts a move afresh.
 func start(new_move: int) -> void:
 	move = new_move
+	flying = new_move
 	_ticks = 0
 	_seen_at = -1
+	_breaking = false
 
 
 ## This tick's controls. Call once per tick, before the world steps.
@@ -136,6 +139,12 @@ func fly(jet: RefCounted) -> RefCounted:
 ## The reactive pilot: beam the threat once it's seen and reacted to, break
 ## into it when it's close in time; otherwise fly the scripted move.
 func _defence(jet: RefCounted, dt: float) -> int:
+	var chosen: int = _choose_defence(jet, dt)
+	_breaking = chosen == Move.BREAK
+	return chosen
+
+
+func _choose_defence(jet: RefCounted, dt: float) -> int:
 	var to_threat: Vector3 = threat.position - jet.position
 	var distance: float = to_threat.length()
 	if distance < 1.0:
@@ -148,9 +157,9 @@ func _defence(jet: RefCounted, dt: float) -> int:
 	if (_ticks - _seen_at) * dt < reaction_time:
 		return move
 	if distance / closing < break_time_to_go:
-		if flying != Move.BREAK:
+		if not _breaking:
 			# Break toward the side the threat comes from, so it has to turn
-			# hardest to follow.
+			# hardest to follow. The side is chosen once, as the break starts.
 			var right: Vector3 = jet.orientation * Vector3.RIGHT
 			_break_direction = 1.0 if to_threat.dot(right) >= 0.0 else -1.0
 		return Move.BREAK
