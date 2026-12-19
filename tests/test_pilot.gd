@@ -109,13 +109,14 @@ static func bank_of(jet: RefCounted) -> float:
 	return atan2(-right.y, up.y)
 
 
+## Angle of attack and sideslip against the air, as the instruments read them.
 static func alpha_of(jet: RefCounted) -> float:
-	var air: Vector3 = jet.orientation.inverse() * jet.velocity
+	var air: Vector3 = jet.orientation.inverse() * (jet.velocity - jet.wind)
 	return atan2(-air.y, -air.z)
 
 
 static func beta_of(jet: RefCounted) -> float:
-	var air: Vector3 = jet.orientation.inverse() * jet.velocity
+	var air: Vector3 = jet.orientation.inverse() * (jet.velocity - jet.wind)
 	return asin(clampf(air.x / maxf(air.length(), 0.01), -1.0, 1.0))
 
 

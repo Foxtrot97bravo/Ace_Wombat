@@ -174,7 +174,7 @@ func test_nothing_passes_through_terrain() -> Dictionary:
 	return {
 		"name": "Nothing passes through the terrain",
 		"passed": passed,
-		"detail": "%d of %d objects fired at up to %d km/h hit the ground; %d pass-throughs and %d misplaced hits in %d ticks checked against a brute-force check; %d of %d jets flown into ridges and canyon walls at 3,000 km/h stopped at the surface, %d went below it; control: checking only where each tick ends let %d of %d objects through, and was caught" % [
+		"detail": "%d of %d objects fired at up to %d km/h hit the ground; %d pass-throughs and %d misplaced hits in %d ticks checked against a brute-force check; %d of %d jets flown into ridges and canyon walls at 3,000 km/h stopped with the part that hit first (fuselage, nose, tail or a wingtip) at the surface, and %d had any part below it; control: checking only where each tick ends let %d of %d objects through, and was caught" % [
 			hits, OBJECTS, roundi(fastest * 3.6), pass_throughs, wrong_place, ticks,
 			jets[0], JETS, jets[1], control_pass_throughs, CONTROL_OBJECTS],
 	}
@@ -295,8 +295,11 @@ func _segment_triangle(o: Array, d: Array, ax: float, ay: float, az: float, bx: 
 	return t
 
 
-## Jets in the full sim, flown at 3,000 km/h into steep ground. Returns how
-## many stopped at the surface and how many ever ended a tick below it.
+## Jets in the full sim, flown at 3,000 km/h into steep ground. A jet hits
+## with whatever part reaches the ground first: its fuselage (the sphere its
+## terrain clearance sets round its centre) or its nose, tail or a wingtip.
+## Returns how many stopped with that part at the surface and how many ever
+## ended a tick with any part below it.
 func _fly_jets_into_terrain(terrain: RefCounted, steep: Array) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2002
@@ -307,6 +310,7 @@ func _fly_jets_into_terrain(terrain: RefCounted, steep: Array) -> Array:
 	for n in JETS:
 		# Aim at a point 1.5 m above a steep slope, from a start in open air,
 		# so the straight path ends in the ground.
+		var jet: RefCounted = JetFactory.create()
 		var start: Vector3
 		var direction: Vector3
 		while true:
@@ -318,15 +322,23 @@ func _fly_jets_into_terrain(terrain: RefCounted, steep: Array) -> Array:
 			var elevation: float = deg_to_rad(rng.randf_range(-20.0, 5.0))
 			direction = Vector3(cos(azimuth) * cos(elevation), sin(elevation), sin(azimuth) * cos(elevation))
 			start = target - direction * rng.randf_range(30.0, 90.0)
-			if start.y - 1.5 - terrain.height_at(start.x, start.z) > 1.0:
+			# The whole jet starts in open air: its fuselage and its nose, tail
+			# and wingtips.
+			jet.place(start, direction * TOP_SPEED, Basis.looking_at(direction, Vector3.UP).get_rotation_quaternion())
+			var clear: bool = start.y - 1.5 - terrain.height_at(start.x, start.z) > 1.0
+			for part in jet.airframe_points:
+				var at: Vector3 = jet.world_point(part)
+				clear = clear and at.y - terrain.height_at(at.x, at.z) > 1.0
+			if clear:
 				break
 		var world: RefCounted = TestWorlds.test_range()
-		var jet: RefCounted = JetFactory.create()
-		jet.place(start, direction * TOP_SPEED, Basis.looking_at(direction, Vector3.UP).get_rotation_quaternion())
 		world.add_jet(jet)
 		for tick in 240:
 			world.step([full_throttle])
 			var gap: float = jet.position.y - jet.terrain_clearance - terrain.height_at(jet.position.x, jet.position.z)
+			for point in jet.airframe_points:
+				var at: Vector3 = jet.world_point(point)
+				gap = minf(gap, at.y - terrain.height_at(at.x, at.z))
 			if gap < -JET_TOLERANCE:
 				below += 1
 				break

@@ -1,0 +1,40 @@
+{
+  "note": "Structures on the test range. Godot axes: -Z is north. Landings run north (heading [0, 0, -1]).",
+  "runway": {
+    "threshold": [0.0, 40.0, 1200.0],
+    "heading": [0.0, 0.0, -1.0],
+    "length_m": 2400.0,
+    "width_m": 45.0
+  },
+  "surfaces": {
+    "runway": {
+      "rolling": 0.02,
+      "braking": 0.5,
+      "cornering": 0.75
+    },
+    "ground": {
+      "rolling": 0.08,
+      "braking": 0.3,
+      "cornering": 0.5
+    },
+    "deck": {
+      "rolling": 0.02,
+      "braking": 0.45,
+      "cornering": 0.7
+    }
+  },
+  "carrier": {
+    "deck_centre": [0.0, 20.0, 8000.0],
+    "heading": [0.0, 0.0, -1.0],
+    "length_m": 300.0,
+    "width_m": 70.0,
+    "hull_bottom_m": -10.0,
+    "wires_from_stern_m": [45.0, 57.0, 69.0, 81.0],
+    "wire_span_m": 28.0,
+    "wire_height_m": 0.12,
+    "wire_force_max_n": 1000000.0,
+    "wire_runout_m": 120.0,
+    "wire_hold_n_per_m": 100000.0,
+    "wire_take_up_m": 25.0
+  }
+}

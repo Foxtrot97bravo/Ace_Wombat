@@ -17,12 +17,27 @@ You need [Godot 4.8](https://godotengine.org/download).
 
 Test range controls:
 
-| Action | Keyboard | Gamepad |
+| Action | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
-| Pitch | W / S | Left stick up / down |
-| Roll | A / D | Left stick left / right |
-| Yaw | Q / E | Bumpers |
+| Pitch | Mouse forward / back, or W / S | Left stick up / down |
+| Roll | Mouse left / right, or A / D | Left stick left / right |
+| Yaw, and nose-wheel steering on the ground | Q / E | Bumpers |
 | Throttle | Shift / Ctrl | Right / left trigger |
+| Brakes (hold) | B | X |
+| Gear up or down | G | D-pad up |
+| Hook up or down | K | D-pad down |
+| Hardcore (assists off) on and off | H | |
+| Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
+| Fly again after a crash | R | A or Start |
+
+Click in the window to fly with the mouse (it moves the stick, which springs
+back to centre); Esc frees the mouse.
+
+With the gear down, the stick asks for a climb or descent rate instead of G,
+and hands off holds the flight path: fly the approach at the approach angle of
+attack (12° on the light fighter), flare by raising the nose to it, and hold
+it off until the wheels touch. Lower the hook for the carrier and fly into the
+deck without a flare.
 
 ## Layout
 

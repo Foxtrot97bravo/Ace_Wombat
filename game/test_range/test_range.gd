@@ -2,11 +2,15 @@
 ## keyboard and mouse. This scene only reads sim state and feeds input; it
 ## never changes the sim.
 ##
-## Gamepad: left stick flies, triggers set the throttle, bumpers yaw.
+## Gamepad: left stick flies, triggers set the throttle, bumpers yaw (and
+## steer the nose wheel on the ground), X holds the brakes, D-pad up and down
+## work the gear and the hook, Back starts somewhere else.
 ## Keyboard and mouse: click to fly with the mouse (it moves the stick and
-## springs back to centre), W/S and A/D also fly, Q/E yaw, Shift/Ctrl
-## throttle, Esc frees the mouse. H switches Hardcore (assists off) on and
-## off. R, or A or Start on a gamepad, flies again after a crash.
+## springs back to centre), W/S and A/D also fly, Q/E yaw and steer,
+## Shift/Ctrl throttle, B brakes, G gear, K hook, Esc frees the mouse.
+## H switches Hardcore (assists off) on and off. 1 to 4 start in the air,
+## on the runway, on final to the runway, or on final to the carrier. R, or A
+## or Start on a gamepad, flies again after a crash.
 extends Node3D
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -20,6 +24,7 @@ const DataFiles = preload("res://sim/data_files.gd")
 const TerrainShader = preload("res://game/test_range/terrain_view.gdshader")
 
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
+const MAP_FILE: String = "res://data/maps/test_range.json"
 const WIND_FILE: String = "res://data/weather/test_range_wind.json"
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
@@ -42,7 +47,16 @@ const KEYBOARD: Dictionary = {
 	"throttle_down": KEY_CTRL,
 	"fly_again": KEY_R,
 	"hardcore": KEY_H,
+	"brakes": KEY_B,
+	"gear": KEY_G,
+	"hook": KEY_K,
+	"start_air": KEY_1,
+	"start_runway": KEY_2,
+	"start_final": KEY_3,
+	"start_carrier": KEY_4,
 }
+
+enum Start { AIR, RUNWAY, FINAL, CARRIER }
 
 var world: RefCounted
 var driver: RefCounted
@@ -59,8 +73,12 @@ var _cur_position: Vector3
 var _cur_rotation: Quaternion
 
 var _jet_visual: MeshInstance3D
+var _gear_visual: MeshInstance3D
+var _hook_visual: MeshInstance3D
 var _camera: Camera3D
 var _hud: Label
+var _start: int = Start.AIR
+var _pad_buttons: Dictionary = {}  # last frame's state, for presses
 
 
 func _ready() -> void:
@@ -69,11 +87,11 @@ func _ready() -> void:
 	var terrain := Terrain.new()
 	if terrain.load_file(TERRAIN_FILE):
 		world.terrain = terrain
+	world.structures.configure(DataFiles.load_json(MAP_FILE))
 	world.wind.configure(DataFiles.load_json(WIND_FILE).get("layers", []))
 	var jet: RefCounted = JetFactory.create()
-	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
 	world.add_jet(jet)
-	jet.measure(world)
+	_place(jet, Start.AIR)
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
@@ -81,8 +99,13 @@ func _ready() -> void:
 
 	_build_environment()
 	add_child(_make_terrain_mesh(world.terrain))
+	add_child(_make_structures_mesh(world.structures))
 	_jet_visual = _make_jet_wireframe()
 	add_child(_jet_visual)
+	_gear_visual = _make_gear_wireframe(jet)
+	_jet_visual.add_child(_gear_visual)
+	_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
+	_jet_visual.add_child(_hook_visual)
 	_camera = Camera3D.new()
 	_camera.far = 60000.0
 	add_child(_camera)
@@ -98,7 +121,12 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if world.jets[0].crashed and _fly_again_pressed():
-		_fly_again()
+		_fly_again(_start)
+	for action in ["start_air", "start_runway", "start_final", "start_carrier"]:
+		if Input.is_action_just_pressed(action):
+			_fly_again(["start_air", "start_runway", "start_final", "start_carrier"].find(action))
+	if _pad_pressed(JOY_BUTTON_BACK):
+		_fly_again((_start + 1) % Start.size())
 	if Input.is_action_just_pressed("hardcore"):
 		world.jets[0].assists = not world.jets[0].assists
 	_read_controls(delta)
@@ -108,8 +136,12 @@ func _process(delta: float) -> void:
 	var position_now: Vector3 = _prev_position.lerp(_cur_position, alpha)
 	var rotation_now: Quaternion = _prev_rotation.slerp(_cur_rotation, alpha)
 	_jet_visual.transform = Transform3D(Basis(rotation_now), position_now)
+	_gear_visual.visible = world.jets[0].gear_position > 0.0
+	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
+	_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_update_camera(position_now, rotation_now, delta)
 	_update_hud()
+	_remember_pad()
 
 
 func _input_for_tick(_next_tick: int) -> PackedFloat32Array:
@@ -134,13 +166,73 @@ func _fly_again_pressed() -> bool:
 	return false
 
 
-## Back to the spawn point over the airfield. The test range only: in a match,
-## respawns go through the sim like everything else.
-func _fly_again() -> void:
-	var jet: RefCounted = world.jets[0]
-	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+## A gamepad button pressed this frame.
+func _pad_pressed(button: int) -> bool:
+	for pad in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pad, button) and not _pad_buttons.get(button, false):
+			return true
+	return false
+
+
+func _pad_held(button: int) -> bool:
+	for pad in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pad, button):
+			return true
+	return false
+
+
+func _remember_pad() -> void:
+	for button in [JOY_BUTTON_BACK, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+		_pad_buttons[button] = _pad_held(button)
+
+
+## Puts the jet at a start: in the air over the airfield, parked on the
+## runway, on final to the runway, or on final to the carrier with the hook
+## down. The test range only: in a match, spawns go through the sim like
+## everything else.
+func _place(jet: RefCounted, start: int) -> void:
+	var structures: RefCounted = world.structures
+	match start:
+		Start.AIR:
+			jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+			throttle_level = 0.8
+		Start.RUNWAY:
+			var heading: Vector3 = structures.runway_heading
+			var main: Dictionary = jet.gear[jet.gear.size() - 1]
+			var spot: Vector3 = structures.runway_threshold + heading * 60.0 + Vector3.UP * (main.stroke - main.attach.y)
+			jet.place(spot, Vector3.ZERO, Quaternion(Vector3.UP, atan2(-heading.x, -heading.z)))
+			jet.lower_gear()
+			jet.core_spool = 0.0
+			throttle_level = 0.0
+		Start.FINAL, Start.CARRIER:
+			var carrier: bool = start == Start.CARRIER
+			var heading: Vector3 = structures.deck_forward if carrier else structures.runway_heading
+			var aim: Vector3 = structures.deck_centre + heading * -87.0 if carrier else structures.runway_threshold + heading * 300.0
+			var glide: float = deg_to_rad(3.5 if carrier else 3.0)
+			var distance: float = 2000.0 if carrier else 3000.0
+			var speed: float = _approach_speed(jet, aim.y)
+			var spot: Vector3 = aim - heading * distance + Vector3.UP * (distance * tan(glide) + 2.5)
+			var velocity: Vector3 = (heading * cos(glide) - Vector3.UP * sin(glide)) * speed
+			jet.place(spot, velocity, Quaternion(Vector3.UP, atan2(-heading.x, -heading.z)) * Quaternion(Vector3.RIGHT, jet.approach_alpha - glide))
+			jet.lower_gear(carrier)
+			jet.core_spool = 0.1
+			throttle_level = 0.08
 	jet.measure(world)
-	throttle_level = 0.8
+	_start = start
+
+
+## The speed that holds the approach angle of attack at 1 G.
+static func _approach_speed(jet: RefCounted, altitude: float) -> float:
+	var a: float = jet.approach_alpha
+	var normal: float = jet.lift.at(rad_to_deg(a)) * cos(a) + (jet.drag_zero_lift.at(0.25) + jet.drag_alpha.at(rad_to_deg(a))) * sin(a)
+	return sqrt(2.0 * jet.mass * 9.80665 / (Atmosphere.density(altitude) * jet.wing_area * normal))
+
+
+## Starts again. The test range only: in a match, respawns go through the sim
+## like everything else.
+func _fly_again(start: int) -> void:
+	var jet: RefCounted = world.jets[0]
+	_place(jet, start)
 	_cur_position = jet.position
 	_prev_position = jet.position
 	_cur_rotation = jet.orientation
@@ -200,6 +292,15 @@ func _read_controls(delta: float) -> void:
 	player.roll = clampf(roll, -1.0, 1.0)
 	player.yaw = clampf(yaw, -1.0, 1.0)
 	player.throttle = throttle_level
+	# Gear and hook toggle on each press; the sim sees the press itself.
+	var jet: RefCounted = world.jets[0]
+	player.buttons = 0
+	if Input.is_action_pressed("brakes") or _pad_held(JOY_BUTTON_X):
+		player.buttons |= jet.BUTTON_BRAKES
+	if Input.is_action_pressed("gear") or _pad_held(JOY_BUTTON_DPAD_UP):
+		player.buttons |= jet.BUTTON_GEAR
+	if Input.is_action_pressed("hook") or _pad_held(JOY_BUTTON_DPAD_DOWN):
+		player.buttons |= jet.BUTTON_HOOK
 	player.clamp_ranges()
 
 
@@ -307,6 +408,62 @@ func _make_jet_wireframe() -> MeshInstance3D:
 	return _make_line_mesh(p, Color(1.0, 0.85, 0.3))
 
 
+## The runway and the carrier, drawn from the same numbers the sim uses.
+func _make_structures_mesh(structures: RefCounted) -> Node3D:
+	var root := Node3D.new()
+	var white := Color(0.95, 0.95, 0.95)
+	if structures.has_runway:
+		var h: Vector3 = structures.runway_heading
+		var r: Vector3 = h.cross(Vector3.UP)
+		var lift := Vector3.UP * 0.1
+		var t: Vector3 = structures.runway_threshold + lift
+		var half: float = structures.runway_width * 0.5
+		var e: Vector3 = t + h * structures.runway_length
+		var p := PackedVector3Array([t - r * half, t + r * half, t + r * half, e + r * half,
+			e + r * half, e - r * half, e - r * half, t - r * half])
+		var along: float = 30.0
+		while along < structures.runway_length - 30.0:
+			p.append_array([t + h * along, t + h * (along + 30.0)])
+			along += 60.0
+		for k in 8:
+			var x: float = -half + 3.0 + k * (structures.runway_width - 6.0) / 7.0
+			p.append_array([t + r * x + h * 6.0, t + r * x + h * 36.0])
+		root.add_child(_make_line_mesh(p, white))
+	if structures.has_carrier:
+		var f: Vector3 = structures.deck_forward
+		var s: Vector3 = structures.deck_right
+		var c: Vector3 = structures.deck_centre + Vector3.UP * 0.05
+		var hl: float = structures.deck_length * 0.5
+		var hw: float = structures.deck_width * 0.5
+		var depth: Vector3 = Vector3.UP * (structures.hull_bottom - structures.deck_centre.y)
+		var corners: Array = [c + f * hl + s * hw, c + f * hl - s * hw, c - f * hl - s * hw, c - f * hl + s * hw]
+		var p := PackedVector3Array()
+		for k in 4:
+			var a: Vector3 = corners[k]
+			var b: Vector3 = corners[(k + 1) % 4]
+			p.append_array([a, b, a + depth, b + depth, a, a + depth])
+		p.append_array([c - f * hl, c + f * hl])
+		root.add_child(_make_line_mesh(p, Color(0.75, 0.78, 0.82)))
+		var wires := PackedVector3Array()
+		for line in structures.wire_positions:
+			var mid: Vector3 = c + f * line + Vector3.UP * structures.wire_height
+			wires.append_array([mid - s * structures.wire_span * 0.5, mid + s * structures.wire_span * 0.5])
+		root.add_child(_make_line_mesh(wires, Color(1.0, 0.45, 0.2)))
+	return root
+
+
+## Gear legs from the sim's own strut geometry, fully extended. Shown while
+## the gear is out.
+func _make_gear_wireframe(jet: RefCounted) -> MeshInstance3D:
+	var p := PackedVector3Array()
+	for strut in jet.gear:
+		var top: Vector3 = strut.attach - jet.center_of_mass
+		var bottom: Vector3 = top + Vector3(0.0, -strut.stroke - 0.3, 0.0)
+		p.append_array([top + Vector3(0.0, 1.0, 0.0), bottom])
+		p.append_array([bottom + Vector3(0.0, 0.0, -0.35), bottom + Vector3(0.0, 0.0, 0.35)])
+	return _make_line_mesh(p, Color(0.8, 0.9, 1.0))
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -326,7 +483,7 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, _delta: flo
 func _update_hud() -> void:
 	var jet: RefCounted = world.jets[0]
 	var speed: float = jet.velocity.length()
-	var ground: float = world.terrain.height_at(jet.position.x, jet.position.z)
+	var ground: float = world.structures.surface_at(jet.position.x, jet.position.z, world.terrain)[0]
 	var afterburner: String = "   Afterburner %d%%" % roundi(jet.afterburner * 100.0) if jet.afterburner > 0.005 else ""
 	var lines: PackedStringArray = [
 		"Speed %d km/h   Mach %.2f" % [roundi(speed * 3.6), speed / Atmosphere.speed_of_sound(jet.position.y)],
@@ -335,8 +492,21 @@ func _update_hud() -> void:
 		"Throttle %d%%%s" % [roundi(throttle_level * 100.0), afterburner],
 		"Tick %d   %s" % [world.tick, jet.display_name],
 		"%s   Stick %+.2f pitch, %+.2f roll   (H switches)" % ["Assists on" if jet.assists else "HARDCORE: assists off", player.pitch, player.roll],
+		"Gear %s   Hook %s%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
+			"   Brakes" if player.buttons & jet.BUTTON_BRAKES else "", "   Wheels on the ground" if jet.weight_on_wheels else ""],
 	]
+	if jet.wire >= 0:
+		lines.append("Trapped on wire %d" % (jet.wire + 1))
+	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")
 	if jet.crashed:
 		lines.append("")
 		lines.append("Crashed. Press R, or A or Start on a gamepad, to fly again.")
 	_hud.text = "\n".join(lines)
+
+
+static func _travel(position: float, going_down: bool) -> String:
+	if position >= 1.0:
+		return "down"
+	if position <= 0.0:
+		return "up"
+	return "going down" if going_down else "coming up"

@@ -4,11 +4,12 @@ Run once; the game loads the file, so the terrain never changes unless this
 script is run again. Usage: python3 tools/make_test_range_terrain.py [--preview out.png]
 
 Layout (Godot axes: +X east, -Z north):
-  - an airfield pad around the origin, 40 m up
+  - an airfield pad around the origin, 40 m up, with a runway running north
+  - a valley from the airfield south to the coast, under the runway's approach
   - four winding ridgelines to the north, with sharp crests up to 1,500 m
   - a plateau to the west cut by a deep winding canyon and a side canyon
   - steep-sided mesas and rolling hills to the east
-  - the sea to the south, at 0 m
+  - the sea to the south, at 0 m, with the carrier anchored 8 km south
 """
 import struct
 import sys
@@ -99,6 +100,12 @@ def build():
     # The airfield: a flat pad around the origin, 40 m up.
     pad = (1.0 - smoothstep(700.0, 1300.0, np.abs(x))) * (1.0 - smoothstep(2700.0, 3300.0, np.abs(z)))
     h = h * (1.0 - pad) + 40.0 * pad
+
+    # A valley from the airfield down to the coast: the runway's approach,
+    # flown north up the valley, clears the hills.
+    valley = (1.0 - smoothstep(450.0, 1100.0, np.abs(x))) * smoothstep(1500.0, 2700.0, z)
+    valley_floor = 40.0 - 32.0 * smoothstep(2700.0, 5800.0, z)
+    h = h * (1.0 - valley) + np.minimum(h, valley_floor) * valley
 
     # The sea to the south.
     land = 1.0 - smoothstep(5600.0, 6600.0, z)

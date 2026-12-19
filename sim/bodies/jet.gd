@@ -28,7 +28,17 @@ const Table = preload("res://sim/math/table.gd")
 
 ## SimInput.buttons: release the next store, in pylon order.
 const BUTTON_RELEASE_STORE: int = 1
-const BASE_STATE_SIZE: int = 28
+## Tyres: the slip angle (as a tangent) where side force nears its peak, and
+## the sideways speed it builds over when the wheel barely rolls, m/s.
+const TYRE_SLIP: float = 0.07
+const TYRE_CREEP: float = 0.8
+## SimInput.buttons: wheel brakes, held.
+const BUTTON_BRAKES: int = 2
+## SimInput.buttons: landing gear up or down, on each press.
+const BUTTON_GEAR: int = 4
+## SimInput.buttons: tailhook up or down, on each press.
+const BUTTON_HOOK: int = 8
+const BASE_STATE_SIZE: int = 34
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -96,6 +106,33 @@ var fbw_alpha_limit: float = deg_to_rad(25.0)
 var fbw_alpha_negative_limit: float = deg_to_rad(-12.0)
 var fbw_roll_rate_max: float = deg_to_rad(240.0)
 var fbw_sideslip_per_pedal: float = deg_to_rad(8.0)
+## Gear down, the stick asks for a flight-path rate instead of G: full stick
+## is this rate, and hands off holds the flight path.
+var fbw_landing_rate_max: float = deg_to_rad(10.0)
+
+# Landing gear: each strut is a spring and damper ending in a wheel.
+## Struts: {"name", "attach" (body m), "stroke", "spring", "damping",
+## "steers", "brakes"}. Each wheel hangs straight down the body's -Y axis.
+var gear: Array = []
+var gear_drag_area: float = 0.6
+var gear_transit_time: float = 4.0
+var gear_collapse_speed: float = 5.0  # m/s of strut compression at full stroke
+var nose_steering_max: float = deg_to_rad(25.0)
+var hook_tip := Vector3(0.0, -2.1, 5.8)
+## Where the hook's shank pivots on the airframe. Under load the shank swings
+## up into line with the wire, so the wire pulls on the airframe here.
+var hook_pivot := Vector3(0.0, -1.0, 4.4)
+var hook_transit_time: float = 1.5
+## The angle of attack the jet is flown at on approach, gear down: the
+## approach speed is whatever speed holds it at 1 G.
+var approach_alpha: float = deg_to_rad(12.0)
+## Points of the airframe that hit the ground before the fuselage does:
+## nose, tail and wingtips (body m).
+var airframe_points: Array = []
+## How far any wheel, hook or airframe point reaches from the airframe's
+## reference point, m. Higher than about twice this over the ground, nothing
+## on the jet can be touching it.
+var reach: float = 10.0
 
 ## Pylons: position in Godot body axes (m) and a name.
 var pylons: Array = []
@@ -122,6 +159,12 @@ var fbw_trim: float = 0.0  # the computer's G trim: a fraction on the load it as
 var fbw_last_alpha: float = 0.0
 var fbw_alpha_command: float = 0.0  # rad, slewed toward what the stick asks
 var fbw_roll_command: float = 0.0  # rad/s, slewed so the rudder can keep up
+var gear_position: float = 0.0  # 0 up, 1 down and locked
+var gear_down: bool = false  # where the gear is going
+var hook_position: float = 0.0  # 0 up, 1 down
+var hook_down: bool = false
+var wire: int = -1  # the arresting wire the hook holds, or -1
+var wire_anchor: float = 0.0  # where that wire crosses the deck (m along it)
 
 # --- Derived from the loads ---
 var mass: float = 10000.0
@@ -138,11 +181,22 @@ var dynamic_pressure: float = 0.0
 var load_factor: float = 1.0
 var lift_coefficient: float = 0.0
 var thrust: float = 0.0
+## The wind at the jet: what the airspeed and sideslip instruments measure
+## against, m/s.
+var wind := Vector3.ZERO
 ## What the stick (or the fly-by-wire) asked of the surfaces this tick, in
 ## radians: elevator, aileron, rudder, before the actuators.
 var surface_commands := Vector3.ZERO
 
-# Per-tick air, set before integrating.
+## True while any wheel is on the ground: the fly-by-wire hands the surfaces
+## straight to the stick, and nose-wheel steering follows the pedals.
+var weight_on_wheels: bool = false
+
+# Per-tick values, set before integrating.
+var _world: RefCounted
+var _low: bool = false  # close enough to the ground for the wheels to reach it
+var _brakes: float = 0.0
+var _steering: float = 0.0
 var _wind := Vector3.ZERO
 var _density: float = SEA_LEVEL_DENSITY
 var _sound: float = 340.0
@@ -215,6 +269,40 @@ func configure(data: Dictionary, stores: Dictionary) -> void:
 	fbw_alpha_negative_limit = deg_to_rad(float(fbw["alpha_negative_limit_deg"]))
 	fbw_roll_rate_max = deg_to_rad(float(fbw["roll_rate_max_deg_s"]))
 	fbw_sideslip_per_pedal = deg_to_rad(float(fbw["sideslip_per_pedal_deg"]))
+	fbw_landing_rate_max = deg_to_rad(float(fbw.get("landing_path_rate_max_deg_s", 10.0)))
+
+	gear = []
+	var landing: Dictionary = data.get("landing_gear", {})
+	for strut in landing.get("struts", []):
+		var at: Array = strut["attach_m"]
+		gear.append({
+			"name": strut["name"],
+			"attach": Vector3(float(at[0]), float(at[1]), float(at[2])),
+			"stroke": float(strut["stroke_m"]),
+			"spring": float(strut["spring_n_per_m"]),
+			"damping": float(strut["damping_n_s_per_m"]),
+			"steers": bool(strut.get("steers", false)),
+			"brakes": bool(strut.get("brakes", false)),
+		})
+	gear_drag_area = float(landing.get("drag_area_m2", gear_drag_area))
+	gear_transit_time = float(landing.get("transit_s", gear_transit_time))
+	gear_collapse_speed = float(landing.get("collapse_speed_m_s", gear_collapse_speed))
+	nose_steering_max = deg_to_rad(float(landing.get("nose_steering_max_deg", 25.0)))
+	var hook: Array = landing.get("hook_tip_m", [0.0, -2.1, 5.8])
+	hook_tip = Vector3(float(hook[0]), float(hook[1]), float(hook[2]))
+	var pivot: Array = landing.get("hook_pivot_m", [0.0, -1.0, 4.4])
+	hook_pivot = Vector3(float(pivot[0]), float(pivot[1]), float(pivot[2]))
+	hook_transit_time = float(landing.get("hook_transit_s", hook_transit_time))
+	approach_alpha = deg_to_rad(float(landing.get("approach_alpha_deg", 12.0)))
+	airframe_points = []
+	for point in data.get("airframe_points_m", []):
+		airframe_points.append(Vector3(float(point[0]), float(point[1]), float(point[2])))
+	reach = 0.0
+	for point in airframe_points:
+		reach = maxf(reach, point.length())
+	for strut in gear:
+		reach = maxf(reach, strut.attach.length() + strut.stroke)
+	reach = maxf(reach, hook_tip.length())
 
 	pylons = []
 	for p in data.get("pylons", []):
@@ -262,11 +350,28 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	fbw_last_alpha = _air_alpha()
 	fbw_alpha_command = fbw_last_alpha
 	fbw_roll_command = 0.0
+	gear_position = 0.0
+	gear_down = false
+	hook_position = 0.0
+	hook_down = false
+	wire = -1
+	wire_anchor = 0.0
+	weight_on_wheels = false
 
 
-## The jet hit the ground: it stops where it hit.
-func crash(at: Vector3) -> void:
+## Sets the gear (and hook) down and locked at once: for a jet that starts on
+## the ground or on final approach.
+func lower_gear(with_hook: bool = false) -> void:
+	gear_down = true
+	gear_position = 1.0
+	hook_down = with_hook
+	hook_position = 1.0 if with_hook else 0.0
+
+
+## The jet hit the ground: it stops where it hit, as it was when it hit.
+func crash(at: Vector3, attitude: Quaternion) -> void:
 	position = at
+	orientation = attitude
 	velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	crashed = true
@@ -281,22 +386,45 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 
 	if buttons & BUTTON_RELEASE_STORE and not previous_buttons & BUTTON_RELEASE_STORE:
 		_release_next_store()
+	if buttons & BUTTON_GEAR and not previous_buttons & BUTTON_GEAR:
+		gear_down = not gear_down
+	if buttons & BUTTON_HOOK and not previous_buttons & BUTTON_HOOK:
+		hook_down = not hook_down
+		if not hook_down:
+			wire = -1
 	previous_buttons = buttons
+	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
+	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
+	hook_position = move_toward(hook_position, 1.0 if hook_down else 0.0, dt / hook_transit_time)
+	_world = world
 
 	# The air this tick.
 	_wind = world.wind.wind_at(position, world.tick)
+	wind = _wind
 	var altitude: float = position.y
 	_density = Atmosphere.density(altitude)
 	_sound = Atmosphere.speed_of_sound(altitude)
 	var air_speed: float = (velocity - _wind).length()
 	var q: float = 0.5 * _density * air_speed * air_speed
 
-	# Surface commands: straight from the stick in Hardcore, or from the
-	# fly-by-wire computer.
+	# Surface commands: straight from the stick in Hardcore or with weight on
+	# the wheels, otherwise from the fly-by-wire computer.
+	_low = _is_low(world)
+	weight_on_wheels = _wheels_touching()
 	var commands := Vector3(stick_pitch * elevator_max, stick_roll * aileron_max, stick_yaw * rudder_max)
-	if assists:
+	if assists and not weight_on_wheels:
 		commands = _fly_by_wire(stick_pitch, stick_roll, stick_yaw, air_speed, q, dt)
+	elif assists:
+		# On the ground the computer stands by, tracking the jet, so it takes
+		# over smoothly at lift-off.
+		fbw_trim = 0.0
+		fbw_last_alpha = _air_alpha()
+		fbw_alpha_command = fbw_last_alpha
+		fbw_roll_command = -angular_velocity.z
 	surface_commands = commands
+	# Nose-wheel steering from the pedals: full travel when slow, little when fast.
+	var ground_speed: float = Vector2(velocity.x, velocity.z).length()
+	_steering = stick_yaw * nose_steering_max * clampf(1.0 - (ground_speed - 15.0) / 30.0, 0.2, 1.0)
 
 	# Actuators: rate-limited, and short of full travel at high dynamic pressure.
 	elevator = move_toward(elevator, _limited(commands.x, elevator_max, elevator_force_limit_q, q), elevator_rate * dt)
@@ -316,29 +444,115 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 
 	# Midpoint integration of the rigid body.
 	_telemetry = true
-	var k1: Array = _accelerations(velocity, orientation, angular_velocity)
+	var k1: Array = _accelerations(position, velocity, orientation, angular_velocity)
 	_telemetry = false
 	var half: float = 0.5 * dt
+	var p_mid: Vector3 = position + velocity * half
 	var v_mid: Vector3 = velocity + k1[0] * half
 	var w_mid: Vector3 = angular_velocity + k1[1] * half
 	var q_mid: Quaternion = _rotated(orientation, angular_velocity, half)
-	var k2: Array = _accelerations(v_mid, q_mid, w_mid)
+	var k2: Array = _accelerations(p_mid, v_mid, q_mid, w_mid)
+	var hooking: bool = wire < 0 and hook_position > 0.0 and world.structures.has_carrier
+	var hook_before: Vector3 = hook_point(world) if hooking else Vector3.ZERO
 	position += v_mid * dt
 	velocity += k2[0] * dt
 	orientation = _rotated(orientation, w_mid, dt)
 	angular_velocity += k2[1] * dt
+	if hooking:
+		_catch_wire(world, hook_before, hook_point(world))
+	# Hold no reference to the world between ticks: it holds the jet.
+	_world = null
 
 
 ## Runs the force model on the current state without moving, to refresh the
 ## telemetry (angle of attack, G and so on) after a tick or a restore.
 func measure(world: RefCounted) -> void:
+	_world = world
 	_wind = world.wind.wind_at(position, world.tick)
+	wind = _wind
 	_density = Atmosphere.density(position.y)
 	_sound = Atmosphere.speed_of_sound(position.y)
 	thrust = thrust_at(position.y, (velocity - _wind).length() / _sound, core_spool, afterburner)
+	_low = _is_low(world)
+	weight_on_wheels = _wheels_touching()
 	_telemetry = true
-	_accelerations(velocity, orientation, angular_velocity)
+	_accelerations(position, velocity, orientation, angular_velocity)
 	_telemetry = false
+	_world = null
+
+
+## Where a point of the airframe (body m) is in the world.
+func world_point(body_point: Vector3) -> Vector3:
+	return position + orientation * (body_point - center_of_mass)
+
+
+## The tailhook's tip in the world. Lowered, it hangs below the wheels and
+## rides up on the deck rather than going through it.
+func hook_point(world: RefCounted) -> Vector3:
+	var up_tip := Vector3(hook_tip.x, hook_tip.y + 1.5, hook_tip.z)
+	var tip: Vector3 = world_point(up_tip.lerp(hook_tip, hook_position))
+	if world.structures.over_deck(tip.x, tip.z):
+		tip.y = maxf(tip.y, world.structures.deck_centre.y + 0.02)
+	return tip
+
+
+## True when the jet is low enough over whatever is under it that a wheel
+## could reach it.
+func _is_low(world: RefCounted) -> bool:
+	if gear_position < 1.0:
+		return false
+	var below: float = world.structures.surface_at(position.x, position.z, world.terrain)[0]
+	return position.y - below < 2.0 * reach + 2.0
+
+
+func _wheels_touching() -> bool:
+	if gear_position < 1.0 or _world == null or not _low:
+		return false
+	for strut in gear:
+		var bottom: Vector3 = world_point(strut.attach) + orientation * Vector3(0.0, -strut.stroke, 0.0)
+		if bottom.y <= _world.structures.surface_at(bottom.x, bottom.z, _world.terrain)[0]:
+			return true
+	return false
+
+
+## The hook catches a wire when it's down and its tip crosses the wire's line
+## on the deck within the wire's span and below its height.
+func _catch_wire(world: RefCounted, from: Vector3, to: Vector3) -> void:
+	var structures: RefCounted = world.structures
+	if not structures.has_carrier or hook_position < 1.0:
+		return
+	var a: Vector3 = structures.deck_local(from)
+	var b: Vector3 = structures.deck_local(to)
+	if b.z <= a.z:
+		return
+	for i in structures.wire_positions.size():
+		var line: float = structures.wire_positions[i]
+		if a.z < line and b.z >= line:
+			var t: float = (line - a.z) / (b.z - a.z)
+			var x: float = lerpf(a.x, b.x, t)
+			var y: float = lerpf(a.y, b.y, t)
+			if absf(x) <= structures.wire_span * 0.5 and y <= structures.wire_height:
+				wire = i
+				wire_anchor = line
+				return
+
+
+## True when this tick's landing broke the gear: a strut reached full
+## stroke still compressing faster than it can take.
+func gear_collapsed(world: RefCounted) -> bool:
+	if gear_position < 1.0:
+		return false
+	for strut in gear:
+		var top: Vector3 = world_point(strut.attach)
+		var bottom: Vector3 = top + orientation * Vector3(0.0, -strut.stroke, 0.0)
+		var surface: Array = world.structures.surface_at(bottom.x, bottom.z, world.terrain)
+		if surface[1] == "sea" and bottom.y <= surface[0]:
+			return true
+		if top.y <= surface[0]:
+			var point_velocity: Vector3 = velocity + (orientation * angular_velocity).cross(top - position)
+			if -point_velocity.y > gear_collapse_speed:
+				return true
+	return false
 
 
 ## Angle of attack from the current state, in radians.
@@ -370,6 +584,20 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var g_now: float = q * wing_area * (lift.at(a_deg) * factor * cos(a) + (drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)) * sin(a)) / (mass * SimConstants.GRAVITY)
 
 	var g_wanted: float = 1.0 + stick_pitch * ((fbw_g_max - 1.0) if stick_pitch >= 0.0 else (1.0 - fbw_g_min))
+	if gear_down:
+		# Landing gains: the stick asks for a flight-path rate and hands off
+		# holds the path, so an approach is flown on small, steady inputs and
+		# a rotation flows into the climb.
+		var path: float = asin(clampf(velocity.y / maxf(velocity.length(), 1.0), -1.0, 1.0))
+		var heading: Vector3 = (velocity - _wind).normalized()
+		var level_up: Vector3 = Vector3.UP - heading * heading.y
+		var body_up: Vector3 = orientation * Vector3.UP
+		body_up -= heading * body_up.dot(heading)
+		var cos_bank: float = 1.0
+		if level_up.length() > 0.01 and body_up.length() > 0.01:
+			cos_bank = level_up.normalized().dot(body_up.normalized())
+		var hold: float = cos(path) / clampf(cos_bank, 0.5, 1.0) if cos_bank > 0.0 else cos(path)
+		g_wanted = clampf(hold + speed * stick_pitch * fbw_landing_rate_max / SimConstants.GRAVITY, fbw_g_min, fbw_g_max)
 	var load_coefficient: float = mass * SimConstants.GRAVITY / (q * wing_area)
 	var a_wanted: float = _alpha_for_load(g_wanted * load_coefficient * (1.0 + fbw_trim), factor, m)
 	# Too slow for what's asked and the pilot isn't hauling on the stick:
@@ -501,7 +729,7 @@ func thrust_at(altitude: float, flight_mach: float, core: float, wet: float) -> 
 
 
 ## The linear and angular accelerations for a state: [world m/s², body rad/s²].
-func _accelerations(vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Array:
+func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Array:
 	var force := Vector3.ZERO  # Godot body axes, N
 	var moment := Vector3.ZERO  # Godot body axes, N·m
 	var air: Vector3 = orient.inverse() * (vel - _wind)
@@ -554,7 +782,7 @@ func _accelerations(vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Arr
 	# Forces at the reference point turn the jet about its centre of mass.
 	moment += (-center_of_mass).cross(force)
 
-	# Stores drag where they hang.
+	# Stores drag where they hang, and the lowered gear drags too.
 	if speed > 0.5:
 		for i in loads.size():
 			if loads[i] < 0:
@@ -563,6 +791,14 @@ func _accelerations(vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Arr
 			var drag: Vector3 = air * (-q * store.drag_area * store.drag_mach.at(m) / speed)
 			force += drag
 			moment += (pylons[i].position - center_of_mass).cross(drag)
+		if gear_position > 0.0:
+			force += air * (-q * gear_drag_area * gear_position / speed)
+
+	# Wheels and the arresting wire push on the airframe where they touch it.
+	if _world != null and (gear_position >= 1.0 or wire >= 0):
+		var contact: Array = _ground_forces(pos, vel, orient, body_rate)
+		force += contact[0]
+		moment += contact[1]
 
 	if _telemetry:
 		alpha = a
@@ -576,6 +812,76 @@ func _accelerations(vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Arr
 	var accel: Vector3 = orient * force / mass + Vector3(0.0, -SimConstants.GRAVITY, 0.0)
 	var spin: Vector3 = inertia_inverse * (moment - body_rate.cross(inertia * body_rate))
 	return [accel, spin]
+
+
+## Forces from the wheels and the arresting wire, in body axes:
+## [force, moment about the centre of mass].
+func _ground_forces(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Array:
+	var force := Vector3.ZERO
+	var moment := Vector3.ZERO
+	var inverse: Quaternion = orient.inverse()
+	var spin: Vector3 = orient * body_rate
+	var down: Vector3 = orient * Vector3.DOWN
+	var structures: RefCounted = _world.structures
+	if gear_position >= 1.0 and _low:
+		for strut in gear:
+			var top: Vector3 = pos + orient * (strut.attach - center_of_mass)
+			var bottom: Vector3 = top + down * strut.stroke
+			var surface: Array = structures.surface_at(bottom.x, bottom.z, _world.terrain)
+			var ground: float = surface[0]
+			if bottom.y > ground or down.y > -0.2:
+				continue
+			# How far the strut is pushed in, along its own axis.
+			var squeeze: float = (ground - bottom.y) / -down.y
+			var contact: Vector3 = bottom - down * squeeze
+			var point_velocity: Vector3 = vel + spin.cross(contact - pos)
+			var squeeze_rate: float = point_velocity.y / down.y
+			# An oleo strut: its air spring stiffens as it closes, to four times
+			# the linear rate at full stroke; past full stroke it's solid.
+			var closed: float = minf(squeeze, strut.stroke)
+			var push: float = strut.spring * closed / (1.0 - 0.75 * closed / strut.stroke) + strut.damping * squeeze_rate
+			if squeeze > strut.stroke:
+				push += strut.spring * 30.0 * (squeeze - strut.stroke)
+			if push <= 0.0:
+				continue
+			var friction: Dictionary = structures.surfaces[surface[1]] if structures.surfaces.has(surface[1]) else structures.surfaces["ground"]
+			# The wheel rolls along the body's heading, turned by the steering.
+			var heading: Vector3 = orient * Vector3.FORWARD
+			heading = Vector3(heading.x, 0.0, heading.z).normalized()
+			if strut.steers:
+				heading = heading.rotated(Vector3.UP, -_steering)
+			var side: Vector3 = heading.cross(Vector3.UP)
+			var along: float = point_velocity.dot(heading)
+			var across: float = point_velocity.dot(side)
+			var resist: float = float(friction["rolling"]) + (float(friction["braking"]) * _brakes if strut.brakes else 0.0)
+			# A tyre's side force builds with its slip angle and saturates by
+			# about four degrees; crawling, it builds with the sideways speed.
+			var slip_scale: float = maxf(absf(along) * TYRE_SLIP, TYRE_CREEP)
+			var wheel: Vector3 = Vector3.UP * push \
+				- heading * (push * resist * tanh(along / 0.5)) \
+				- side * (push * float(friction["cornering"]) * tanh(across / slip_scale))
+			force += inverse * wheel
+			moment += inverse * (contact - pos).cross(wheel)
+	if wire >= 0 and structures.has_carrier:
+		# The wire pays out behind the hook and pulls it back along the deck.
+		# Its arresting engine is a constant-runout brake set for the jet's
+		# weight: the faster the jet comes in, the harder it pulls, so every
+		# trap stops in the same runout; past the runout it holds the jet.
+		var hook: Vector3 = pos + orient * (hook_pivot - center_of_mass)
+		var local: Vector3 = structures.deck_local(hook)
+		var payout: float = local.z - wire_anchor
+		var hook_velocity: Vector3 = vel + spin.cross(hook - pos)
+		var payout_rate: float = hook_velocity.dot(structures.deck_forward)
+		# The pull builds over the first metres as the slack cable comes taut.
+		var pull: float = structures.wire_hold * maxf(payout - structures.wire_runout, 0.0)
+		if payout_rate > 0.0:
+			var taut: float = smoothstep(0.0, structures.wire_take_up, payout)
+			pull += taut * mass * payout_rate * payout_rate / (2.0 * maxf(structures.wire_runout - payout, 1.0))
+		pull = minf(pull, structures.wire_force_max)
+		var wire_force: Vector3 = -structures.deck_forward * pull
+		force += inverse * wire_force
+		moment += inverse * (hook - pos).cross(wire_force)
+	return [force, moment]
 
 
 func _release_next_store() -> void:
@@ -632,7 +938,9 @@ func write_state(out: PackedFloat64Array) -> void:
 			angular_velocity.x, angular_velocity.y, angular_velocity.z,
 			elevator, aileron, rudder, core_spool, afterburner, float(previous_buttons),
 			1.0 if crashed else 0.0, mass, center_of_mass.x, center_of_mass.y,
-			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command]:
+			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command,
+			gear_position, 1.0 if gear_down else 0.0, hook_position, 1.0 if hook_down else 0.0,
+			float(wire), wire_anchor]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -655,6 +963,12 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	fbw_last_alpha = src[offset + 25]
 	fbw_alpha_command = src[offset + 26]
 	fbw_roll_command = src[offset + 27]
+	gear_position = src[offset + 28]
+	gear_down = src[offset + 29] != 0.0
+	hook_position = src[offset + 30]
+	hook_down = src[offset + 31] != 0.0
+	wire = int(src[offset + 32])
+	wire_anchor = src[offset + 33]
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
 	_update_mass_properties()

@@ -8,7 +8,7 @@
 	"wing_area_m2": 30.0,
 	"span_m": 11.0,
 	"chord_m": 3.0,
-	"terrain_clearance_m": 1.5,
+	"terrain_clearance_m": 1.0,
 	"aero": {
 		"lift": [
 			[-180, 0],
@@ -253,8 +253,55 @@
 		"alpha_limit_deg": 25.0,
 		"alpha_negative_limit_deg": -12.0,
 		"roll_rate_max_deg_s": 240.0,
-		"sideslip_per_pedal_deg": 8.0
+		"sideslip_per_pedal_deg": 8.0,
+		"landing_path_rate_max_deg_s": 10.0
 	},
+	"landing_gear": {
+		"struts": [
+			{
+				"name": "nose",
+				"attach_m": [0.0, -1.8, -4.6],
+				"stroke_m": 0.45,
+				"spring_n_per_m": 150000,
+				"damping_n_s_per_m": 60000,
+				"steers": true,
+				"brakes": false
+			},
+			{
+				"name": "left main",
+				"attach_m": [-1.6, -1.8, 0.6],
+				"stroke_m": 0.4,
+				"spring_n_per_m": 252000,
+				"damping_n_s_per_m": 41000,
+				"steers": false,
+				"brakes": true
+			},
+			{
+				"name": "right main",
+				"attach_m": [1.6, -1.8, 0.6],
+				"stroke_m": 0.4,
+				"spring_n_per_m": 252000,
+				"damping_n_s_per_m": 41000,
+				"steers": false,
+				"brakes": true
+			}
+		],
+		"drag_area_m2": 0.6,
+		"transit_s": 4.0,
+		"collapse_speed_m_s": 7.0,
+		"nose_steering_max_deg": 25.0,
+		"hook_tip_m": [0.0, -2.4, 5.8],
+		"hook_pivot_m": [0.0, -1.0, 4.4],
+		"hook_transit_s": 1.5,
+		"approach_alpha_deg": 12.0
+	},
+	"airframe_points_m": [
+		[0.0, 0.0, -7.6],
+		[0.0, -0.2, 6.5],
+		[-5.5, -0.2, 1.8],
+		[5.5, -0.2, 1.8],
+		[0.0, 3.0, 6.2]
+	],
 	"pylons": [
 		{
 			"name": "left wing",

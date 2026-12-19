@@ -6,8 +6,10 @@ extends RefCounted
 const SimWorld = preload("res://sim/sim_world.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
 const Terrain = preload("res://sim/world/terrain.gd")
+const DataFiles = preload("res://sim/data_files.gd")
 
 const TEST_RANGE_TERRAIN: String = "res://data/terrain/test_range.terrain"
+const TEST_RANGE_MAP: String = "res://data/maps/test_range.json"
 
 static var _test_range_terrain: RefCounted
 
@@ -24,6 +26,13 @@ static func test_range_terrain() -> RefCounted:
 static func test_range() -> RefCounted:
 	var world: RefCounted = SimWorld.new()
 	world.terrain = test_range_terrain()
+	return world
+
+
+## The test range with its structures: the runway and the carrier.
+static func airfield() -> RefCounted:
+	var world: RefCounted = test_range()
+	world.structures.configure(DataFiles.load_json(TEST_RANGE_MAP))
 	return world
 
 

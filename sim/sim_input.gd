@@ -13,7 +13,8 @@ var roll: float = 0.0
 var yaw: float = 0.0
 ## Engine command, 0 to 1.
 var throttle: float = 0.0
-## Button bitmask. Weapons, flares and chaff arrive in later stages.
+## Button bitmask: release a store 1, brakes 2, gear 4, hook 8. Weapons,
+## flares and chaff arrive in later stages.
 var buttons: int = 0
 
 
