@@ -4,9 +4,11 @@
 ## It loses speed as it flies (more in thick low air), climbing costs it speed
 ## and diving gives it back, every G it turns costs more, and the slower it
 ## goes the less it can turn. If it can't hold itself up, gravity bends its
-## path down. It ends only by hitting, fusing, crashing or running out of
-## energy, never on a timer: it runs out of energy when its motor is out, it's
-## too slow to hold itself up, and it's losing both height and speed.
+## path down. The air carries it as it carries every jet: the rules run on its
+## speed through the air, and the wind moves it over the ground. It ends only
+## by hitting, fusing, crashing or running out of energy, never on a timer: it
+## runs out of energy when its motor is out, it's too slow to hold itself up,
+## and it's losing both height and speed.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -43,9 +45,11 @@ var steer: int = Steer.HOLD_LINE
 ## HOLD_LINE: the line to hold. HARD_TURN: the axis to turn about.
 var steer_axis := Vector3.FORWARD
 
-## Whether it lost speed over the last tick: set by step() and read right
-## after it, so it's never stale and needn't be saved.
+## Whether it lost speed through the air over the last tick, and the wind it
+## flew in: set by step() and read right after it, so they're never stale for
+## the sim and needn't be saved.
 var _slowing: bool = false
+var _wind := Vector3.ZERO
 
 
 ## Puts a missile off the rail: where it is, how fast it's going, and the line
@@ -64,6 +68,8 @@ func launch(missile_id: int, missile_type: RefCounted, index: int, from_jet: int
 	armed = false
 	steer = Steer.HOLD_LINE
 	steer_axis = line.normalized()
+	_slowing = false
+	_wind = Vector3.ZERO
 
 
 func motor_lit() -> bool:
@@ -78,10 +84,16 @@ func burned_out() -> bool:
 	return age > type.rail_drop_ticks and motor_ticks <= 0
 
 
-## The way it's flying.
+## The way it's flying through the air: the way its body points.
 func direction() -> Vector3:
-	var speed: float = velocity.length()
-	return velocity / speed if speed > 0.001 else steer_axis
+	var air: Vector3 = velocity - _wind
+	var speed: float = air.length()
+	return air / speed if speed > 0.001 else steer_axis
+
+
+## The wind where it is. The air carries a missile as it carries every jet.
+func wind_here(world: RefCounted) -> Vector3:
+	return Vector3.ZERO if world.wind.is_calm() else world.wind.wind_at(position, world.tick)
 
 
 ## How much the air here slows it, against sea-level air: 1 at sea level,
@@ -90,14 +102,17 @@ func air_factor(altitude: float) -> float:
 	return 1.0 - type.thin_air_effect + type.thin_air_effect * Atmosphere.density(altitude) / SEA_LEVEL_DENSITY
 
 
-## One tick.
-func step(_world: RefCounted) -> void:
+## One tick. The rules run on its velocity through the air, with the wind
+## held for the tick, and the wind is added back to move it over the ground.
+func step(world: RefCounted) -> void:
 	var dt: float = SimConstants.DT
 	age += 1
 	var lit: bool = age > type.rail_drop_ticks
 	var burning_now: bool = lit and motor_ticks > 0
-	var speed: float = velocity.length()
-	var way: Vector3 = direction()
+	_wind = wind_here(world)
+	var air: Vector3 = velocity - _wind
+	var speed: float = air.length()
+	var way: Vector3 = air / speed if speed > 0.001 else steer_axis
 	var pull_along: float = GRAVITY.dot(way)
 	var pull_across: Vector3 = GRAVITY - way * pull_along
 	# The turn it makes: what it steers for, as far as its speed allows. Off
@@ -122,7 +137,7 @@ func step(_world: RefCounted) -> void:
 		new_way = (way + (turn + pull_across) * (dt / maxf(speed, 1.0))).normalized()
 	_slowing = new_speed < speed and new_way.dot(way) > 0.0
 	var old_velocity: Vector3 = velocity
-	velocity = new_way * new_speed
+	velocity = new_way * new_speed + _wind
 	position += (old_velocity + velocity) * (0.5 * dt)
 	if burning_now:
 		motor_ticks -= 1
@@ -130,25 +145,27 @@ func step(_world: RefCounted) -> void:
 		armed = true
 
 
-## Out of energy: the motor is out, it's too slow to hold itself up, and it's
-## losing both height and speed. Checked at the end of a tick.
+## Out of energy: the motor is out, it's too slow through the air to hold
+## itself up, and it's losing both height and speed. Checked at the end of a
+## tick.
 func out_of_energy() -> bool:
 	if velocity.y >= 0.0 or not _slowing or not burned_out():
 		return false
-	return type.turn_limit(velocity.length()) < 1.0
+	return type.turn_limit(air_speed()) < 1.0
 
 
 ## The G it could turn right now.
 func available_g() -> float:
-	return type.turn_limit(velocity.length())
+	return type.turn_limit(air_speed())
 
 
+## Its speed through the air, as of its last tick.
 func air_speed() -> float:
-	return velocity.length()
+	return (velocity - _wind).length()
 
 
 func mach_now() -> float:
-	return velocity.length() / Atmosphere.speed_of_sound(position.y)
+	return air_speed() / Atmosphere.speed_of_sound(position.y)
 
 
 ## The turn it steers for, across its path.

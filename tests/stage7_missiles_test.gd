@@ -1,9 +1,9 @@
-## Stage 7 gate: missiles and the magazine. A missile is a physical object
-## from the moment it leaves the rail: launch speed and height set its range,
-## climbing and turning starve it, it ends only by hitting, fusing, crashing or
-## running out of energy, its fuse can't arm inside the minimum arming
-## distance, and an emptied magazine leaves only the gun for the full reload
-## window.
+## Stage 7 gate: missiles and the magazine. A missile is a game object built
+## from a few design numbers, run by game rules from the moment it leaves the
+## rail: launch speed and height set its range, climbing and turning starve
+## it, it ends only by hitting, fusing, crashing or running out of energy, its
+## fuse can't arm inside the minimum arming distance, and an emptied magazine
+## leaves only the gun for the full reload window.
 extends RefCounted
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
@@ -20,6 +20,7 @@ const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const SeaLevelAirMissile = preload("res://tests/controls/sea_level_air_missile.gd")
 const TimedMissile = preload("res://tests/controls/timed_missile.gd")
 const TrickleReloadJet = preload("res://tests/controls/trickle_reload_jet.gd")
+const WindDeafMissile = preload("res://tests/controls/wind_deaf_missile.gd")
 
 const STAGE: String = "Stage 7: Missiles and the magazine"
 const TESTS: Array[String] = [
@@ -30,6 +31,7 @@ const TESTS: Array[String] = [
 	"test_knife_fight_range",
 	"test_magazine",
 	"test_missiles_replay_exactly",
+	"test_missiles_ride_the_wind",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -67,6 +69,9 @@ const LATE_PRESS: int = 120 * 58
 const ARMING_WATCH_TICKS: int = 120 * 20
 ## The replay test's flight is 60 s; it rewinds to the middle.
 const HALF_FLIGHT: int = 120 * 30
+## The wind test: a steady crosswind at every height, and how long it watches.
+const CROSSWIND := Vector3(30.0, 0.0, 0.0)  # m/s, about 108 km/h
+const WIND_WATCH_TICKS: int = 120 * 10
 
 var _batch: Dictionary = {}
 
@@ -433,7 +438,9 @@ static func _check_end(world: RefCounted, end: Dictionary, jets_before: Dictiona
 			verified = end.at.distance_to(jet_at) <= missile.type.fuse_radius + 0.01 \
 				and end.from_launch >= missile.type.arming_distance - 0.01
 		Missile.End.OUT_OF_ENERGY:
-			# Its turn limit, worked out here from its type's numbers.
+			# Its turn limit, worked out here from its type's numbers. These
+			# launches fly in still air, so its speed over the ground is its
+			# speed through the air.
 			var speed: float = missile.velocity.length()
 			var share: float = minf(speed / missile.type.turn_full_speed, 1.0)
 			var most_g: float = missile.type.turn_g * share * share
@@ -814,4 +821,56 @@ func test_missiles_replay_exactly() -> Dictionary:
 			first.next_missile_id - 1, most_in_flight, "identical to the bit" if same else "DIFFERENT",
 			in_flight_at_rewind, "exactly" if rewind_same else "DIFFERENTLY",
 			"ended differently, and was caught" if caught else "ended the same: NOT caught"],
+	}
+
+
+# --- Wind ----------------------------------------------------------------------
+
+## One missile of the light fighter's base type, launched at 5,000 m in open
+## air, moving 250 m/s north through the air, and watched for up to 10 s.
+## `wind` blows the same at every height. Returns where it went over the
+## ground, its speed through the air, and how long it was watched.
+static func _wind_shot(wind: Vector3, body: GDScript = null) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain.make_flat(-10000.0)
+	if wind != Vector3.ZERO:
+		world.wind.configure([{"altitude": 0.0, "wind": [wind.x, wind.y, wind.z]}])
+	var type_index: int = world.missile_type_index("light_fighter_base")
+	if body != null:
+		world.missile_types[type_index].body = body
+	var start := Vector3(0.0, 5000.0, 0.0)
+	var line := Vector3.FORWARD
+	var missile: RefCounted = world.launch_missile(type_index, -1, start, line * 250.0 + wind, line)
+	var ticks: int = 0
+	while ticks < WIND_WATCH_TICKS and world.missile_ends.is_empty():
+		world.step([])
+		ticks += 1
+	return {"moved": missile.position - start, "air_speed": missile.air_speed(), "seconds": ticks * DT}
+
+
+## Missiles ride the wind (not in the gate; the air's promise kept): the air
+## carries a missile as it carries every jet. Fired across a steady crosswind,
+## a missile flies the same flight through the air as in calm air, and over the
+## ground it drifts downwind by exactly the wind's own drift. Control: a
+## missile deaf to the wind is caught.
+func test_missiles_ride_the_wind() -> Dictionary:
+	var calm: Dictionary = _wind_shot(Vector3.ZERO)
+	var windy: Dictionary = _wind_shot(CROSSWIND)
+	var expected: Vector3 = CROSSWIND * windy.seconds
+	var drift: Vector3 = windy.moved - calm.moved
+	var drift_error: float = drift.distance_to(expected)
+	var speed_gap: float = absf(windy.air_speed - calm.air_speed)
+	var watched: bool = windy.seconds == calm.seconds and windy.seconds >= WIND_WATCH_TICKS * DT
+	var control: Dictionary = _wind_shot(CROSSWIND, WindDeafMissile)
+	var control_drift: Vector3 = control.moved - calm.moved
+	var control_error: float = control_drift.distance_to(CROSSWIND * control.seconds)
+	var caught: bool = control_error > 10.0
+	var speed_note: String = "under 0.001 m/s" if speed_gap < 0.001 else "only %.3f m/s" % speed_gap
+	var drift_note: String = "under 1 cm" if drift_error < 0.01 else "only %.2f m" % drift_error
+	return {
+		"name": "Missiles ride the wind",
+		"passed": watched and drift_error < 0.01 and speed_gap < 0.001 and caught,
+		"detail": "fired north across a steady %.0f km/h crosswind at 5,000 m and watched %.0f s, a missile flew the same flight through the air as in calm air (its speed through the air matched to %s) and drifted %.1f m downwind over the ground, the wind's own drift to %s; control: a missile deaf to the wind drifted %.1f m, %.1f m short of the wind's drift (%s)" % [
+			CROSSWIND.length() * 3.6, windy.seconds, speed_note, drift.dot(CROSSWIND.normalized()), drift_note,
+			control_drift.dot(CROSSWIND.normalized()), control_error, "caught" if caught else "NOT caught"],
 	}
