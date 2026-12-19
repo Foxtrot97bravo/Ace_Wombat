@@ -145,6 +145,29 @@ func _step_missiles() -> void:
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
+		# Stage 8: pick a target in the seeker cone if we don't have one.
+if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
+	var best := -1
+	var best_score := -1.0
+	for j in jets.size():
+		if j == missile.launcher or jets[j].crashed:
+			continue
+		var to := jets[j].position - missile.position
+		var dist := to.length()
+		if dist < 80.0 or dist > 12000.0:
+			continue
+		var dir := to / dist
+		if missile.direction().dot(dir) < missile.type.seeker_cone_cos:
+			continue
+		var score := 1000.0 / dist
+		if missile.type.seeker == "heat":
+			var heat := jets[j].throttle * 0.6 + jets[j].afterburner * 1.4 + 0.2
+			score *= heat
+		if score > best_score:
+			best_score = score
+			best = j
+	if best >= 0:
+		missile.target = best
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
