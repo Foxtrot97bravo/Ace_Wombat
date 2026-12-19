@@ -64,10 +64,10 @@ func missile_type_index(type_id: String) -> int:
 
 ## Puts a missile in flight. Jets fire through their missile button; this is
 ## where every missile enters the world.
-func launch_missile(type_index: int, from_jet: int, at: Vector3, start_velocity: Vector3, nose: Vector3) -> RefCounted:
+func launch_missile(type_index: int, from_jet: int, at: Vector3, start_velocity: Vector3, line: Vector3) -> RefCounted:
 	var type: RefCounted = missile_types[type_index]
 	var missile: RefCounted = (type.body if type.body != null else Missile).new()
-	missile.launch(next_missile_id, type, type_index, from_jet, at, start_velocity, nose)
+	missile.launch(next_missile_id, type, type_index, from_jet, at, start_velocity, line)
 	next_missile_id += 1
 	missiles.append(missile)
 	return missile
@@ -210,7 +210,7 @@ func _ended(missile: RefCounted, how: int, at: Vector3, share: float, jet: int, 
 
 ## A missile off one of a jet's rails: at the rail, with the jet's velocity
 ## there (its spin included) plus the ejection kick straight down from the
-## jet, nose along the jet's.
+## jet, on the line the jet's nose was pointing.
 func _launch_from(index: int, jet: RefCounted) -> void:
 	var type: RefCounted = missile_types[jet.missile_type]
 	var rail: Vector3 = jet.missile_rails[jet.launch_rail]

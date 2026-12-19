@@ -1,30 +1,29 @@
-## A missile in flight: a physical object from the moment it leaves the rail.
-## It drops clear unguided, carrying its jet's velocity and an ejection kick,
-## then lights its motor, boosts and coasts. Drag scales with the air, and
-## every G it pulls costs drag of its own, so climbs and turns starve it. Its
-## autopilot steers the way fins do, by turning the nose off the airflow, as
-## far as the fins and the structure allow, and the fins' limit falls as the
-## missile slows. It ends only by hitting, fusing, crashing or running out of
-## energy, never on a timer: it runs out of energy when its motor is out, it
-## can no longer hold itself up (pull 1 G), and it's losing both height and
-## speed. A missile that's only falling isn't out of energy yet: falling, it
-## picks up speed and can fly again.
+## A missile in flight, run by game rules: a speed and a direction, moved by
+## a few tuned numbers from its type. It drops clear of the rail with its jet's
+## velocity and an ejection kick, then its motor adds speed for a few seconds.
+## It loses speed as it flies (more in thick low air), climbing costs it speed
+## and diving gives it back, every G it turns costs more, and the slower it
+## goes the less it can turn. If it can't hold itself up, gravity bends its
+## path down. It ends only by hitting, fusing, crashing or running out of
+## energy, never on a timer: it runs out of energy when its motor is out, it's
+## too slow to hold itself up, and it's losing both height and speed.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 
 enum End { NONE, HIT, FUSE, CRASH, OUT_OF_ENERGY }
-## What the autopilot steers for until Stage 8's seekers: the line the missile
-## was fired along, or (tests only) the hardest turn it can make about an axis.
+## What it steers for: the line it was fired along, or (tests only) the
+## hardest turn it can make about an axis.
 enum Steer { HOLD_LINE, HARD_TURN }
 
-const STATE_SIZE: int = 22
+const STATE_SIZE: int = 19
 const GRAVITY := Vector3(0.0, -SimConstants.GRAVITY, 0.0)
-## How hard the autopilot steers back onto its line, per second of error.
+const SEA_LEVEL_DENSITY: float = 1.225
+## How hard it steers back onto its line, per second of error.
 const LINE_GAIN: float = 2.0
-## What a hard turn asks for: more than any missile can pull, so it pulls its
-## limit.
+## What a hard turn asks for: more than any missile can turn, so it turns at
+## its limit.
 const HARD_TURN_ASK: float = 10000.0
 
 var type: RefCounted
@@ -34,10 +33,8 @@ var id: int = 0
 var launcher: int = -1
 var position := Vector3.ZERO
 var velocity := Vector3.ZERO
-## A unit vector along the body, tip first.
-var nose := Vector3.FORWARD
-## kg left in the motor.
-var propellant: float = 0.0
+## Ticks of motor left.
+var motor_ticks: int = 0
 ## Ticks since it left the rail.
 var age: int = 0
 var launch_point := Vector3.ZERO
@@ -46,30 +43,27 @@ var steer: int = Steer.HOLD_LINE
 ## HOLD_LINE: the line to hold. HARD_TURN: the axis to turn about.
 var steer_axis := Vector3.FORWARD
 
-var _density: float = 1.225
-var _sound: float = 340.0
-var _wind := Vector3.ZERO
-var _thrust: float = 0.0
-var _mass: float = 0.0
+## Whether it lost speed over the last tick: set by step() and read right
+## after it, so it's never stale and needn't be saved.
+var _slowing: bool = false
 
 
-## Puts a missile off the rail: where it is, how fast it's going and which way
-## its nose points.
+## Puts a missile off the rail: where it is, how fast it's going, and the line
+## the jet's nose was on.
 func launch(missile_id: int, missile_type: RefCounted, index: int, from_jet: int,
-		at: Vector3, start_velocity: Vector3, start_nose: Vector3) -> void:
+		at: Vector3, start_velocity: Vector3, line: Vector3) -> void:
 	id = missile_id
 	type = missile_type
 	type_index = index
 	launcher = from_jet
 	position = at
 	velocity = start_velocity
-	nose = start_nose.normalized()
-	propellant = type.propellant_mass
+	motor_ticks = type.boost_ticks
 	age = 0
 	launch_point = at
 	armed = false
 	steer = Steer.HOLD_LINE
-	steer_axis = nose
+	steer_axis = line.normalized()
 
 
 func motor_lit() -> bool:
@@ -77,144 +71,98 @@ func motor_lit() -> bool:
 
 
 func burning() -> bool:
-	return age > type.rail_drop_ticks and propellant > 0.0
+	return age > type.rail_drop_ticks and motor_ticks > 0
 
 
 func burned_out() -> bool:
-	return age > type.rail_drop_ticks and propellant <= 0.0
+	return age > type.rail_drop_ticks and motor_ticks <= 0
 
 
-func mass() -> float:
-	return type.dry_mass + propellant
+## The way it's flying.
+func direction() -> Vector3:
+	var speed: float = velocity.length()
+	return velocity / speed if speed > 0.001 else steer_axis
+
+
+## How much the air here slows it, against sea-level air: 1 at sea level,
+## less up high, by the type's thin-air effect.
+func air_factor(altitude: float) -> float:
+	return 1.0 - type.thin_air_effect + type.thin_air_effect * Atmosphere.density(altitude) / SEA_LEVEL_DENSITY
 
 
 ## One tick.
-func step(world: RefCounted) -> void:
+func step(_world: RefCounted) -> void:
 	var dt: float = SimConstants.DT
 	age += 1
 	var lit: bool = age > type.rail_drop_ticks
-	_thrust = type.thrust if lit and propellant > 0.0 else 0.0
-	_mass = type.dry_mass + propellant
-	var air: Vector2 = air_at(position.y)
-	_density = air.x
-	_sound = air.y
-	_wind = Vector3.ZERO if world.wind.is_calm() else world.wind.wind_at(position, world.tick)
-	var wanted: Vector3 = _nose_wanted(lit)
-	# The midpoint rule, with the nose held where it is for the tick.
-	var a1: Vector3 = _acceleration(velocity)
-	var mid: Vector3 = velocity + a1 * (0.5 * dt)
-	var a2: Vector3 = _acceleration(mid)
-	position += mid * dt
-	velocity += a2 * dt
-	if _thrust > 0.0:
-		propellant = maxf(propellant - type.burn_rate * dt, 0.0)
-	# The nose follows the autopilot as fast as the airframe answers.
-	nose = turned_toward(nose, wanted, minf(dt / type.response_time, 1.0))
+	var burning_now: bool = lit and motor_ticks > 0
+	var speed: float = velocity.length()
+	var way: Vector3 = direction()
+	var pull_along: float = GRAVITY.dot(way)
+	var pull_across: Vector3 = GRAVITY - way * pull_along
+	# The turn it makes: what it steers for, as far as its speed allows. Off
+	# the rail it doesn't steer at all.
+	var turn := Vector3.ZERO
+	if lit:
+		var ask: Vector3 = _steering(way, speed)
+		var limit: float = type.turn_limit(speed) * SimConstants.GRAVITY
+		var asked: float = ask.length()
+		turn = ask if asked <= limit else ask * (limit / asked)
+	var turn_g: float = turn.length() / SimConstants.GRAVITY
+	var along: float = -type.speed_loss * air_factor(position.y) * speed - type.turn_speed_loss * turn_g + pull_along
+	if burning_now:
+		along += type.boost
+	var new_speed: float = speed + along * dt
+	var new_way: Vector3 = way
+	if new_speed < 0.0:
+		# Stalled going up: it tips over and falls back the way it came.
+		new_way = -way
+		new_speed = -new_speed
+	else:
+		new_way = (way + (turn + pull_across) * (dt / maxf(speed, 1.0))).normalized()
+	_slowing = new_speed < speed and new_way.dot(way) > 0.0
+	var old_velocity: Vector3 = velocity
+	velocity = new_way * new_speed
+	position += (old_velocity + velocity) * (0.5 * dt)
+	if burning_now:
+		motor_ticks -= 1
 	if not armed and position.distance_to(launch_point) >= type.arming_distance:
 		armed = true
 
 
-## Out of energy: the motor is out, it can no longer hold itself up, and it's
+## Out of energy: the motor is out, it's too slow to hold itself up, and it's
 ## losing both height and speed. Checked at the end of a tick.
 func out_of_energy() -> bool:
-	if velocity.y >= 0.0 or propellant > 0.0 or age <= type.rail_drop_ticks:
+	if velocity.y >= 0.0 or not _slowing or not burned_out():
 		return false
-	# Plainly able to hold itself up with this tick's air? (The air at the end
-	# of the tick differs by well under a percent.)
-	var speed_squared: float = (velocity - _wind).length_squared()
-	if 0.5 * _density * speed_squared * type.reference_area * type.normal_force_slope * type.max_alpha \
-			> 1.05 * mass() * SimConstants.GRAVITY:
-		return false
-	if available_g() >= 1.0:
-		return false
-	return _acceleration(velocity).dot(velocity - _wind) < 0.0
+	return type.turn_limit(velocity.length()) < 1.0
 
 
-## The G it could pull across its path right now: its fins' limit at this
-## speed and height, or its structure's, whichever is less.
+## The G it could turn right now.
 func available_g() -> float:
-	var speed: float = (velocity - _wind).length()
-	var per_rad: float = 0.5 * air_density(position.y) * speed * speed \
-		* type.reference_area * type.normal_force_slope + (type.thrust if burning() else 0.0)
-	return minf(type.g_limit, per_rad * type.max_alpha / (mass() * SimConstants.GRAVITY))
-
-
-## The air it flies through: density (kg/m³) and the speed of sound (m/s).
-func air_at(altitude: float) -> Vector2:
-	return Atmosphere.air(altitude)
-
-
-func air_density(altitude: float) -> float:
-	return air_at(altitude).x
+	return type.turn_limit(velocity.length())
 
 
 func air_speed() -> float:
-	return (velocity - _wind).length()
+	return velocity.length()
 
 
 func mach_now() -> float:
-	return (velocity - _wind).length() / Atmosphere.speed_of_sound(position.y)
+	return velocity.length() / Atmosphere.speed_of_sound(position.y)
 
 
-## The angle between the nose and the airflow, radians.
-func angle_of_attack() -> float:
-	var air: Vector3 = velocity - _wind
-	return nose.angle_to(air) if air.length_squared() > 1e-6 else 0.0
-
-
-func _acceleration(v: Vector3) -> Vector3:
-	var air: Vector3 = v - _wind
-	var speed: float = air.length()
-	var force: Vector3 = nose * _thrust
-	if speed > 0.01:
-		var along: Vector3 = air / speed
-		var qs: float = 0.5 * _density * speed * speed * type.reference_area
-		force -= along * (qs * type.drag_mach.at(speed / _sound))
-		# Turned off the airflow, the body and fins push across the nose, on the
-		# side it's turned to: lift, and the drag that comes with it.
-		var across: Vector3 = along - nose * along.dot(nose)
-		var s: float = across.length()
-		if s > 1e-9:
-			var a: float = atan2(s, along.dot(nose))
-			if a > PI * 0.5:
-				a = PI - a
-			force -= across * (qs * type.normal_force_slope * minf(a, type.max_alpha) / s)
-	return force / _mass + GRAVITY
-
-
-## Where the autopilot wants the nose: off the airflow by the angle that gives
-## the acceleration it's steering for, as far as the fins and the structure
-## allow. Unguided off the rail, the nose just weathervanes into the airflow.
-func _nose_wanted(lit: bool) -> Vector3:
-	var air: Vector3 = velocity - _wind
-	var speed: float = air.length()
-	if speed < 1.0:
-		return nose
-	var along: Vector3 = air / speed
-	if not lit:
-		return along
-	var ask: Vector3 = _steering(along, speed)
-	var lateral: float = ask.length()
-	if lateral < 1e-6:
-		return along
-	var per_rad: float = 0.5 * _density * speed * speed * type.reference_area * type.normal_force_slope + _thrust
-	var limit: float = minf(type.max_alpha, type.g_limit * SimConstants.GRAVITY * _mass / per_rad)
-	var a: float = minf(lateral * _mass / per_rad, limit)
-	return along * cos(a) + ask * (sin(a) / lateral)
-
-
-## The acceleration across its path the autopilot steers for.
-func _steering(along: Vector3, speed: float) -> Vector3:
+## The turn it steers for, across its path.
+func _steering(way: Vector3, speed: float) -> Vector3:
 	match steer:
 		Steer.HOLD_LINE:
-			# Back onto the line, holding off gravity's pull across the path.
-			var off: Vector3 = steer_axis - along * steer_axis.dot(along)
-			if steer_axis.dot(along) < 0.0:
-				off = across_unit(off, along)
-			var sag: Vector3 = GRAVITY - along * GRAVITY.dot(along)
+			# Back onto its line, holding itself up against gravity.
+			var off: Vector3 = steer_axis - way * steer_axis.dot(way)
+			if steer_axis.dot(way) < 0.0:
+				off = across_unit(off, way)
+			var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
 			return off * (LINE_GAIN * speed) - sag
 		Steer.HARD_TURN:
-			return across_unit(steer_axis.cross(along), along) * HARD_TURN_ASK
+			return across_unit(steer_axis.cross(way), way) * HARD_TURN_ASK
 	return Vector3.ZERO
 
 
@@ -228,26 +176,11 @@ static func across_unit(v: Vector3, along: Vector3) -> Vector3:
 	return along.cross(other).normalized()
 
 
-## Turns unit vector `from` toward unit vector `to` by a share of the angle
-## between them.
-static func turned_toward(from: Vector3, to: Vector3, share: float) -> Vector3:
-	var c: float = clampf(from.dot(to), -1.0, 1.0)
-	if c > 0.99999999:
-		return to
-	if c > -0.5:
-		return from.lerp(to, share).normalized()
-	var axis: Vector3 = from.cross(to)
-	var s: float = axis.length()
-	axis = across_unit(Vector3.ZERO, from) if s < 1e-12 else axis / s
-	return from.rotated(axis, atan2(s, c) * share).normalized()
-
-
 func write_state(out: PackedFloat64Array) -> void:
-	for value in [float(id), float(type_index), float(launcher), float(age), propellant,
+	for value in [float(id), float(type_index), float(launcher), float(age), float(motor_ticks),
 			1.0 if armed else 0.0, float(steer),
 			position.x, position.y, position.z, velocity.x, velocity.y, velocity.z,
-			nose.x, nose.y, nose.z, launch_point.x, launch_point.y, launch_point.z,
-			steer_axis.x, steer_axis.y, steer_axis.z]:
+			launch_point.x, launch_point.y, launch_point.z, steer_axis.x, steer_axis.y, steer_axis.z]:
 		out.append(value)
 
 
@@ -257,12 +190,11 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	type_index = int(src[offset + 1])
 	launcher = int(src[offset + 2])
 	age = int(src[offset + 3])
-	propellant = src[offset + 4]
+	motor_ticks = int(src[offset + 4])
 	armed = src[offset + 5] != 0.0
 	steer = int(src[offset + 6])
 	position = Vector3(src[offset + 7], src[offset + 8], src[offset + 9])
 	velocity = Vector3(src[offset + 10], src[offset + 11], src[offset + 12])
-	nose = Vector3(src[offset + 13], src[offset + 14], src[offset + 15])
-	launch_point = Vector3(src[offset + 16], src[offset + 17], src[offset + 18])
-	steer_axis = Vector3(src[offset + 19], src[offset + 20], src[offset + 21])
+	launch_point = Vector3(src[offset + 13], src[offset + 14], src[offset + 15])
+	steer_axis = Vector3(src[offset + 16], src[offset + 17], src[offset + 18])
 	return offset + STATE_SIZE

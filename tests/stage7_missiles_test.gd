@@ -18,7 +18,6 @@ const Terrain = preload("res://sim/world/terrain.gd")
 const Missile = preload("res://sim/bodies/missile.gd")
 const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const SeaLevelAirMissile = preload("res://tests/controls/sea_level_air_missile.gd")
-const NoInducedDragMissile = preload("res://tests/controls/no_induced_drag_missile.gd")
 const TimedMissile = preload("res://tests/controls/timed_missile.gd")
 const TrickleReloadJet = preload("res://tests/controls/trickle_reload_jet.gd")
 
@@ -118,8 +117,8 @@ static func _follow(world: RefCounted, missile: RefCounted, input: RefCounted, u
 ## Star range slow and low and fast and high, within 10%, and both launch speed
 ## and height add range. Range is how far the missile flies on its line before
 ## it falls back below the speed of sound, too slow to run down a fighter at
-## full power. Control: a missile flying in sea-level air at every height is
-## caught.
+## full power. Control: a missile that loses speed as if in sea-level air at
+## every height is caught.
 func test_launch_matters() -> Dictionary:
 	var fast_high_speed: float = FAST_HIGH_MACH * Atmosphere.speed_of_sound(FAST_HIGH_ALTITUDE)
 	var conditions: Array = [
@@ -157,7 +156,7 @@ func test_launch_matters() -> Dictionary:
 	return {
 		"name": "Launch matters",
 		"passed": passed,
-		"detail": "fired level, %s (True Star 2 km slow and low, 450 km/h at 300 m, to 6 km fast and high, Mach 1.5 at 9,000 m, within 10%%; both launch speed and height add range); range is how far the missile flies on its line before it falls back below the speed of sound; control: a missile flying in sea-level air at every height reached %.2f km fast and high (%s)" % [
+		"detail": "fired level, %s (True Star 2 km slow and low, 450 km/h at 300 m, to 6 km fast and high, Mach 1.5 at 9,000 m, within 10%%; both launch speed and height add range); range is how far the missile flies on its line before it falls back below the speed of sound; control: a missile that loses speed as if in sea-level air at every height reached %.2f km fast and high (%s)" % [
 			"; ".join(parts), control_reach / 1000.0, "caught" if caught else "NOT caught"],
 	}
 
@@ -172,7 +171,7 @@ static func _vertical_shot(airframe: String, endless_motor: bool) -> Dictionary:
 	jet.place(Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 500.0 * KMH, 0.0), Quaternion(Vector3.RIGHT, PI * 0.5))
 	jet.measure(world)
 	if endless_motor:
-		world.missile_types[jet.missile_type].burn_rate = 0.0
+		world.missile_types[jet.missile_type].boost_ticks = 1 << 40
 	var input := SimInput.new()
 	input.throttle = 1.0
 	input.buttons = FIRE
@@ -232,8 +231,10 @@ func test_climbing_starves_it() -> Dictionary:
 ## it can through a flat 180° turn or (with `turn_ticks` set) flies straight
 ## on its line for that many ticks. Returns its speed when the motor burned
 ## out and at the end, and how long it took.
-static func _drag_shot(airframe: String, altitude: float, speed: float, turn_ticks: int, body: GDScript = null) -> Dictionary:
-	var fired: Array = _fire_level(airframe, altitude, speed, body)
+static func _drag_shot(airframe: String, altitude: float, speed: float, turn_ticks: int, free_turns: bool = false) -> Dictionary:
+	var fired: Array = _fire_level(airframe, altitude, speed)
+	if free_turns:
+		fired[1].type.turn_speed_loss = 0.0
 	var world: RefCounted = fired[0]
 	var missile: RefCounted = fired[1]
 	var input: RefCounted = fired[2]
@@ -266,8 +267,8 @@ static func _drag_shot(airframe: String, altitude: float, speed: float, turn_tic
 ## Turning starves it: dragged through a 180° turn at its hardest pull once
 ## its motor is out, a missile loses at least half its speed, and ends clearly
 ## slower (by 10% or more) than the same missile flying straight for the same
-## time: the turn itself costs it. Control: a missile whose lift costs no drag
-## turns as cheaply as it flies straight, and is caught.
+## time: the turn itself costs it. Control: a missile whose turns cost it no
+## speed is caught.
 func test_turning_starves_it() -> Dictionary:
 	var conditions: Array = [
 		["slow and low", SLOW_LOW[0], SLOW_LOW[1] * KMH],
@@ -290,15 +291,15 @@ func test_turning_starves_it() -> Dictionary:
 			least_extra = minf(least_extra, extra)
 			longest = maxf(longest, turn.ticks * DT)
 	var fast_high_speed: float = FAST_HIGH_MACH * Atmosphere.speed_of_sound(FAST_HIGH_ALTITUDE)
-	var control_turn: Dictionary = _drag_shot("light_fighter", FAST_HIGH_ALTITUDE, fast_high_speed, -1, NoInducedDragMissile)
-	var control_straight: Dictionary = _drag_shot("light_fighter", FAST_HIGH_ALTITUDE, fast_high_speed, control_turn.ticks, NoInducedDragMissile)
+	var control_turn: Dictionary = _drag_shot("light_fighter", FAST_HIGH_ALTITUDE, fast_high_speed, -1, true)
+	var control_straight: Dictionary = _drag_shot("light_fighter", FAST_HIGH_ALTITUDE, fast_high_speed, control_turn.ticks, true)
 	var control_extra: float = 1.0 - control_turn.end / control_straight.end
 	var caught: bool = control_extra < 0.10
 	passed = passed and caught
 	return {
 		"name": "Turning starves it",
 		"passed": passed,
-		"detail": "dragged through a flat 180° turn at its hardest pull once its motor was out (both airframes' missiles, slow and low, middle and fast and high), every missile lost %.0f%% or more of its speed (at least half needed), taking up to %.1f s, and ended %.0f%% or more slower than the same missile flying straight for the same time; control: a missile whose lift costs it no drag ended the turn %.0f%% %s than flying straight (%s)" % [
+		"detail": "dragged through a flat 180° turn at its hardest pull once its motor was out (both airframes' missiles, slow and low, middle and fast and high), every missile lost %.0f%% or more of its speed (at least half needed), taking up to %.1f s, and ended %.0f%% or more slower than the same missile flying straight for the same time; control: a missile whose turns cost it no speed ended the turn %.0f%% %s than flying straight (%s)" % [
 			least_loss * 100.0, longest, least_extra * 100.0, absf(control_extra) * 100.0,
 			"slower" if control_extra >= 0.0 else "faster", "caught" if caught else "NOT caught"],
 	}
@@ -416,7 +417,7 @@ static func _run_until_all_end(world: RefCounted, out: Dictionary) -> void:
 ## Checks one ending against the world, independently of the sim's own
 ## reason: a crash must be at the ground or a structure; a fuse must be armed
 ## and inside its outer edge of a jet; out of energy must have its motor out,
-## be unable to pull 1 G, and have lost height and speed over its last tick.
+## be too slow to turn 1 G, and have lost height and speed over its last tick.
 ## Returns what was checked.
 static func _check_end(world: RefCounted, end: Dictionary, jets_before: Dictionary) -> Dictionary:
 	var missile: RefCounted = end.missile
@@ -432,11 +433,11 @@ static func _check_end(world: RefCounted, end: Dictionary, jets_before: Dictiona
 			verified = end.at.distance_to(jet_at) <= missile.type.fuse_radius + 0.01 \
 				and end.from_launch >= missile.type.arming_distance - 0.01
 		Missile.End.OUT_OF_ENERGY:
+			# Its turn limit, worked out here from its type's numbers.
 			var speed: float = missile.velocity.length()
-			var q: float = 0.5 * Atmosphere.density(missile.position.y) * speed * speed
-			var most_g: float = q * missile.type.reference_area * missile.type.normal_force_slope \
-				* missile.type.max_alpha / (missile.mass() * SimConstants.GRAVITY)
-			verified = missile.propellant <= 0.0 and missile.age > missile.type.rail_drop_ticks \
+			var share: float = minf(speed / missile.type.turn_full_speed, 1.0)
+			var most_g: float = missile.type.turn_g * share * share
+			verified = missile.motor_ticks <= 0 and missile.age > missile.type.rail_drop_ticks \
 				and most_g < 1.0 and missile.velocity.y < 0.0 and speed < (end.from_velocity as Vector3).length()
 	return {"how": how, "verified": verified, "seconds": missile.age * DT, "from_launch": end.from_launch}
 
@@ -616,7 +617,7 @@ func test_no_timers() -> Dictionary:
 	return {
 		"name": "No timers",
 		"passed": passed,
-		"detail": "in %d random launches (from 100 to 10,000 m over the test range, 300 to 1,600 km/h, climbing or diving up to 60°, %d of them at target jets), every missile ended and each ending checked out against the world: %d fused at a target, %d crashed into the ground or a structure, %d ran out of energy (motor out, unable to pull 1 G, losing height and speed), %d hit (hitboxes come in Stage 10); %d endings didn't check out and %d missiles never ended; the longest flight lasted %.1f s; control: a missile with a hidden 20 s timer reported running out of energy %d times when it hadn't (%s)" % [
+		"detail": "in %d random launches (from 100 to 10,000 m over the test range, 300 to 1,600 km/h, climbing or diving up to 60°, %d of them at target jets), every missile ended and each ending checked out against the world: %d fused at a target, %d crashed into the ground or a structure, %d ran out of energy (motor out, too slow to hold itself up, losing height and speed), %d hit (hitboxes come in Stage 10); %d endings didn't check out and %d missiles never ended; the longest flight lasted %.1f s; control: a missile with a hidden 20 s timer reported running out of energy %d times when it hadn't (%s)" % [
 			batch.launches, KNIFE_FIGHT_SHOTS + ARMED_SHOTS, counts.get(Missile.End.FUSE, 0),
 			counts.get(Missile.End.CRASH, 0), counts.get(Missile.End.OUT_OF_ENERGY, 0), counts.get(Missile.End.HIT, 0),
 			unverified, batch.unended, longest, control_unverified, "caught" if caught else "NOT caught"],

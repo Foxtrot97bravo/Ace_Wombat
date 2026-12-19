@@ -236,7 +236,7 @@ func _track_missiles(sim_world: RefCounted) -> void:
 	for missile in sim_world.missiles:
 		_missile_prev[missile.id] = _missile_cur.get(missile.id, missile.position)
 		_missile_cur[missile.id] = missile.position
-		_missile_nose[missile.id] = missile.nose
+		_missile_nose[missile.id] = missile.direction()
 		if missile.burning():
 			var trail: Dictionary = _trails.get(missile.id, {"points": PackedVector3Array(), "until": 0})
 			if sim_world.tick % 3 == 0:
