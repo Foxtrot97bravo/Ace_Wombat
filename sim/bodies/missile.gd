@@ -9,6 +9,9 @@
 ## by hitting, fusing, crashing or running out of energy, never on a timer: it
 ## runs out of energy when its motor is out, it's too slow to hold itself up,
 ## and it's losing both height and speed.
+##
+## Stage 8: when locked it leads its target (steers for where the target is
+## going). The lock is lost for good if the target leaves the seeker cone.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -19,7 +22,7 @@ enum End { NONE, HIT, FUSE, CRASH, OUT_OF_ENERGY }
 ## hardest turn it can make about an axis.
 enum Steer { HOLD_LINE, HARD_TURN }
 
-const STATE_SIZE: int = 19
+const STATE_SIZE: int = 21
 const GRAVITY := Vector3(0.0, -SimConstants.GRAVITY, 0.0)
 const SEA_LEVEL_DENSITY: float = 1.225
 ## How hard it steers back onto its line, per second of error.
@@ -45,6 +48,12 @@ var steer: int = Steer.HOLD_LINE
 ## HOLD_LINE: the line to hold. HARD_TURN: the axis to turn about.
 var steer_axis := Vector3.FORWARD
 
+## Stage 8: locked target jet index, or -1. Lock is lost for good once the
+## target leaves the seeker cone.
+var target: int = -1
+var lock_lost: bool = false
+var _world: RefCounted = null
+
 ## Whether it lost speed through the air over the last tick, and the wind it
 ## flew in: set by step() and read right after it, so they're never stale for
 ## the sim and needn't be saved.
@@ -68,6 +77,8 @@ func launch(missile_id: int, missile_type: RefCounted, index: int, from_jet: int
 	armed = false
 	steer = Steer.HOLD_LINE
 	steer_axis = line.normalized()
+	target = -1
+	lock_lost = false
 	_slowing = false
 	_wind = Vector3.ZERO
 
@@ -105,6 +116,7 @@ func air_factor(altitude: float) -> float:
 ## One tick. The rules run on its velocity through the air, with the wind
 ## held for the tick, and the wind is added back to move it over the ground.
 func step(world: RefCounted) -> void:
+	_world = world
 	var dt: float = SimConstants.DT
 	age += 1
 	var lit: bool = age > type.rail_drop_ticks
@@ -169,7 +181,29 @@ func mach_now() -> float:
 
 
 ## The turn it steers for, across its path.
+## Stage 8: lead pursuit when locked. Lock is lost for good if the target
+## leaves the seeker cone.
 func _steering(way: Vector3, speed: float) -> Vector3:
+	if target >= 0 and not lock_lost and _world != null:
+		var jet: RefCounted = _world.jets[target]
+		if jet.crashed:
+			lock_lost = true
+			target = -1
+		else:
+			var to_target: Vector3 = jet.position - position
+			var dist: float = to_target.length()
+			if dist > 1.0:
+				var dir: Vector3 = to_target / dist
+				if way.dot(dir) < type.seeker_cone_cos:
+					lock_lost = true
+					target = -1
+				else:
+					var time_to_intercept: float = dist / maxf(speed, 10.0)
+					var aim_point: Vector3 = jet.position + jet.velocity * time_to_intercept
+					var aim: Vector3 = (aim_point - position).normalized()
+					var off: Vector3 = aim - way * aim.dot(way)
+					var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
+					return off * (LINE_GAIN * speed) - sag
 	match steer:
 		Steer.HOLD_LINE:
 			# Back onto its line, holding itself up against gravity.
@@ -197,7 +231,8 @@ func write_state(out: PackedFloat64Array) -> void:
 	for value in [float(id), float(type_index), float(launcher), float(age), float(motor_ticks),
 			1.0 if armed else 0.0, float(steer),
 			position.x, position.y, position.z, velocity.x, velocity.y, velocity.z,
-			launch_point.x, launch_point.y, launch_point.z, steer_axis.x, steer_axis.y, steer_axis.z]:
+			launch_point.x, launch_point.y, launch_point.z, steer_axis.x, steer_axis.y, steer_axis.z,
+			float(target), 1.0 if lock_lost else 0.0]:
 		out.append(value)
 
 
@@ -214,4 +249,6 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	velocity = Vector3(src[offset + 10], src[offset + 11], src[offset + 12])
 	launch_point = Vector3(src[offset + 13], src[offset + 14], src[offset + 15])
 	steer_axis = Vector3(src[offset + 16], src[offset + 17], src[offset + 18])
+	target = int(src[offset + 19])
+	lock_lost = src[offset + 20] != 0.0
 	return offset + STATE_SIZE
