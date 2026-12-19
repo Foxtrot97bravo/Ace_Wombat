@@ -12,7 +12,9 @@
 		"rail_drop_s": 0.25,
 		"ejection_m_s": 3.0,
 		"arming_distance_m": 300,
-		"fuse_outer_edge_m": 6
+		"fuse_outer_edge_m": 6,
+		"seeker": "heat",
+"seeker_cone_deg": 45
 	},
 	"heavy_interceptor_base": {
 		"name": "Heavy interceptor base missile (test)",
@@ -27,6 +29,8 @@
 		"rail_drop_s": 0.4,
 		"ejection_m_s": 4.0,
 		"arming_distance_m": 300,
-		"fuse_outer_edge_m": 6
+		"fuse_outer_edge_m": 6,
+		"seeker": "radar",
+"seeker_cone_deg": 40
 	}
 }
