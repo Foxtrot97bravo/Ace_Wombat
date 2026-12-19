@@ -55,8 +55,8 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		if jet.crashed:
 			continue
 		var from: Vector3 = jet.position
-		jet.step(flat, i * SimInput.FIELDS, SimConstants.DT)
-		var hit: float = terrain.first_hit(from, jet.position, jet.TERRAIN_CLEARANCE)
+		jet.step(flat, i * SimInput.FIELDS, SimConstants.DT, self)
+		var hit: float = terrain.first_hit(from, jet.position, jet.terrain_clearance)
 		if hit >= 0.0:
 			jet.crash(from.lerp(jet.position, hit))
 	tick += 1

@@ -3,10 +3,10 @@
 	"engine": "4.8-stable (official)",
 	"results": [
 		{
-			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 4.8 km); control: a different recording diverged, as it must",
+			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 8.5 km); control: a different recording diverged, as it must",
 			"name": "Same recording, same flight, 100 times",
 			"passed": true,
-			"seconds": 3.361177,
+			"seconds": 26.764637,
 			"stage": "Stage 0: Foundation",
 			"test": "test_replay_is_identical"
 		},
@@ -14,7 +14,7 @@
 			"detail": "30 fps matched every tick, 60 fps matched every tick, 144 fps matched every tick",
 			"name": "Frame rate never changes the flight",
 			"passed": true,
-			"seconds": 0.091069,
+			"seconds": 0.649924,
 			"stage": "Stage 0: Foundation",
 			"test": "test_frame_rate_does_not_change_the_flight"
 		},
@@ -22,15 +22,15 @@
 			"detail": "50 of 50 rewinds to random ticks re-simulated the next 120 ticks exactly; control: a 0.001 stick nudge was caught",
 			"name": "Rewind and re-simulate is exact",
 			"passed": true,
-			"seconds": 0.069422,
+			"seconds": 0.665352,
 			"stage": "Stage 0: Foundation",
 			"test": "test_rewind_is_exact"
 		},
 		{
-			"detail": "a 10-minute flight (72000 ticks) ran in 0.18 s; budget 12 s; the jet flew the whole 10 minutes",
+			"detail": "a 10-minute flight (72000 ticks) ran in 1.14 s; budget 12 s; the jet flew the whole 10 minutes",
 			"name": "Headless speed budget",
 			"passed": true,
-			"seconds": 0.389,
+			"seconds": 4.102174,
 			"stage": "Stage 0: Foundation",
 			"test": "test_headless_speed_budget"
 		},
@@ -38,7 +38,7 @@
 			"detail": "at 31 altitudes from 0 to 15,000 m, density was off by at most 0.005% and the speed of sound by at most 0.002% (limit 1%); control: an atmosphere with no tropopause was off by 9.0%, and was caught",
 			"name": "Air density and the speed of sound match the standard atmosphere",
 			"passed": true,
-			"seconds": 0.000108,
+			"seconds": 0.000241,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_standard_atmosphere"
 		},
@@ -46,7 +46,7 @@
 			"detail": "7 of 7 altitudes gave the right wind, and calm air gives none; control: snapping to the nearest layer got 2 wrong, and was caught",
 			"name": "Wind by altitude",
 			"passed": true,
-			"seconds": 0.000069,
+			"seconds": 0.000051,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_wind_by_altitude"
 		},
@@ -54,7 +54,7 @@
 			"detail": "100000 of 100000 objects fired at up to 3000 km/h hit the ground; 0 pass-throughs and 0 misplaced hits in 968508 ticks checked against a brute-force check; 1000 of 1000 jets flown into ridges and canyon walls at 3,000 km/h stopped at the surface, 0 went below it; control: checking only where each tick ends let 8 of 10000 objects through, and was caught",
 			"name": "Nothing passes through the terrain",
 			"passed": true,
-			"seconds": 17.682487,
+			"seconds": 26.899637,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_nothing_passes_through_terrain"
 		},
@@ -62,10 +62,98 @@
 			"detail": "10000 of 10000 agreed (1352 blocked, 8648 clear, 0 grazes within 1 mm); controls: sampling every 50 m saw through ridges 10 times, and testing against each block's highest point blocked clear lines 2655 times; both were caught",
 			"name": "Line of sight matches a point-by-point check",
 			"passed": true,
-			"seconds": 9.538833,
+			"seconds": 10.180631,
 			"stage": "Stage 1: The air and terrain",
 			"test": "test_line_of_sight"
+		},
+		{
+			"detail": "with drag and thrust off, a dive to 60° and a zoom to 70° ended -0.0002% from its starting energy, never drifting more than 0.0003% (limit 1%); control: with drag on at idle the same flight lost 40.4%, and was caught",
+			"name": "Honest energy",
+			"passed": true,
+			"seconds": 0.244765,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_honest_energy"
+		},
+		{
+			"detail": "a full 360° at 650 km/h, sea level, full afterburner, held to ±5 km/h and ±30 m, took 17.54 s (True Star about 18 s, within 1 s); control: the heavy interceptor took 23.06 s, which this check rejects",
+			"name": "Sustained turn",
+			"passed": true,
+			"seconds": 0.376824,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_sustained_turn"
+		},
+		{
+			"detail": "a max-G level turn just under the lift peak (25° angle of attack) from 650 km/h lost 71.6 km/h in its first second (True Star about 70, within 10%); control: an 18° turn lost 9.6 km/h a second, which this check rejects",
+			"name": "Bleed",
+			"passed": true,
+			"seconds": 0.062427,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_bleed"
+		},
+		{
+			"detail": "level at sea level on full afterburner, 350 to 650 km/h took 13.3 s (True Star 12–15 s); control: without the afterburner it took 23.5 s, which this check rejects",
+			"name": "Speed back",
+			"passed": true,
+			"seconds": 0.184969,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_speed_back"
+		},
+		{
+			"detail": "a 45° dive from 500 km/h, on the throttle that held 500 km/h level, gained 197 km/h per 1,000 m (True Star about 200, within 15%); control: on full afterburner it gained 281, which this check rejects",
+			"name": "Dive",
+			"passed": true,
+			"seconds": 0.325413,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_dive"
+		},
+		{
+			"detail": "the same stick (30% pull) at 650 km/h true airspeed turned on a 720 m radius at sea level and 2000 m at 9,000 m: 2.78 times wider (True Star at least 1.5); control: sea level against sea level gave 1.00, which this check rejects",
+			"name": "Altitude",
+			"passed": true,
+			"seconds": 0.16195,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_altitude_turn_width"
+		},
+		{
+			"detail": "across 11641 moments above 5 G and below 800 km/h, in level turns from 5 to 9 G between sea level and 6,000 m, the nose sat at least 9.8° off the flight path (True Star at least 8°); control: a wing with 70% more lift per degree sat as little as 5.4°, and was caught",
+			"name": "Nose and flight path",
+			"passed": true,
+			"seconds": 2.609135,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_nose_off_flight_path"
+		},
+		{
+			"detail": "idle to full afterburner thrust took 3.00 s (True Star about 3 s, within 0.3 s); control: an engine with no spool took 0.01 s, which this check rejects",
+			"name": "Spool",
+			"passed": true,
+			"seconds": 0.021954,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_spool"
+		},
+		{
+			"detail": "two heavy bombs cut sea-level top speed from 1224 to 1126 km/h (8.0%, True Star about 8%) and the first second of a full roll from 190° to 158° (16.8%, True Star about 15%); dropping the left bomb rolled the jet 17.9° toward the loaded right wing in a second, hands still; control: bombs hung on the centreline rolled it 0.0°, and were caught",
+			"name": "Ordnance",
+			"passed": true,
+			"seconds": 0.334358,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_ordnance"
+		},
+		{
+			"detail": "the heavy interceptor won 20 of 20 acceleration tests from 1,250 to 1,800 km/h, sea level to 11,000 m; the light fighter won 12 of 12 sustained-turn tests from 400 to 690 km/h, sea level to 6,000 m; control: a jet against itself won 0 and 0, and was caught",
+			"name": "Shapes, not sliders",
+			"passed": true,
+			"seconds": 4.786329,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_shapes_not_sliders"
+		},
+		{
+			"detail": "in 1000 scripted stall entries (250 to 600 km/h, 500 to 9,000 m, banked up to 60°, any throttle), 1000 went past the critical angle of attack, lift broke in 1000, and throttle alone with the stick held back recovered none: 1000 stayed stalled for 5 s on full afterburner; controls: easing the stick to neutral with rudder against the sideslip recovered 62 of 100, so recovery is possible, and a lift curve with no break was caught in 50 of 50 entries",
+			"name": "Stalls",
+			"passed": true,
+			"seconds": 23.947699,
+			"stage": "Stage 2: Flight solver",
+			"test": "test_stalls"
 		}
 	],
-	"run": "2026-12-19T17:20:34 UTC"
+	"run": "2026-12-19T17:51:51 UTC"
 }

@@ -326,7 +326,7 @@ func _fly_jets_into_terrain(terrain: RefCounted, steep: Array) -> Array:
 		world.add_jet(jet)
 		for tick in 240:
 			world.step([full_throttle])
-			var gap: float = jet.position.y - jet.TERRAIN_CLEARANCE - terrain.height_at(jet.position.x, jet.position.z)
+			var gap: float = jet.position.y - jet.terrain_clearance - terrain.height_at(jet.position.x, jet.position.z)
 			if gap < -JET_TOLERANCE:
 				below += 1
 				break

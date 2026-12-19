@@ -36,38 +36,47 @@ static func random_flight(jets: int, ticks: int, seed_value: int) -> RefCounted:
 	return recording
 
 
-## Smooth random flying like `random_flight`, by a scripted pilot who never
-## lets the jet get low: under 1,500 m above the ground it levels the wings,
-## goes to full throttle and climbs, until it's back above 2,500 m. The pilot
-## flies through the same controls a player uses. Returns the recording, so
-## replays fly the same airborne path open-loop.
+## Random dogfight flying that stays airborne, recorded. The scripted test
+## pilot flies random turns, climbs and dives through the same controls a
+## player uses; under 1,500 m above the ground it levels the wings and climbs
+## until it's back above 2,500 m. Replays of the recording fly the same path
+## open-loop.
 static func airborne_flight(jets: int, ticks: int, seed_value: int) -> RefCounted:
 	var TestWorlds: GDScript = load("res://tests/test_worlds.gd")
+	var TestPilot: GDScript = load("res://tests/test_pilot.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
 	var world: RefCounted = TestWorlds.jets(jets)
-	var wander: RefCounted = random_flight(jets, ticks, seed_value)
 	var recording: RefCounted = InputRecording.new(jets)
+	var pilots: Array = []
 	var recovering: Array[bool] = []
-	recovering.resize(jets)
-	recovering.fill(false)
+	var next_change := PackedInt32Array()
+	for j in jets:
+		pilots.append(TestPilot.new(world.jets[j]))
+		recovering.append(false)
+		next_change.append(0)
+	var inputs: Array = []
+	inputs.resize(jets)
 	for t in ticks:
-		var flat: PackedFloat32Array = wander.flat_at(t)
 		for j in jets:
 			var jet: RefCounted = world.jets[j]
+			var pilot: RefCounted = pilots[j]
 			var clearance: float = jet.position.y - world.terrain.height_at(jet.position.x, jet.position.z)
+			var was: bool = recovering[j]
 			if clearance < 1500.0:
 				recovering[j] = true
-			elif clearance > 2500.0 and jet.velocity.y > 0.0:
+			elif clearance > 2500.0:
 				recovering[j] = false
-			if not recovering[j]:
-				continue
-			var up: Vector3 = jet.orientation * Vector3.UP
-			var right: Vector3 = jet.orientation * Vector3.RIGHT
-			var bank: float = atan2(-right.y, up.y)
-			var o: int = j * SimInput.FIELDS
-			flat[o] = 1.0 if absf(bank) < deg_to_rad(60.0) else 0.2
-			flat[o + 1] = clampf(-bank * 1.5, -1.0, 1.0)
-			flat[o + 2] = 0.0
-			flat[o + 3] = 1.0
-		world.step_flat(flat)
-		recording.append_flat(flat)
+			if recovering[j] and not was:
+				pilot.path(deg_to_rad(20.0))
+				pilot.throttle = 1.0
+			elif not recovering[j] and (was or t >= next_change[j]):
+				next_change[j] = t + rng.randi_range(240, 720)
+				pilot.throttle = rng.randf_range(0.6, 1.0)
+				if rng.randf() < 0.5:
+					pilot.level_turn(rng.randf_range(2.0, 6.0), 1.0 if rng.randf() < 0.5 else -1.0)
+				else:
+					pilot.path(deg_to_rad(rng.randf_range(-20.0, 25.0)), deg_to_rad(rng.randf_range(-60.0, 60.0)))
+			inputs[j] = pilot.fly(jet, world)
+		recording.append_flat(world.step(inputs))
 	return recording

@@ -16,8 +16,11 @@ const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
 const WIND_FILE: String = "res://data/weather/test_range_wind.json"
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
+## Nose up by the angle of attack that holds 1 G at the spawn speed.
+const SPAWN_ATTITUDE := Quaternion(Vector3.RIGHT, 0.05)
 const THROTTLE_RATE: float = 0.5
 const STICK_DEADZONE: float = 0.12
+const STICK_RATE: float = 3.0  # full travel per second, for keyboard flying
 
 const KEYBOARD: Dictionary = {
 	"pitch_up": KEY_S,
@@ -56,8 +59,9 @@ func _ready() -> void:
 		world.terrain = terrain
 	world.wind.configure(DataFiles.load_json(WIND_FILE).get("layers", []))
 	var jet: RefCounted = JetFactory.create()
-	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, Quaternion.IDENTITY)
+	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
 	world.add_jet(jet)
+	jet.measure(world)
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
@@ -120,7 +124,8 @@ func _fly_again_pressed() -> bool:
 ## respawns go through the sim like everything else.
 func _fly_again() -> void:
 	var jet: RefCounted = world.jets[0]
-	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, Quaternion.IDENTITY)
+	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+	jet.measure(world)
 	throttle_level = 0.8
 	_cur_position = jet.position
 	_prev_position = jet.position
@@ -159,9 +164,10 @@ func _read_controls(delta: float) -> void:
 			yaw -= 1.0
 		throttle_change += Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
 	throttle_level = clampf(throttle_level + throttle_change * THROTTLE_RATE * delta, 0.0, 1.0)
-	player.pitch = pitch
-	player.roll = roll
-	player.yaw = yaw
+	# Keys are all-or-nothing, so the stick moves toward them at a finite rate.
+	player.pitch = move_toward(player.pitch, clampf(pitch, -1.0, 1.0), STICK_RATE * delta)
+	player.roll = move_toward(player.roll, clampf(roll, -1.0, 1.0), STICK_RATE * delta)
+	player.yaw = move_toward(player.yaw, clampf(yaw, -1.0, 1.0), STICK_RATE * delta)
 	player.throttle = throttle_level
 	player.clamp_ranges()
 
@@ -290,12 +296,14 @@ func _update_hud() -> void:
 	var jet: RefCounted = world.jets[0]
 	var speed: float = jet.velocity.length()
 	var ground: float = world.terrain.height_at(jet.position.x, jet.position.z)
+	var afterburner: String = "   Afterburner %d%%" % roundi(jet.afterburner * 100.0) if jet.afterburner > 0.005 else ""
 	var lines: PackedStringArray = [
 		"Speed %d km/h   Mach %.2f" % [roundi(speed * 3.6), speed / Atmosphere.speed_of_sound(jet.position.y)],
 		"Altitude %d m   Above ground %d m" % [roundi(jet.position.y), roundi(jet.position.y - ground)],
-		"Throttle %d%%" % roundi(throttle_level * 100.0),
-		"Tick %d" % world.tick,
-		"Placeholder jet: the flight solver arrives in Stage 2",
+		"G %.1f   Angle of attack %.1f°" % [jet.load_factor, rad_to_deg(jet.alpha)],
+		"Throttle %d%%%s" % [roundi(throttle_level * 100.0), afterburner],
+		"Tick %d   %s" % [world.tick, jet.display_name],
+		"Assists off: raw stick to control surfaces until Stage 3",
 	]
 	if jet.crashed:
 		lines.append("")

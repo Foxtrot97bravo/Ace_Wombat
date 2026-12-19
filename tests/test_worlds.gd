@@ -33,6 +33,31 @@ static func jets(count: int) -> RefCounted:
 	var world: RefCounted = test_range()
 	for i in count:
 		var jet: RefCounted = JetFactory.create()
-		jet.place(Vector3(i * 500.0, 3000.0, 0.0), Vector3(0.0, 0.0, -200.0), Quaternion.IDENTITY)
+		jet.place(Vector3(i * 500.0, 3000.0, 0.0), Vector3(0.0, 0.0, -200.0), Quaternion(Vector3.RIGHT, deg_to_rad(3.0)))
 		world.add_jet(jet)
+		jet.measure(world)
+	return world
+
+
+## Open air: one jet with the ground 10 km below sea level, so tests can fly
+## in sea-level air with nothing to hit. The jet starts in level flight at a
+## speed, nose up by the angle of attack that holds 1 G, engine at the given
+## throttle state.
+static func open_air(airframe: Variant, altitude: float, speed: float, full_afterburner: bool = true) -> RefCounted:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(-10000.0)
+	var jet: RefCounted = airframe if airframe is RefCounted else JetFactory.create(String(airframe))
+	jet.place(Vector3(0.0, altitude, 0.0), Vector3(0.0, 0.0, -speed), Quaternion.IDENTITY)
+	if full_afterburner:
+		jet.core_spool = 1.0
+		jet.afterburner = 1.0
+	world.add_jet(jet)
+	jet.measure(world)
+	var lift_needed: float = jet.mass * 9.80665 / maxf(jet.dynamic_pressure * jet.wing_area, 1.0)
+	var a: float = 0.0
+	while a < 20.0 and jet.lift.at(a) * jet.lift_mach.at(jet.mach) < lift_needed:
+		a += 0.05
+	jet.orientation = Quaternion(Vector3.RIGHT, deg_to_rad(a))
+	jet.measure(world)
 	return world
