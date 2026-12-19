@@ -5,15 +5,25 @@ extends SceneTree
 
 const SUITES: Array = [
 	preload("res://tests/stage0_foundation_test.gd"),
+	preload("res://tests/stage1_air_and_terrain_test.gd"),
 ]
 
 
+## Optional: `-- --only <text>` runs only the tests whose stage or name holds
+## that text, for quick checks while building. Gates always run everything.
 func _initialize() -> void:
+	var only: String = ""
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var at: int = args.find("--only")
+	if at >= 0 and at + 1 < args.size():
+		only = args[at + 1]
 	var results: Array = []
 	var all_passed: bool = true
 	for suite_script in SUITES:
 		var suite: RefCounted = suite_script.new()
 		for test_name in suite.TESTS:
+			if only != "" and not (only in suite.STAGE or only in test_name):
+				continue
 			var started: int = Time.get_ticks_usec()
 			var result: Dictionary = suite.call(test_name)
 			result["seconds"] = (Time.get_ticks_usec() - started) / 1000000.0
@@ -23,7 +33,8 @@ func _initialize() -> void:
 			all_passed = all_passed and bool(result.get("passed", false))
 			print("%s  %s | %s: %s (%.2f s)" % [
 				"PASS" if result.passed else "FAIL", suite.STAGE, result.name, result.detail, result.seconds])
-	_write_reports(results, all_passed)
+	if only == "":
+		_write_reports(results, all_passed)
 	print("ALL PASSED" if all_passed else "SOME TESTS FAILED")
 	quit(0 if all_passed else 1)
 

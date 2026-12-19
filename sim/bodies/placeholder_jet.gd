@@ -1,13 +1,16 @@
-## PLACEHOLDER JET: Stage 0 only.
+## PLACEHOLDER JET: Stages 0 and 1 only.
 ## A deliberately simple body so the foundation (fixed tick, tick history,
-## replay, rewind and the headless runner) can be proven before the flight
-## solver exists. Stage 2 replaces it with the real flight solver. Nothing in
-## this file counts toward any flight gate.
+## replay, rewind, the headless runner, terrain and swept collision) can be
+## proven before the flight solver exists. Stage 2 replaces it with the real
+## flight solver. Nothing in this file counts toward any flight gate.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
 
-const STATE_SIZE: int = 14
+const STATE_SIZE: int = 15
+
+## How close the jet's centre can come to the ground before it hits.
+const TERRAIN_CLEARANCE: float = 1.5
 
 var position: Vector3 = Vector3.ZERO
 var velocity: Vector3 = Vector3.ZERO
@@ -15,6 +18,7 @@ var orientation: Quaternion = Quaternion.IDENTITY
 ## Body-axis rates in rad/s. Godot axes: x = pitch, y = yaw, z = roll.
 var angular_velocity: Vector3 = Vector3.ZERO
 var engine_spool: float = 0.0
+var crashed: bool = false
 
 var mass: float = 12000.0
 var max_thrust: float = 120000.0
@@ -45,6 +49,15 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	orientation = start_orientation.normalized()
 	angular_velocity = Vector3.ZERO
 	engine_spool = 0.8
+	crashed = false
+
+
+## The jet hit the ground: it stops where it hit.
+func crash(at: Vector3) -> void:
+	position = at
+	velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	crashed = true
 
 
 func step(inputs: PackedFloat32Array, offset: int, dt: float) -> void:
@@ -83,12 +96,6 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float) -> void:
 
 	position += velocity * dt
 
-	# Placeholder ground: stop at the surface. Stage 1 brings real terrain.
-	if position.y < 0.0:
-		position.y = 0.0
-		if velocity.y < 0.0:
-			velocity.y = 0.0
-
 
 func write_state(out: PackedFloat64Array) -> void:
 	out.append(position.x)
@@ -105,6 +112,7 @@ func write_state(out: PackedFloat64Array) -> void:
 	out.append(angular_velocity.y)
 	out.append(angular_velocity.z)
 	out.append(engine_spool)
+	out.append(1.0 if crashed else 0.0)
 
 
 func read_state(src: PackedFloat64Array, offset: int) -> int:
@@ -113,4 +121,5 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	orientation = Quaternion(src[offset + 6], src[offset + 7], src[offset + 8], src[offset + 9])
 	angular_velocity = Vector3(src[offset + 10], src[offset + 11], src[offset + 12])
 	engine_spool = src[offset + 13]
+	crashed = src[offset + 14] != 0.0
 	return offset + STATE_SIZE

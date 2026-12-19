@@ -7,9 +7,15 @@ const SimInput = preload("res://sim/sim_input.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
 const FixedStepDriver = preload("res://sim/fixed_step_driver.gd")
 const TickHistory = preload("res://sim/tick_history.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const Atmosphere = preload("res://sim/air/atmosphere.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+const TerrainShader = preload("res://game/test_range/terrain_view.gdshader")
 
-const GRID_HALF_SIZE: float = 20000.0
-const GRID_SPACING: float = 500.0
+const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
+const WIND_FILE: String = "res://data/weather/test_range_wind.json"
+const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
+const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 const THROTTLE_RATE: float = 0.5
 const STICK_DEADZONE: float = 0.12
 
@@ -22,6 +28,7 @@ const KEYBOARD: Dictionary = {
 	"yaw_right": KEY_E,
 	"throttle_up": KEY_SHIFT,
 	"throttle_down": KEY_CTRL,
+	"fly_again": KEY_R,
 }
 
 var world: RefCounted
@@ -44,8 +51,12 @@ var _hud: Label
 func _ready() -> void:
 	_register_keyboard()
 	world = SimWorld.new()
+	var terrain := Terrain.new()
+	if terrain.load_file(TERRAIN_FILE):
+		world.terrain = terrain
+	world.wind.configure(DataFiles.load_json(WIND_FILE).get("layers", []))
 	var jet: RefCounted = JetFactory.create()
-	jet.place(Vector3(0.0, 1500.0, 0.0), Vector3(0.0, 0.0, -200.0), Quaternion.IDENTITY)
+	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, Quaternion.IDENTITY)
 	world.add_jet(jet)
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
@@ -53,7 +64,7 @@ func _ready() -> void:
 	_packed.resize(world.input_width())
 
 	_build_environment()
-	add_child(_make_ground_grid())
+	add_child(_make_terrain_mesh(world.terrain))
 	_jet_visual = _make_jet_wireframe()
 	add_child(_jet_visual)
 	_camera = Camera3D.new()
@@ -70,6 +81,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if world.jets[0].crashed and _fly_again_pressed():
+		_fly_again()
 	_read_controls(delta)
 	player.write_to(_packed, 0)
 	driver.advance(delta, _input_for_tick, _on_tick)
@@ -92,6 +105,29 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 	_cur_position = jet.position
 	_cur_rotation = jet.orientation
 	history.record(sim_world.snapshot(), inputs)
+
+
+func _fly_again_pressed() -> bool:
+	if Input.is_action_just_pressed("fly_again"):
+		return true
+	for pad in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_START) or Input.is_joy_button_pressed(pad, JOY_BUTTON_A):
+			return true
+	return false
+
+
+## Back to the spawn point over the airfield. The test range only: in a match,
+## respawns go through the sim like everything else.
+func _fly_again() -> void:
+	var jet: RefCounted = world.jets[0]
+	jet.place(SPAWN_POSITION, SPAWN_VELOCITY, Quaternion.IDENTITY)
+	throttle_level = 0.8
+	_cur_position = jet.position
+	_prev_position = jet.position
+	_cur_rotation = jet.orientation
+	_prev_rotation = jet.orientation
+	history = TickHistory.new(600)
+	history.record(world.snapshot(), PackedFloat32Array())
 
 
 func _register_keyboard() -> void:
@@ -141,6 +177,10 @@ func _build_environment() -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.62, 0.70, 0.80)
+	environment.fog_density = 0.00004
+	environment.fog_sky_affect = 0.0
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	add_child(world_environment)
@@ -164,16 +204,52 @@ func _make_line_mesh(points: PackedVector3Array, color: Color) -> MeshInstance3D
 	return instance
 
 
-func _make_ground_grid() -> MeshInstance3D:
-	var points := PackedVector3Array()
-	var lines: int = int(GRID_HALF_SIZE / GRID_SPACING)
-	for i in range(-lines, lines + 1):
-		var c: float = i * GRID_SPACING
-		points.append(Vector3(c, 0.0, -GRID_HALF_SIZE))
-		points.append(Vector3(c, 0.0, GRID_HALF_SIZE))
-		points.append(Vector3(-GRID_HALF_SIZE, 0.0, c))
-		points.append(Vector3(GRID_HALF_SIZE, 0.0, c))
-	return _make_line_mesh(points, Color(0.25, 0.85, 0.45))
+## The sim's own terrain triangles, split along the same diagonals, so what
+## you see is exactly what you hit.
+func _make_terrain_mesh(terrain: RefCounted) -> MeshInstance3D:
+	var nx: int = terrain.cells_x + 1
+	var nz: int = terrain.cells_z + 1
+	var cs: float = terrain.cell_size
+	var h: PackedFloat32Array = terrain.heights
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	vertices.resize(nx * nz)
+	normals.resize(nx * nz)
+	for j in nz:
+		for i in nx:
+			var k: int = j * nx + i
+			vertices[k] = Vector3(terrain.origin_x + i * cs, h[k], terrain.origin_z + j * cs)
+			var left: float = h[j * nx + maxi(i - 1, 0)]
+			var right: float = h[j * nx + mini(i + 1, nx - 1)]
+			var up: float = h[maxi(j - 1, 0) * nx + i]
+			var down: float = h[mini(j + 1, nz - 1) * nx + i]
+			normals[k] = Vector3(left - right, 2.0 * cs, up - down).normalized()
+	var indices := PackedInt32Array()
+	indices.resize(terrain.cells_x * terrain.cells_z * 6)
+	var n: int = 0
+	for j in terrain.cells_z:
+		for i in terrain.cells_x:
+			var a: int = j * nx + i
+			indices[n] = a
+			indices[n + 1] = a + 1
+			indices[n + 2] = a + nx + 1
+			indices[n + 3] = a
+			indices[n + 4] = a + nx + 1
+			indices[n + 5] = a + nx
+			n += 6
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := ShaderMaterial.new()
+	material.shader = TerrainShader
+	mesh.surface_set_material(0, material)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	return instance
 
 
 ## A 15 m wireframe jet: fuselage, delta wing, tailplane and fin. Nose points -Z.
@@ -212,5 +288,16 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, _delta: flo
 
 func _update_hud() -> void:
 	var jet: RefCounted = world.jets[0]
-	_hud.text = "Speed %d km/h\nAltitude %d m\nThrottle %d%%\nTick %d\nPlaceholder jet: the flight solver arrives in Stage 2" % [
-		int(jet.velocity.length() * 3.6), int(jet.position.y), int(throttle_level * 100.0), world.tick]
+	var speed: float = jet.velocity.length()
+	var ground: float = world.terrain.height_at(jet.position.x, jet.position.z)
+	var lines: PackedStringArray = [
+		"Speed %d km/h   Mach %.2f" % [roundi(speed * 3.6), speed / Atmosphere.speed_of_sound(jet.position.y)],
+		"Altitude %d m   Above ground %d m" % [roundi(jet.position.y), roundi(jet.position.y - ground)],
+		"Throttle %d%%" % roundi(throttle_level * 100.0),
+		"Tick %d" % world.tick,
+		"Placeholder jet: the flight solver arrives in Stage 2",
+	]
+	if jet.crashed:
+		lines.append("")
+		lines.append("Crashed. Press R, or A or Start on a gamepad, to fly again.")
+	_hud.text = "\n".join(lines)

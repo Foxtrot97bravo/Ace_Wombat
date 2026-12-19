@@ -4,10 +4,21 @@ extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
 const SimInput = preload("res://sim/sim_input.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const WindField = preload("res://sim/air/wind_field.gd")
 
 var tick: int = 0
 var jets: Array = []
+## Solid ground: flat at sea level until a map's terrain is loaded.
+var terrain: RefCounted
+## Wind by altitude: calm until a map's weather is loaded.
+var wind: RefCounted = WindField.new()
 var _flat_inputs := PackedFloat32Array()
+
+
+func _init() -> void:
+	terrain = Terrain.new()
+	terrain.make_flat(0.0)
 
 
 func add_jet(jet: RefCounted) -> int:
@@ -36,9 +47,18 @@ func step(inputs: Array) -> PackedFloat32Array:
 
 
 ## Steps one tick from packed inputs. Every replay and rewind uses this path.
+## Every moving body checks the whole path it moved this tick against the
+## terrain, so nothing skips through the ground at any speed.
 func step_flat(flat: PackedFloat32Array) -> void:
 	for i in jets.size():
-		jets[i].step(flat, i * SimInput.FIELDS, SimConstants.DT)
+		var jet: RefCounted = jets[i]
+		if jet.crashed:
+			continue
+		var from: Vector3 = jet.position
+		jet.step(flat, i * SimInput.FIELDS, SimConstants.DT)
+		var hit: float = terrain.first_hit(from, jet.position, jet.TERRAIN_CLEARANCE)
+		if hit >= 0.0:
+			jet.crash(from.lerp(jet.position, hit))
 	tick += 1
 
 

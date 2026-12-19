@@ -3,10 +3,10 @@
 	"engine": "4.8-stable (official)",
 	"results": [
 		{
-			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 6.5 km); control: a different recording diverged, as it must",
+			"detail": "100 of 100 replays of a 60-second, two-jet flight matched to the last of 7200 ticks (lead jet flew 4.8 km); control: a different recording diverged, as it must",
 			"name": "Same recording, same flight, 100 times",
 			"passed": true,
-			"seconds": 3.68176,
+			"seconds": 3.361177,
 			"stage": "Stage 0: Foundation",
 			"test": "test_replay_is_identical"
 		},
@@ -14,7 +14,7 @@
 			"detail": "30 fps matched every tick, 60 fps matched every tick, 144 fps matched every tick",
 			"name": "Frame rate never changes the flight",
 			"passed": true,
-			"seconds": 0.095334,
+			"seconds": 0.091069,
 			"stage": "Stage 0: Foundation",
 			"test": "test_frame_rate_does_not_change_the_flight"
 		},
@@ -22,18 +22,50 @@
 			"detail": "50 of 50 rewinds to random ticks re-simulated the next 120 ticks exactly; control: a 0.001 stick nudge was caught",
 			"name": "Rewind and re-simulate is exact",
 			"passed": true,
-			"seconds": 0.076812,
+			"seconds": 0.069422,
 			"stage": "Stage 0: Foundation",
 			"test": "test_rewind_is_exact"
 		},
 		{
-			"detail": "a 10-minute flight (72000 ticks) ran in 0.27 s; budget 12 s",
+			"detail": "a 10-minute flight (72000 ticks) ran in 0.18 s; budget 12 s; the jet flew the whole 10 minutes",
 			"name": "Headless speed budget",
 			"passed": true,
-			"seconds": 0.324594,
+			"seconds": 0.389,
 			"stage": "Stage 0: Foundation",
 			"test": "test_headless_speed_budget"
+		},
+		{
+			"detail": "at 31 altitudes from 0 to 15,000 m, density was off by at most 0.005% and the speed of sound by at most 0.002% (limit 1%); control: an atmosphere with no tropopause was off by 9.0%, and was caught",
+			"name": "Air density and the speed of sound match the standard atmosphere",
+			"passed": true,
+			"seconds": 0.000108,
+			"stage": "Stage 1: The air and terrain",
+			"test": "test_standard_atmosphere"
+		},
+		{
+			"detail": "7 of 7 altitudes gave the right wind, and calm air gives none; control: snapping to the nearest layer got 2 wrong, and was caught",
+			"name": "Wind by altitude",
+			"passed": true,
+			"seconds": 0.000069,
+			"stage": "Stage 1: The air and terrain",
+			"test": "test_wind_by_altitude"
+		},
+		{
+			"detail": "100000 of 100000 objects fired at up to 3000 km/h hit the ground; 0 pass-throughs and 0 misplaced hits in 968508 ticks checked against a brute-force check; 1000 of 1000 jets flown into ridges and canyon walls at 3,000 km/h stopped at the surface, 0 went below it; control: checking only where each tick ends let 8 of 10000 objects through, and was caught",
+			"name": "Nothing passes through the terrain",
+			"passed": true,
+			"seconds": 17.682487,
+			"stage": "Stage 1: The air and terrain",
+			"test": "test_nothing_passes_through_terrain"
+		},
+		{
+			"detail": "10000 of 10000 agreed (1352 blocked, 8648 clear, 0 grazes within 1 mm); controls: sampling every 50 m saw through ridges 10 times, and testing against each block's highest point blocked clear lines 2655 times; both were caught",
+			"name": "Line of sight matches a point-by-point check",
+			"passed": true,
+			"seconds": 9.538833,
+			"stage": "Stage 1: The air and terrain",
+			"test": "test_line_of_sight"
 		}
 	],
-	"run": "2026-12-19T16:24:53 UTC"
+	"run": "2026-12-19T17:20:34 UTC"
 }

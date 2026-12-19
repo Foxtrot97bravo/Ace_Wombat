@@ -40,7 +40,7 @@ func _count_matching(reference: Array, run: Array) -> int:
 ## Gate: the same input recording, replayed 100 times, gives the same flight
 ## path to the last tick.
 func test_replay_is_identical() -> Dictionary:
-	var recording: RefCounted = InputPatterns.random_flight(2, 60 * SimConstants.TICK_RATE, 12345)
+	var recording: RefCounted = InputPatterns.airborne_flight(2, 60 * SimConstants.TICK_RATE, 12345)
 	var reference: Array = _fly(recording)
 	var identical: int = 1
 	var worst_divergence: int = reference.size()
@@ -52,7 +52,7 @@ func test_replay_is_identical() -> Dictionary:
 		else:
 			worst_divergence = mini(worst_divergence, matching)
 	# Control: a different recording must diverge, or the comparison proves nothing.
-	var other: Array = _fly(InputPatterns.random_flight(2, 60 * SimConstants.TICK_RATE, 54321))
+	var other: Array = _fly(InputPatterns.airborne_flight(2, 60 * SimConstants.TICK_RATE, 54321))
 	var control_diverged: bool = _count_matching(reference, other) < reference.size()
 	var first: PackedFloat64Array = reference[0]
 	var last: PackedFloat64Array = reference[reference.size() - 1]
@@ -68,7 +68,7 @@ func test_replay_is_identical() -> Dictionary:
 ## same flight path.
 func test_frame_rate_does_not_change_the_flight() -> Dictionary:
 	var ticks: int = 30 * SimConstants.TICK_RATE
-	var recording: RefCounted = InputPatterns.random_flight(2, ticks, 777)
+	var recording: RefCounted = InputPatterns.airborne_flight(2, ticks, 777)
 	var reference: Array = _fly(recording)
 	var zeros := PackedFloat32Array()
 	zeros.resize(recording.width())
@@ -98,7 +98,7 @@ func test_frame_rate_does_not_change_the_flight() -> Dictionary:
 ## 120 stored ticks exactly.
 func test_rewind_is_exact() -> Dictionary:
 	var ticks: int = 20 * SimConstants.TICK_RATE
-	var recording: RefCounted = InputPatterns.random_flight(2, ticks, 4242)
+	var recording: RefCounted = InputPatterns.airborne_flight(2, ticks, 4242)
 	var world: RefCounted = TestWorlds.jets(2)
 	var history: RefCounted = TickHistory.new(1200)
 	history.record(world.snapshot(), PackedFloat32Array())
@@ -147,7 +147,7 @@ func test_rewind_is_exact() -> Dictionary:
 ## under 12 seconds, with tick history recording every tick.
 func test_headless_speed_budget() -> Dictionary:
 	var ticks: int = 10 * 60 * SimConstants.TICK_RATE
-	var recording: RefCounted = InputPatterns.random_flight(1, ticks, 31337)
+	var recording: RefCounted = InputPatterns.airborne_flight(1, ticks, 31337)
 	var world: RefCounted = TestWorlds.jets(1)
 	var history: RefCounted = TickHistory.new(600)
 	var started: int = Time.get_ticks_usec()
@@ -156,8 +156,12 @@ func test_headless_speed_budget() -> Dictionary:
 		world.step_flat(flat)
 		history.record(world.snapshot(), flat)
 	var seconds: float = (Time.get_ticks_usec() - started) / 1000000.0
+	# The timing only counts if the jet flew the whole 10 minutes: a crashed
+	# jet stops moving and would make the sim look faster than it is.
+	var flew_it_all: bool = not world.jets[0].crashed
 	return {
 		"name": "Headless speed budget",
-		"passed": seconds < SPEED_BUDGET_SECONDS,
-		"detail": "a 10-minute flight (%d ticks) ran in %.2f s; budget %.0f s" % [ticks, seconds, SPEED_BUDGET_SECONDS],
+		"passed": seconds < SPEED_BUDGET_SECONDS and flew_it_all,
+		"detail": "a 10-minute flight (%d ticks) ran in %.2f s; budget %.0f s; the jet %s" % [
+			ticks, seconds, SPEED_BUDGET_SECONDS, "flew the whole 10 minutes" if flew_it_all else "CRASHED, so the timing doesn't count"],
 	}
