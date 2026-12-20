@@ -110,15 +110,20 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		if world.vehicle_sides[k] == side or world.vehicle_sides[k] < 0:
 			continue
 		var at: Vector3 = other.centre()
-		_update("vehicle %d" % k, "vehicle", sees(world, eyes, at, 2.0 * other.half.z, visibility), at, other.velocity(), world.tick)
+		var key: String = "vehicle %d" % k
+		var seen: bool = sees(world, eyes, at, 2.0 * other.half.z, visibility)
+		_update(key, "vehicle", seen, at, other.velocity(), world.tick)
+		# A vehicle they see go up they know for a wreck.
+		if seen:
+			contacts[key]["wrecked"] = other.wrecked
 	for j in world.jets.size():
 		if world.jet_sides.size() <= j or world.jet_sides[j] == side or world.jet_sides[j] < 0:
 			continue
 		var jet: RefCounted = world.jets[j]
-		if jet.crashed:
-			continue
-		_update("jet %d" % j, "jet", sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position, jet.velocity,
-				world.tick)
+		# A jet that has crashed is out of the sky, and out of sight.
+		var in_sky: bool = not jet.crashed
+		_update("jet %d" % j, "jet", in_sky and sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position,
+				jet.velocity, world.tick)
 	_look_for_friends(world, vehicle, side, eyes, visibility)
 	return true
 
@@ -142,7 +147,7 @@ func _landed(world: RefCounted, key: String, kind: String, at: Vector3, launcher
 		if by[1] == "jet" and strike_m > 0.0:
 			for seen in contacts.values():
 				if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) \
-						and seen.at.distance_to(at) <= strike_m:
+						and not seen.get("wrecked", false) and seen.at.distance_to(at) <= strike_m:
 					cheered.append({"key": key, "kind": kind})
 					break
 		return
