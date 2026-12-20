@@ -15,6 +15,8 @@ const Missile = preload("res://sim/bodies/missile.gd")
 const Killcam = preload("res://game/killcam.gd")
 const Telemetry = preload("res://sim/telemetry.gd")
 const VictimCamKillcam = preload("res://tests/controls/victim_cam_killcam.gd")
+const SampledPathKillcam = preload("res://tests/controls/sampled_path_killcam.gd")
+const LastSeenBurstKillcam = preload("res://tests/controls/last_seen_burst_killcam.gd")
 const SampledTelemetry = preload("res://tests/controls/sampled_telemetry.gd")
 
 const STAGE: String = "Stage 13: Killcam and telemetry card"
@@ -29,14 +31,22 @@ const FIRE_GUN: int = 32
 const FIRE_MISSILE: int = 16
 const AIRFRAMES: Array[String] = ["light_fighter", "heavy_interceptor"]
 
-## 100 scripted deaths: 60 gun passes, then 40 jets into the ground.
+## 100 scripted deaths: 40 gun passes, 30 missile shots, then 30 jets into
+## the ground.
 const DEATHS: int = 100
-const GUN_DEATHS: int = 60
+const GUN_DEATHS: int = 40
+const MISSILE_DEATHS: int = 30
 ## Gun passes run in for 2 s before the trigger, so every death has a full
 ## 3 s of history behind it.
 const SETTLE_TICKS: int = 240
 const FIRE_LIMIT_TICKS: int = 900
 const DIVE_LIMIT_TICKS: int = 3600
+## Missile shots run in for 3 s from far enough behind that the missile arms,
+## then press the missile button once every 2.5 s until the magazine runs dry.
+const MISSILE_SETTLE_TICKS: int = 360
+const MISSILE_RANGE_M := Vector2(800.0, 1500.0)
+const SHOT_EVERY_TICKS: int = 300
+const SHOTS_LIMIT_TICKS: int = 1500
 ## The killcam's view: what's within this angle of where it looks, and this
 ## close, is on screen. Both the cause and the jet that died must be on screen
 ## for nearly all of the killcam, and at the end.
@@ -57,23 +67,35 @@ func test_killcam_shows_the_cause() -> Dictionary:
 	rng.seed = 1313
 	var deaths: int = 0
 	var guns: int = 0
+	var missiles: int = 0
 	var grounds: int = 0
 	var read_right: int = 0
 	var worst_view: float = 1.0
 	var control_wrong: int = 0
+	var sampled_wrong: int = 0
+	var last_seen_wrong: int = 0
 	var attempts: int = 0
 	var problem: String = ""
 	var hits_matched: int = 0
 	while deaths < DEATHS and attempts < 3 * DEATHS:
 		attempts += 1
-		var run: Dictionary = _gun_death(rng) if deaths < GUN_DEATHS else _ground_death(rng)
+		var run: Dictionary
+		if deaths < GUN_DEATHS:
+			run = _gun_death(rng)
+		elif deaths < GUN_DEATHS + MISSILE_DEATHS:
+			run = _missile_death(rng)
+		else:
+			run = _ground_death(rng)
 		if run.death < 0:
 			continue
 		deaths += 1
-		if run.kind == Killcam.Cause.GUN:
-			guns += 1
-		else:
-			grounds += 1
+		match run.kind:
+			Killcam.Cause.GUN:
+				guns += 1
+			Killcam.Cause.MISSILE:
+				missiles += 1
+			_:
+				grounds += 1
 		var cam: RefCounted = Killcam.new().build(run.history, run.make, 0, run.death)
 		var check: Dictionary = _reads(cam, run)
 		worst_view = minf(worst_view, check.view)
@@ -87,13 +109,20 @@ func test_killcam_shows_the_cause() -> Dictionary:
 		control._frame()
 		if not _reads(control, run).ok:
 			control_wrong += 1
-	var passed: bool = deaths == DEATHS and read_right == deaths and control_wrong > 0
+		if run.kind == Killcam.Cause.MISSILE:
+			if not _reads(SampledPathKillcam.new().build(run.history, run.make, 0, run.death), run).ok:
+				sampled_wrong += 1
+			if not _reads(LastSeenBurstKillcam.new().build(run.history, run.make, 0, run.death), run).ok:
+				last_seen_wrong += 1
+	var passed: bool = deaths == DEATHS and missiles == MISSILE_DEATHS and read_right == deaths and control_wrong > 0 \
+		and sampled_wrong > 0 and last_seen_wrong > 0
 	return {
 		"name": "Every killcam shows the cause",
 		"passed": passed,
-		"detail": "%d of %d scripted deaths (%d gun passes from trail, %d jets flown into the ground with a chaser on them; %d runs ended without a death and were flown again) read right from their killcam: the right cause and the right jet behind it, the same %d hits or the same impact the live flight had, re-flown from tick history, and the cause and the jet that died on screen %s and at the end%s; control: a death cam that chases the jet that died got %d of them wrong, and was %s" % [
-			read_right, deaths, guns, grounds, attempts - deaths, hits_matched, "for the whole 3 s" if worst_view >= 1.0 else "for at least %.0f%% of the 3 s" % (100.0 * worst_view), problem,
-			control_wrong, "caught" if control_wrong > 0 else "NOT caught"],
+		"detail": "%d of %d scripted deaths (%d gun passes from trail, %d missile shots from trail, %d jets flown into the ground with a chaser on them; %d runs ended without a death and were flown again) read right from their killcam: the right cause and the right jet behind it; the same %d hits, the same missile path and the same point it went off at, or the same impact the live flight had, re-flown from tick history; and the cause and the jet that died on screen %s and at the end%s; controls: a death cam that chases the jet that died got %d of them wrong, and was %s; a killcam that keeps every 4th point of the missile's path got %d of the %d missile deaths wrong, and one that puts the burst where it last saw the missile got %d wrong, and were %s" % [
+			read_right, deaths, guns, missiles, grounds, attempts - deaths, hits_matched, "for the whole 3 s" if worst_view >= 1.0 else "for at least %.0f%% of the 3 s" % (100.0 * worst_view), problem,
+			control_wrong, "caught" if control_wrong > 0 else "NOT caught",
+			sampled_wrong, missiles, last_seen_wrong, "caught" if sampled_wrong > 0 and last_seen_wrong > 0 else "NOT both caught"],
 	}
 
 
@@ -115,6 +144,14 @@ func _reads(cam: RefCounted, run: Dictionary) -> Dictionary:
 					matched += 1
 			if matched != run.hits.size():
 				why = "%d of its hits were not where the flight's were" % (run.hits.size() - matched)
+	elif run.kind == Killcam.Cause.MISSILE:
+		if cam.missile_id != run.missile_id:
+			why = "it followed missile %d, not missile %d" % [cam.missile_id, run.missile_id]
+		elif cam.fuse_at != run.fuse_at or cam.fuse_distance != run.fuse_distance:
+			why = "it had the missile go off %.3f m from where it did, %.2f m from the jet, not %.2f m" % [
+				cam.fuse_at.distance_to(run.fuse_at), cam.fuse_distance, run.fuse_distance]
+		elif cam.missile_path != run.missile_path:
+			why = "its missile path wasn't the flight's (%d points, the flight's %d)" % [cam.missile_path.size(), run.missile_path.size()]
 	elif cam.impact != run.impact:
 		why = "its impact was %.2f m from the flight's" % cam.impact.distance_to(run.impact)
 	var shown: int = 0
@@ -183,6 +220,59 @@ func _gun_death(rng: RandomNumberGenerator) -> Dictionary:
 		if hit.tick > death - Killcam.TICKS:
 			window.append(hit)
 	return {"kind": Killcam.Cause.GUN, "death": death, "history": history, "hits": window,
+		"make": func() -> RefCounted: return _world(pair, -10000.0)}
+
+
+## A missile shot: a shooter in trail behind its target, both level, at a
+## random heading, height, speed, range and pair of airframes, presses the
+## missile button once every 2.5 s until the target dies or the magazine runs
+## dry. Only the button is scripted; everything after launch is the sim's own.
+## The live path of the missile that killed it is kept the way the killcam
+## keeps it: where it was after each tick of the last 3 s, then where it went
+## off.
+func _missile_death(rng: RandomNumberGenerator) -> Dictionary:
+	var pair: Array = [AIRFRAMES[rng.randi() % 2], AIRFRAMES[rng.randi() % 2]]
+	var world: RefCounted = _world(pair, -10000.0)
+	var speed: float = rng.randf_range(550.0, 850.0) * KMH
+	var heading: float = rng.randf_range(0.0, TAU)
+	var target: RefCounted = world.jets[0]
+	var shooter: RefCounted = world.jets[1]
+	_place(world, target, Vector3(0.0, rng.randf_range(1500.0, 6000.0), 0.0), speed, heading, 0.0)
+	_sit_in_trail(world, shooter, target, rng.randf_range(MISSILE_RANGE_M.x, MISSILE_RANGE_M.y))
+	var target_pilot := TestPilot.new(target)
+	target_pilot.level(target.position.y, speed)
+	var shooter_pilot := TestPilot.new(shooter)
+	shooter_pilot.level(shooter.position.y, speed)
+	var history := TickHistory.new(600)
+	history.record(world.snapshot(), PackedFloat32Array())
+	var paths: Dictionary = {}
+	var death: int = -1
+	var killing: Dictionary = {}
+	for tick in MISSILE_SETTLE_TICKS + SHOTS_LIMIT_TICKS:
+		var trigger: RefCounted = shooter_pilot.fly(shooter, world)
+		var since: int = tick - MISSILE_SETTLE_TICKS
+		trigger.buttons = FIRE_MISSILE if since >= 0 and since % SHOT_EVERY_TICKS == 0 else 0
+		var packed: PackedFloat32Array = world.step([target_pilot.fly(target, world), trigger])
+		history.record(world.snapshot(), packed)
+		for missile in world.missiles:
+			if not paths.has(missile.id):
+				paths[missile.id] = []
+			paths[missile.id].append({"tick": world.tick, "at": missile.position})
+		if target.killed or target.crashed:
+			death = world.tick
+			for end in world.missile_ends:
+				if end.how == Missile.End.FUSE and end.jet == 0:
+					killing = end
+			break
+	if death < 0 or killing.is_empty():
+		return {"death": -1}
+	var path := PackedVector3Array()
+	for point in paths.get(killing.id, []):
+		if point.tick > death - Killcam.TICKS:
+			path.append(point.at)
+	path.append(killing.at)
+	return {"kind": Killcam.Cause.MISSILE, "death": death, "history": history, "missile_id": killing.id,
+		"fuse_at": killing.at, "fuse_distance": killing.miss, "missile_path": path,
 		"make": func() -> RefCounted: return _world(pair, -10000.0)}
 
 
