@@ -69,6 +69,8 @@ var heard: Array = []
 ## Own jets' bursts and rounds seen landing on the enemy in front of them
 ## since their unit last took them: {"key", "kind"}.
 var cheered: Array = []
+## The tick it was when they last looked out (they keep the world's time).
+var now: int = 0
 
 
 ## The crew's eyes, on top of their vehicle.
@@ -100,6 +102,7 @@ func configure(kind: String, numbers: Dictionary) -> RefCounted:
 ## Looks out from a vehicle of a side, if it's time to (every LOOK_TICKS).
 ## Returns whether it looked.
 func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
+	now = world.tick
 	if vehicle.wrecked:
 		return false
 	if hear_m > 0.0 or strike_m > 0.0:
