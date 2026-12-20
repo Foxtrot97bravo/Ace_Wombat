@@ -293,7 +293,7 @@ func _step_missiles() -> void:
 				var score: float = 1000.0 / dist
 				if missile.type.seeker == "heat":
 					# True Star: heat rises with throttle and afterburner
-					var heat: float = 0.2 + jets[j].core_spool * 0.5 + jets[j].afterburner * 1.5
+					var heat: float = jets[j].heat()
 					score *= heat
 				if score > best_score:
 					best_score = score
@@ -311,7 +311,7 @@ func _step_missiles() -> void:
 					var jet_heat: float = 0.2
 					if f.from_jet >= 0 and f.from_jet < jets.size():
 						var fj: RefCounted = jets[f.from_jet]
-						jet_heat = 0.2 + fj.core_spool * 0.5 + fj.afterburner * 1.5
+						jet_heat = fj.heat()
 					if f.heat <= jet_heat:
 						continue  # True Star: flares only beat when hotter than the tailpipe
 					var flare_score: float = (1000.0 / dist_f) * f.heat
