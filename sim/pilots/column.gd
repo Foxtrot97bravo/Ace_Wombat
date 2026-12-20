@@ -13,11 +13,17 @@
 ## keeps its place among the tanks, and the convoy keeps back. Once every
 ## scout is lost, the main body slows to feel its way and bounds as it goes.
 ##
+## Everything the column knows of the enemy comes through its crews' sights
+## (sight.gd): look() lets every crew look out, and a contact any of them has
+## spotted is reported where it lies along the route. Nothing else in the
+## column, or its drivers, reaches the world.
+##
 ## A column is an input source like a pilot: its drivers' controls are
 ## recorded in the tick history.
 extends RefCounted
 
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its front tank moving up a bound, or its rear tank
@@ -40,21 +46,34 @@ var bounding: bool = false
 var pairs: Array = []
 ## The route, as [x, z] points.
 var route: Array = []
+## Its side, and each vehicle's crew's sight.
+var side: int = 0
+var sights: Array = []
+var _line: RefCounted = RoadDriver.new()
 
 
 ## Forms a column of vehicles already in the world (in marching order) on a
-## route, with the march numbers. Each gets a driver.
-func form(world_vehicles: Array, points: Array, data: Dictionary) -> void:
+## route, with the march numbers, on a side. Each gets a driver, and a sight
+## from the sight numbers.
+func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictionary = {}, column_side: int = 0) -> void:
 	numbers = data
 	route = points
-	vehicles = world_vehicles
+	vehicles = members
+	side = column_side
 	drivers = []
 	roles = []
+	sights = []
 	for vehicle in vehicles:
 		var driver: RefCounted = RoadDriver.new()
 		driver.follow(points, vehicle)
 		drivers.append(driver)
 		roles.append(ROLES[vehicle.id])
+		var sight: RefCounted = Sight.new()
+		if not sight_numbers.is_empty():
+			sight.configure(vehicle.id, sight_numbers)
+		sights.append(sight)
+	if not vehicles.is_empty():
+		_line.follow(points, vehicles[0])
 	pairs = []
 	var waiting: int = -1
 	for i in vehicles.size():
@@ -70,6 +89,19 @@ func form(world_vehicles: Array, points: Array, data: Dictionary) -> void:
 ## Tells the column the enemy has been seen, `along` m along its route.
 func report_contact(along: float) -> void:
 	contact = minf(contact, along)
+
+
+## Every crew looks out through its sight, and the column hears of every
+## enemy vehicle any of them has spotted, where it lies along the route.
+## This is the column's only way to the world.
+func look(world: RefCounted) -> void:
+	for i in vehicles.size():
+		if vehicles[i].wrecked:
+			continue
+		if sights[i].look(world, vehicles[i], side):
+			for seen in sights[i].spotted():
+				if seen.kind == "vehicle":
+					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
 
 
 func scouts_lost() -> bool:

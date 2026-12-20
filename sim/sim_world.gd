@@ -67,6 +67,10 @@ var trucks: Array = []
 ## Ground vehicles that drive (vehicle.gd), in the order they were added.
 ## Each drives on its own DriveInput, packed after every jet's SimInput.
 var vehicles: Array = []
+## Each vehicle's side (0 the land side, 1 the sea side), or -1 for none; and
+## each jet's, set by the mission. Sights tell friend from foe by these.
+var vehicle_sides := PackedInt32Array()
+var jet_sides := PackedInt32Array()
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -187,15 +191,16 @@ func add_truck(truck_id: String, x: float, z: float, heading: float) -> int:
 
 ## Adds a ground vehicle of a kind (res://data/ground/vehicles.json), parked
 ## still on the ground at (x, z), facing a heading (radians from north,
-## clockwise). It drives on the DriveInput at vehicle_input_offset(index).
-## Returns its index in vehicles.
-func add_vehicle(kind: String, x: float, z: float, heading: float) -> int:
+## clockwise), on a side (or -1 for none). It drives on the DriveInput at
+## vehicle_input_offset(index). Returns its index in vehicles.
+func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -1) -> int:
 	if _vehicle_catalog.is_empty():
 		_vehicle_catalog = DataFiles.load_json(VEHICLES_FILE)
 	assert(_vehicle_catalog.has(kind), "No vehicle '%s' in %s" % [kind, VEHICLES_FILE])
 	var vehicle: RefCounted = Vehicle.new().configure(kind, _vehicle_catalog[kind])
 	vehicle.place(self, x, z, heading)
 	vehicles.append(vehicle)
+	vehicle_sides.append(side)
 	_flat_inputs.resize(input_width())
 	return vehicles.size() - 1
 
@@ -747,6 +752,12 @@ func _jet_strike(bomb: RefCounted, from: Vector3, to: Vector3) -> Vector3:
 ## in controls here.
 func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
 	return BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
+
+
+## How much light a line from a to b keeps through what's on it: the
+## weather's cloud (Stage 12), and smoke once there is any. 1 is clear.
+func sight_through(a: Vector3, b: Vector3, at_tick: int) -> float:
+	return wind.sight(a, b, at_tick)
 
 
 func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
