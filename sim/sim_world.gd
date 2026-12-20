@@ -15,6 +15,7 @@ const Fuse = preload("res://sim/bodies/fuse.gd")
 const Blast = preload("res://sim/bodies/blast.gd")
 const Bomb = preload("res://sim/bodies/bomb.gd")
 const BombType = preload("res://sim/bodies/bomb_type.gd")
+const BombBlast = preload("res://sim/bodies/bomb_blast.gd")
 const Truck = preload("res://sim/bodies/truck.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
@@ -574,8 +575,16 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 			struck = k
 	if hit < 0.0:
 		return null
-	return {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
+	var end: Dictionary = {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
 		"at": from.lerp(to, hit), "truck": struck}
+	end["damage"] = _bomb_blast(bomb, end)
+	return end
+
+
+## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage}, "jets":
+## {index: damage per part}}. Tests swap in controls here.
+func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
+	return BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
 
 
 func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
