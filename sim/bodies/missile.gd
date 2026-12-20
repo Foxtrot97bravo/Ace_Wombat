@@ -183,30 +183,35 @@ func mach_now() -> float:
 ## The turn it steers for, across its path.
 ## Stage 8: lead pursuit when locked. Lock is lost for good if the target
 ## leaves the seeker cone.
+## The turn it steers for, across its path.
+## Stage 8: lead pursuit when locked. Lock is lost for good if the target
+## leaves the seeker cone. After lock loss it flies straight (no pull back to
+## the original line).
 func _steering(way: Vector3, speed: float) -> Vector3:
-	if target >= 0 and not lock_lost and _world != null:
+	if lock_lost:
+		return Vector3.ZERO
+	if target >= 0 and _world != null:
 		var jet: RefCounted = _world.jets[target]
 		if jet.crashed:
 			lock_lost = true
 			target = -1
-		else:
-			var to_target: Vector3 = jet.position - position
-			var dist: float = to_target.length()
-			if dist > 1.0:
-				var dir: Vector3 = to_target / dist
-				if way.dot(dir) < type.seeker_cone_cos:
-					lock_lost = true
-					target = -1
-				else:
-					var time_to_intercept: float = dist / maxf(speed, 10.0)
-					var aim_point: Vector3 = jet.position + jet.velocity * time_to_intercept
-					var aim: Vector3 = (aim_point - position).normalized()
-					var off: Vector3 = aim - way * aim.dot(way)
-					var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
-					return off * (LINE_GAIN * speed) - sag
+			return Vector3.ZERO
+		var to_target: Vector3 = jet.position - position
+		var dist: float = to_target.length()
+		if dist > 1.0:
+			var dir: Vector3 = to_target / dist
+			if way.dot(dir) < type.seeker_cone_cos:
+				lock_lost = true
+				target = -1
+				return Vector3.ZERO
+			var time_to_intercept: float = dist / maxf(speed, 10.0)
+			var aim_point: Vector3 = jet.position + jet.velocity * time_to_intercept
+			var aim: Vector3 = (aim_point - position).normalized()
+			var off: Vector3 = aim - way * aim.dot(way)
+			var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
+			return off * (LINE_GAIN * speed) - sag
 	match steer:
 		Steer.HOLD_LINE:
-			# Back onto its line, holding itself up against gravity.
 			var off: Vector3 = steer_axis - way * steer_axis.dot(way)
 			if steer_axis.dot(way) < 0.0:
 				off = across_unit(off, way)
@@ -215,7 +220,6 @@ func _steering(way: Vector3, speed: float) -> Vector3:
 		Steer.HARD_TURN:
 			return across_unit(steer_axis.cross(way), way) * HARD_TURN_ASK
 	return Vector3.ZERO
-
 
 ## v as a unit vector, or, if it's too short to point anywhere, any unit
 ## vector square to `along`.
