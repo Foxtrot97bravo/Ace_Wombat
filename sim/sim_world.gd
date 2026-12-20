@@ -43,6 +43,9 @@ var _jet_from := PackedVector3Array()
 var _jet_from_orientation: Array = []
 var _gun_catalog: Dictionary = {}
 var _missile_catalog: Dictionary = {}
+## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
+## True Star: flares only beat a heat lock when hotter than the tailpipe.
+var flares: Array = []
 
 
 func _init() -> void:
@@ -100,6 +103,16 @@ func launch_missile(type_index: int, from_jet: int, at: Vector3, start_velocity:
 	return missile
 
 
+## Drop a flare from a jet. Heat is fixed high so it can beat a low-throttle jet
+## but loses to afterburner (True Star numbers).
+func drop_flare(from_jet: int, heat: float = 1.8) -> void:
+	if from_jet < 0 or from_jet >= jets.size():
+		return
+	var jet: RefCounted = jets[from_jet]
+	var pos: Vector3 = jet.position + jet.orientation * Vector3(0.0, -1.5, 4.0)
+	flares.append({"position": pos, "heat": heat, "ticks": 120 * 4, "from_jet": from_jet})
+
+
 func input_width() -> int:
 	return jets.size() * SimInput.FIELDS
 
@@ -124,6 +137,13 @@ func step(inputs: Array) -> PackedFloat32Array:
 ## terrain and the structures, so nothing skips through them at any speed.
 func step_flat(flat: PackedFloat32Array) -> void:
 	missile_ends.clear()
+	# Age flares.
+	var still: Array = []
+	for f in flares:
+		f.ticks -= 1
+		if f.ticks > 0:
+			still.append(f)
+	flares = still
 	for i in jets.size():
 		var jet: RefCounted = jets[i]
 		_jet_from[i] = jet.position
@@ -221,7 +241,7 @@ func _step_missiles() -> void:
 							missile.lock_lost = true
 							missile.target = -1
 		# True Star: heat-seeker goes for the highest heat value in its cone
-		# (jets, flares, burning jets, and the sun). Sun is scored as heat, not a special case.
+		# (jets, flares, burning jets, and the sun). Flares only beat when hotter than the tailpipe.
 		if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
 			var best: int = -1
 			var best_score: float = -1.0
@@ -244,6 +264,26 @@ func _step_missiles() -> void:
 				if score > best_score:
 					best_score = score
 					best = j
+			# Flares (True Star: only work when hotter than the tailpipe).
+			if missile.type.seeker == "heat":
+				for f in flares:
+					var to_f: Vector3 = f.position - missile.position
+					var dist_f: float = to_f.length()
+					if dist_f < 50.0 or dist_f > 8000.0:
+						continue
+					var dir_f: Vector3 = to_f / dist_f
+					if missile_dir.dot(dir_f) < missile.type.seeker_cone_cos:
+						continue
+					var jet_heat: float = 0.2
+					if f.from_jet >= 0 and f.from_jet < jets.size():
+						var fj: RefCounted = jets[f.from_jet]
+						jet_heat = 0.2 + fj.core_spool * 0.5 + fj.afterburner * 1.5
+					if f.heat <= jet_heat:
+						continue  # True Star: flares only beat when hotter than the tailpipe
+					var flare_score: float = (1000.0 / dist_f) * f.heat
+					if flare_score > best_score:
+						best_score = flare_score
+						best = -3  # -3 = flare (guidance treats it like a point target)
 			# Sun as a heat source (True Star). Stronger when the missile is closer to looking at it.
 			# Tuned so a shot within ~10° of the sun chases it about half the time against a typical jet.
 			if missile.type.seeker == "heat":
@@ -259,6 +299,8 @@ func _step_missiles() -> void:
 				missile.target = best
 			elif best == -2:
 				missile.target = -2
+			elif best == -3:
+				missile.target = -3
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
