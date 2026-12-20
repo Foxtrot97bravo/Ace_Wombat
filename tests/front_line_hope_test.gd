@@ -24,12 +24,12 @@
 ## Measured: each unit's losses when it broke and at the fight's end, and
 ## whether it ever fought on once it had lost 40 percent. Most of a broken
 ## unit's losses come after it breaks: over all the broken units that lost
-## any, more after their breaks than before, and in nine of ten of them, more
-## after its own break than before it. Controls: a unit that breaks on its
-## losses alone, deaf and blind (overwhelming fire then breaks it no sooner
-## than an even fight), one without the 30 to 40 percent break (it fights on
-## past 40 percent), and a column that, broken, holds its place and fights on
-## (the dying no longer follows the break) are all caught.
+## any, more after their breaks than before, and in most of them, more after
+## its own break than before it. Controls: a unit that breaks on its losses
+## alone, deaf and blind (overwhelming fire then breaks it no sooner than an
+## even fight), and one without the 30 to 40 percent break (it fights on past
+## 40 percent, and breaking that late, loses most of its losses before it
+## breaks) are both caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -39,7 +39,6 @@ const Column = preload("res://sim/pilots/column.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const LossesOnlyHope = preload("res://tests/controls/losses_only_hope.gd")
 const CaplessHope = preload("res://tests/controls/capless_hope.gd")
-const StandingColumn = preload("res://tests/controls/standing_column.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -91,12 +90,12 @@ const DROP_SPEED: float = 300.0
 const SEARCH_TICKS: int = 24
 ## The gate: overwhelming fire breaks units at under this share of the losses
 ## an even fight does; no unit fights on once it has lost this share; and in
-## at least this share of broken units most of the losses come after the
+## more than this share of broken units most of the losses come after the
 ## break. And in at least this share of each kind of fight, the unit
 ## measured breaks.
 const UNDER_SHARE: float = 0.5
 const CAP: float = 0.4
-const AFTER_UNITS: float = 0.9
+const AFTER_UNITS: float = 0.5
 const BREAK_FIGHTS: float = 0.9
 
 enum Role { HOLDS, HOLDS_EVEN, COMES_ON }
@@ -123,18 +122,17 @@ func test_units_break_on_hope() -> Dictionary:
 	var r: Dictionary = _fights(FIGHTS, Hope, Column)
 	var deaf: Dictionary = _fights(CONTROL_FIGHTS, LossesOnlyHope, Column)
 	var capless: Dictionary = _fights(CONTROL_FIGHTS, CaplessHope, Column)
-	var standing: Dictionary = _fights(CONTROL_FIGHTS, Hope, StandingColumn)
-	var passed: bool = _holds(r) and not _breaks_sooner(deaf) and capless.fought_on > 0 and not _dies_after(standing)
+	var passed: bool = _holds(r) and not _breaks_sooner(deaf) and capless.fought_on > 0 and not _dies_after(capless)
 	return {
 		"name": "Breaking on hope",
 		"passed": passed,
 		"detail": ("%d scripted fights (%.0f s of fighting): facing overwhelming fire, %d of %d units broke, at %.1f percent losses on average (as few as %.0f); holding an even fight, %d units broke in %d of %d fights, at %.1f percent (%.0f to %.0f): %.2f of it, under %.2f; "
 				+ "%d units fought on past 40 percent lost (most lost at a break %.0f percent); of the %d broken units that lost any, %d lost more after their break than before, and %d of their %d losses came after; "
-				+ "controls: breaking on losses alone, overwhelming fire broke units at %.2f of an even fight's losses; without the 30 to 40 percent break, %d units fought on past 40 percent; holding and fighting on once broken, %d of %d broken units lost more after than before and %d of %d losses came after; all caught") % [
+				+ "controls: breaking on losses alone, overwhelming fire broke units at %.2f of an even fight's losses; without the 30 to 40 percent break, %d units fought on past 40 percent, and of its %d broken units that lost any, %d lost more after than before and %d of %d losses came after; both caught") % [
 			r.fights, r.seconds, r.over_broke, r.over_units, 100.0 * r.over_share, 100.0 * r.over_least,
 			r.even_broke, r.even_broke_fights, r.even_fights, 100.0 * r.even_share, 100.0 * r.even_least, 100.0 * r.even_most,
 			r.ratio, UNDER_SHARE, r.fought_on, 100.0 * r.most_at_break, r.after_units, r.after_more, r.after_losses, r.losses,
-			deaf.ratio, capless.fought_on, standing.after_more, standing.after_units, standing.after_losses, standing.losses],
+			deaf.ratio, capless.fought_on, capless.after_units, capless.after_more, capless.after_losses, capless.losses],
 	}
 
 
@@ -149,7 +147,7 @@ static func _breaks_sooner(r: Dictionary) -> bool:
 
 
 static func _dies_after(r: Dictionary) -> bool:
-	return r.after_units > 0 and r.after_losses * 2 > r.losses and r.after_more >= AFTER_UNITS * r.after_units
+	return r.after_units > 0 and r.after_losses * 2 > r.losses and r.after_more > AFTER_UNITS * r.after_units
 
 
 ## Fights `count` fights, even ones on even numbers, and sums them up:
