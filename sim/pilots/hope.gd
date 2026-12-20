@@ -1,0 +1,255 @@
+## A unit's hope (the True Star's Breaking). Troops break on hope, not on
+## losses, and hope comes from what a crew can see and hear: everything it
+## goes on here comes through its crews' sights (sight.gd), their eyes and
+## their ears, and from its own members, which it knows without looking.
+##
+## Hope drops when the crews see more enemies than friends, when fire keeps
+## landing on them that they can't answer, when one of their own goes up or
+## the losses come fast, and when the enemy keeps coming whatever they throw
+## back. It rises when they see their own jets hitting the enemy in front of
+## them, or when friends arrive. Nothing else moves it, and it never comes
+## back on its own. The unit breaks when its hope is gone, and whatever its
+## hope once it has lost its share of its strength, drawn for each unit
+## between the True Star's 30 and 40 percent. Broken, it stays broken.
+##
+## Fire it can answer is fire from a shooter one of its crews sees, within
+## reach of one of its guns that could hurt it: shells hurt vehicles, gun
+## rounds hurt jets. Its numbers are in res://data/ground/hope.json.
+extends RefCounted
+
+const SimConstants = preload("res://sim/sim_constants.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
+
+const LONG_AGO: int = -(1 << 40)
+
+var numbers: Dictionary = {}
+## Its hope: 1 full, 0 gone.
+var hope: float = 1.0
+## The share of its strength whose loss breaks it whatever its hope.
+var break_share: float = 0.35
+## Its strength when it formed, and how many of them it has lost.
+var strength: int = 0
+var lost: int = 0
+var broken: bool = false
+## When it broke (in the ticks update() counts) and how many it had lost by
+## then.
+var broke_tick: int = -1
+var lost_at_break: int = 0
+
+var _last_loss: int = LONG_AGO
+var _last_shot: int = LONG_AGO
+var _reloads := PackedInt32Array()
+var _rounds := PackedInt32Array()
+var _known_friends: Dictionary = {}
+var _looked: bool = false
+
+
+## Gives a unit of these members its hope, from the hope numbers, its break
+## share drawn from its own seed.
+func configure(hope_numbers: Dictionary, unit_seed: int, members: Array) -> RefCounted:
+	numbers = hope_numbers
+	hope = float(numbers.start)
+	var draw := RandomNumberGenerator.new()
+	draw.seed = unit_seed
+	break_share = lerpf(float(numbers.break_least), float(numbers.break_most), draw.randf())
+	strength = members.size()
+	_reloads.resize(strength)
+	_rounds.resize(strength)
+	for i in strength:
+		_reloads[i] = members[i].reload_left
+		_rounds[i] = members[i].rounds_fired
+	return self
+
+
+## The share of its strength it has lost.
+func share_lost() -> float:
+	return float(lost) / maxf(float(strength), 1.0)
+
+
+## Takes in this tick's news from its members and its crews' sights (which
+## have just listened, and looked if `looked`), at tick `tick` of the unit's
+## own count. Returns whether it broke this tick.
+func update(tick: int, members: Array, sights: Array, looked: bool) -> bool:
+	if broken:
+		for sight in sights:
+			sight.heard.clear()
+			sight.cheered.clear()
+		return false
+	_count_losses(tick, members)
+	_count_shots(tick, members)
+	var landed: Dictionary = _take_heard(members, sights)
+	var seen: Dictionary = {}
+	if looked or not landed.is_empty():
+		seen = _enemies_in_sight(members, sights)
+	_hear(landed, members, seen)
+	_cheer(members, sights)
+	if looked:
+		_look(tick, members, sights, seen)
+	hope = clampf(hope, 0.0, 1.0)
+	if hope <= 0.0 or lost >= ceili(break_share * strength - 1e-6):
+		broken = true
+		broke_tick = tick
+		lost_at_break = lost
+		return true
+	return false
+
+
+## Every member gone up since last time drops its hope; one that comes soon
+## after the last, more.
+func _count_losses(tick: int, members: Array) -> void:
+	var now: int = 0
+	for member in members:
+		if member.wrecked:
+			now += 1
+	var fast: int = roundi(float(numbers.fast_s) * SimConstants.TICK_RATE)
+	while lost < now:
+		lost += 1
+		hope -= float(numbers.loss_drop)
+		if tick - _last_loss <= fast:
+			hope -= float(numbers.fast_drop)
+		_last_loss = tick
+
+
+## When it last threw fire back: a gun reloading after a shell, or rounds
+## gone out.
+func _count_shots(tick: int, members: Array) -> void:
+	for i in members.size():
+		var member: RefCounted = members[i]
+		if member.reload_left > _reloads[i] or member.rounds_fired > _rounds[i]:
+			_last_shot = tick
+		_reloads[i] = member.reload_left
+		_rounds[i] = member.rounds_fired
+
+
+## What its living crews have heard land since last time, once each, at the
+## nearest any of them heard it.
+func _take_heard(members: Array, sights: Array) -> Dictionary:
+	var landed: Dictionary = {}
+	for i in sights.size():
+		var sight: RefCounted = sights[i]
+		if sight.heard.is_empty():
+			continue
+		if not members[i].wrecked:
+			for heard in sight.heard:
+				var was: Dictionary = landed.get(heard.key, {})
+				if was.is_empty() or float(heard.d) < float(was.d):
+					landed[heard.key] = heard
+		sight.heard.clear()
+	return landed
+
+
+## The enemies its living crews have spotted and have in sight, wrecks left
+## out: key -> the freshest contact.
+static func _enemies_in_sight(members: Array, sights: Array) -> Dictionary:
+	var seen: Dictionary = {}
+	for i in members.size():
+		if members[i].wrecked:
+			continue
+		var contacts: Dictionary = sights[i].contacts
+		for key in contacts:
+			var contact: Dictionary = contacts[key]
+			if not contact.in_sight or not contact.get("spotted", false) or contact.get("wrecked", false):
+				continue
+			if not seen.has(key) or int(contact.tick) > int(seen[key].tick):
+				seen[key] = contact
+	return seen
+
+
+## Fire landing on it that it can't answer drops its hope, the more the
+## nearer it lands.
+func _hear(landed: Dictionary, members: Array, seen: Dictionary) -> void:
+	var near: float = float(numbers.near_m)
+	for heard in landed.values():
+		var weight: float = maxf(0.0, 1.0 - float(heard.d) / near)
+		if heard.kind == "round":
+			weight *= float(numbers.round_share)
+		if not answers(heard, members, seen):
+			hope -= float(numbers.unanswered_drop) * weight
+
+
+## Whether it can answer fire that landed: its shooter is one its crews see,
+## within reach of one of its guns that could hurt it.
+static func answers(heard: Dictionary, members: Array, seen: Dictionary) -> bool:
+	if heard.by == "" or not seen.has(heard.by):
+		return false
+	var at: Vector3 = seen[heard.by].at
+	for member in members:
+		if member.wrecked or not member.has_gun:
+			continue
+		var hurts: bool = member.fires_shells if heard.by_kind == "vehicle" else not member.fires_shells
+		if hurts and member.position.distance_to(at) <= float(member.gun.reach_m):
+			return true
+	return false
+
+
+## Its own jets hitting the enemy in front of it raise its hope, once a
+## burst or round however many crews saw it.
+func _cheer(members: Array, sights: Array) -> void:
+	var cheered: Dictionary = {}
+	for i in sights.size():
+		var sight: RefCounted = sights[i]
+		if sight.cheered.is_empty():
+			continue
+		if not members[i].wrecked:
+			for strike in sight.cheered:
+				cheered[strike.key] = strike
+		sight.cheered.clear()
+	for strike in cheered.values():
+		hope += float(numbers.strike_rise) * (float(numbers.round_share) if strike.kind == "round" else 1.0)
+
+
+## What the crews make of what they see at a look: how many enemies against
+## friends, friends arriving, and the enemy coming on through their fire.
+func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
+	var dt: float = Sight.LOOK_TICKS * SimConstants.DT
+	var jet_weight: float = float(numbers.jet_weight)
+	var enemies: float = 0.0
+	for contact in seen.values():
+		enemies += jet_weight if contact.kind == "jet" else 1.0
+	var friends: float = 0.0
+	var outside: Dictionary = {}
+	for i in members.size():
+		if members[i].wrecked:
+			continue
+		friends += 1.0
+		for key in sights[i].friends:
+			outside[key] = sights[i].friends[key]
+	for key in outside:
+		var weight: float = jet_weight if outside[key].kind == "jet" else 1.0
+		friends += weight
+		if not _known_friends.has(key):
+			_known_friends[key] = true
+			if _looked:
+				hope += float(numbers.friend_rise) * weight
+	_looked = true
+	if friends > 0.0 and enemies > friends:
+		hope -= float(numbers.outnumbered_per_s) * minf(enemies / friends - 1.0, float(numbers.outnumbered_most)) * dt
+	if tick - _last_shot <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE):
+		_coming_on(members, seen, dt)
+
+
+## The nearest enemy vehicle it sees, coming on while it fires back.
+func _coming_on(members: Array, seen: Dictionary, dt: float) -> void:
+	var nearest: Dictionary = {}
+	var from := Vector3.ZERO
+	var best: float = INF
+	for contact in seen.values():
+		if contact.kind != "vehicle":
+			continue
+		for member in members:
+			if member.wrecked:
+				continue
+			var d: float = member.position.distance_to(contact.at)
+			if d < best:
+				best = d
+				nearest = contact
+				from = member.position
+	if nearest.is_empty():
+		return
+	var toward: Vector3 = from - nearest.at
+	toward.y = 0.0
+	if toward.length() < 1.0:
+		return
+	var closing: float = Vector3(nearest.heading).dot(toward.normalized())
+	if closing > float(numbers.coming_m_s):
+		hope -= float(numbers.coming_per_km) * closing * dt / 1000.0
