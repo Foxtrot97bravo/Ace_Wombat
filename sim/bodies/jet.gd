@@ -209,7 +209,7 @@ var launch_rail: int = -1
 ## Hitboxes: the fuselage capsule (centre and engine) and the wing boxes.
 var hitboxes: RefCounted = Hitboxes.new()
 ## Each part's full structure: centre, engine, left wing, right wing.
-var part_strength := PackedFloat64Array([90.0, 100.0, 80.0, 80.0])
+var part_strength := PackedFloat64Array([150.0, 170.0, 135.0, 135.0])
 ## A part counts as hit once it has lost this fraction of its structure.
 var hit_fraction: float = 0.2
 var wing_hit_roll_factor: float = 0.85
@@ -222,7 +222,7 @@ var gun_ports: Array[Vector3] = []
 var gun_type: int = -1
 var gun_rate: float = 0.0
 ## Each part's structure left. A part with none left ends the jet.
-var structure := PackedFloat64Array([90.0, 100.0, 80.0, 80.0])
+var structure := PackedFloat64Array([150.0, 170.0, 135.0, 135.0])
 ## Out of the fight: a part lost all its structure. Its controls and engine
 ## are dead and it falls until it hits the ground.
 var killed: bool = false
@@ -423,8 +423,8 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 	if data.has("hitboxes"):
 		hitboxes.configure(data["hitboxes"])
 	var strength: Dictionary = data.get("part_strength", {})
-	part_strength = PackedFloat64Array([float(strength.get("centre", 90.0)), float(strength.get("engine", 100.0)),
-		float(strength.get("left_wing", 80.0)), float(strength.get("right_wing", 80.0))])
+	part_strength = PackedFloat64Array([float(strength.get("centre", 150.0)), float(strength.get("engine", 170.0)),
+		float(strength.get("left_wing", 135.0)), float(strength.get("right_wing", 135.0))])
 	var damage: Dictionary = DataFiles.load_json(DAMAGE_FILE)
 	hit_fraction = float(damage["hit_at_fraction_lost"])
 	wing_hit_roll_factor = float(damage["wing_hit_roll_factor"])

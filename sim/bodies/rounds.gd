@@ -151,12 +151,24 @@ func clear() -> void:
 
 
 func write_state(out: PackedFloat64Array) -> void:
-	out.append(float(ids.size()))
-	for i in ids.size():
+	var n: int = ids.size()
+	var base: int = out.size()
+	out.resize(base + 1 + n * STATE_SIZE)
+	out[base] = float(n)
+	for i in n:
+		var o: int = base + 1 + i * STATE_SIZE
 		var p: Vector3 = positions[i]
 		var v: Vector3 = velocities[i]
-		for value in [float(ids[i]), float(shooters[i]), float(types[i]), float(ages[i]), p.x, p.y, p.z, v.x, v.y, v.z]:
-			out.append(value)
+		out[o] = float(ids[i])
+		out[o + 1] = float(shooters[i])
+		out[o + 2] = float(types[i])
+		out[o + 3] = float(ages[i])
+		out[o + 4] = p.x
+		out[o + 5] = p.y
+		out[o + 6] = p.z
+		out[o + 7] = v.x
+		out[o + 8] = v.y
+		out[o + 9] = v.z
 
 
 func read_state(src: PackedFloat64Array, offset: int) -> int:

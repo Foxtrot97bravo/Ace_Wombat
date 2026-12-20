@@ -31,6 +31,11 @@ const StormCell = preload("res://sim/air/storm_cell.gd")
 const TracerPaths = preload("res://game/test_range/tracer_paths.gd")
 const Gunsight = preload("res://sim/bodies/gunsight.gd")
 const Hitboxes = preload("res://sim/world/hitboxes.gd")
+const Killcam = preload("res://game/killcam.gd")
+const Telemetry = preload("res://sim/telemetry.gd")
+## After you go down, the sim runs on this long before the killcam plays.
+const KILLCAM_DELAY_TICKS: int = 60
+const DRONE_NAMES: Array[String] = ["the turning drone", "the jinking drone", "the straight drone"]
 ## Tracers: how long an ended round's tracer stays drawn, in ticks, and how
 ## many of its last points make the streak.
 const TRACER_FADE_TICKS: int = 12
@@ -129,6 +134,13 @@ var _missile_lines: ImmediateMesh
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _g_sound: AudioStreamPlayer
+## Your sortie's telemetry, kept every tick; the tick you went down, and the
+## killcam playing it back.
+var _telemetry := Telemetry.new()
+var _death_tick: int = -1
+var _killcam: RefCounted = null
+var _killcam_ticks: float = 0.0
+var _killcam_lines: ImmediateMesh
 ## Every round's tracer, read from the sim each tick, and the gunsight pipper.
 var _tracers := TracerPaths.new()
 var _tracer_lines: ImmediateMesh
@@ -163,6 +175,7 @@ func _ready() -> void:
 		world.add_jet(drone)
 		_drone_pilots.append(DronePilot.new())
 	_place_drones()
+	_telemetry.start(world)
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
@@ -190,6 +203,11 @@ func _ready() -> void:
 	tracer_instance.mesh = _tracer_lines
 	tracer_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tracer_instance)
+	_killcam_lines = ImmediateMesh.new()
+	var killcam_instance := MeshInstance3D.new()
+	killcam_instance.mesh = _killcam_lines
+	killcam_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(killcam_instance)
 	_tracer_material = StandardMaterial3D.new()
 	_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_tracer_material.vertex_color_use_as_albedo = true
@@ -214,7 +232,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if world.jets[0].crashed and _fly_again_pressed():
+	if (world.jets[0].crashed or world.jets[0].killed) and _fly_again_pressed():
 		_fly_again(_start)
 	for action in ["start_air", "start_runway", "start_final", "start_carrier"]:
 		if Input.is_action_just_pressed(action):
@@ -243,6 +261,7 @@ func _process(delta: float) -> void:
 	_draw_tracers()
 	_update_camera(position_now, rotation_now, delta)
 	_update_pipper()
+	_run_killcam(delta)
 	_update_weather(delta)
 	_update_pilot()
 	_update_hud()
@@ -270,6 +289,9 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 	_track_missiles(sim_world)
 	_tracers.update(sim_world)
 	_tracers.forget_before(sim_world.tick - TRACER_FADE_TICKS)
+	_telemetry.record(sim_world)
+	if _death_tick < 0 and (jet.killed or jet.crashed):
+		_death_tick = sim_world.tick
 	history.record(sim_world.snapshot(), inputs)
 
 
@@ -471,6 +493,98 @@ func _fly_again(start: int) -> void:
 	_prev_rotation = jet.orientation
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
+	_telemetry.restart(world, 0)
+	_death_tick = -1
+	_killcam = null
+	_killcam_lines.clear_surfaces()
+	frozen = false
+
+
+## When you go down: a moment later the sim pauses and the killcam plays the
+## last 3 s from tick history, then your telemetry card shows.
+func _run_killcam(delta: float) -> void:
+	if _death_tick < 0:
+		return
+	if _killcam == null:
+		if world.tick < _death_tick + KILLCAM_DELAY_TICKS or not history.has_tick(_death_tick - 1):
+			return
+		_killcam = Killcam.new().build(history, _make_replay_world, 0, _death_tick)
+		_killcam_ticks = 0.0
+		frozen = true
+	_killcam_ticks = minf(_killcam_ticks + delta / SimConstants.DT, _killcam.frames.size() - 1)
+	var k: int = int(_killcam_ticks)
+	var frame: Dictionary = _killcam.frames[k]
+	_jet_visual.transform = frame.jets[0]
+	for d in _drone_visuals.size():
+		_drone_visuals[d].transform = frame.jets[d + 1]
+	_camera.position = _killcam.camera[k][0]
+	_camera.look_at(_killcam.camera[k][1], Vector3.UP)
+	_tracer_lines.clear_surfaces()
+	_missile_lines.clear_surfaces()
+	_pipper_on = false
+	_pipper.queue_redraw()
+	_killcam_lines.clear_surfaces()
+	_killcam_lines.surface_begin(Mesh.PRIMITIVE_LINES, _tracer_material)
+	if k > 0:
+		var before: Dictionary = _killcam.frames[k - 1]
+		var was: Dictionary = {}
+		for r in before.rounds.size():
+			was[before.round_ids[r]] = before.rounds[r]
+		_killcam_lines.surface_set_color(Color(1.0, 0.85, 0.35))
+		for r in frame.rounds.size():
+			if was.has(frame.round_ids[r]):
+				_killcam_lines.surface_add_vertex(was[frame.round_ids[r]])
+				_killcam_lines.surface_add_vertex(frame.rounds[r])
+	for hit in _killcam.hits:
+		if hit.tick <= frame.tick:
+			_killcam_lines.surface_set_color(Color(1.0, 0.4, 0.2))
+			for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+				_killcam_lines.surface_add_vertex(hit.at - axis * 1.5)
+				_killcam_lines.surface_add_vertex(hit.at + axis * 1.5)
+	if _killcam.cause == Killcam.Cause.MISSILE:
+		_killcam_lines.surface_set_color(Color(0.85, 0.85, 0.85))
+		for i in range(1, _killcam.missile_path.size()):
+			_killcam_lines.surface_add_vertex(_killcam.missile_path[i - 1])
+			_killcam_lines.surface_add_vertex(_killcam.missile_path[i])
+	if _killcam.cause == Killcam.Cause.TERRAIN:
+		_killcam_lines.surface_set_color(Color(1.0, 0.4, 0.2))
+		for axis in [Vector3.RIGHT, Vector3.BACK]:
+			_killcam_lines.surface_add_vertex(_killcam.impact - axis * 25.0)
+			_killcam_lines.surface_add_vertex(_killcam.impact + axis * 25.0)
+	_killcam_lines.surface_add_vertex(Vector3.ZERO)
+	_killcam_lines.surface_add_vertex(Vector3.ZERO)
+	_killcam_lines.surface_end()
+
+
+## A world with the same jets as this one, for the killcam to fly again.
+func _make_replay_world() -> RefCounted:
+	var replay: RefCounted = SimWorld.new()
+	replay.terrain = world.terrain
+	replay.structures = world.structures
+	replay.wind = world.wind
+	for jet in world.jets:
+		replay.add_jet(JetFactory.create(jet.airframe_id))
+	return replay
+
+
+## The killcam's caption, then the telemetry card once it has played.
+func _killcam_text() -> String:
+	var names: Array = ["you"]
+	names.append_array(DRONE_NAMES)
+	var lines: PackedStringArray = ["KILLCAM   " + _killcam.caption(names)]
+	if _killcam_ticks >= _killcam.frames.size() - 1:
+		var card: Dictionary = _telemetry.card(0)
+		lines.append("")
+		lines.append("TELEMETRY")
+		lines.append("Gun: %d rounds fired, %d hits%s" % [card.rounds, card.round_hits,
+			" (%d%%)" % roundi(100.0 * card.round_hits / card.rounds) if card.rounds > 0 else ""])
+		lines.append("Missiles: %d fired, %d hits" % [card.missiles, card.missile_hits])
+		lines.append("Average engagement speed: %s" % ("%d km/h over %.0f s" % [roundi(card.engagement_speed_kmh), card.engaged_s] if card.engaged_s > 0.0 else "never engaged"))
+		lines.append("Most G pulled: %.1f" % card.max_g)
+		lines.append("Closest near miss: %s" % ("%.0f m" % card.near_miss_m if card.near_miss_m < INF else "none"))
+		lines.append("")
+		lines.append("Press R, or A or Start on a gamepad, to fly again.")
+	return "\n".join(lines)
 
 
 func _register_keyboard() -> void:
@@ -851,10 +965,10 @@ func _update_hud() -> void:
 		lines.append("In cloud: you can see %d m   Rough air: gusts %.1f m/s" % [roundi(seen), jet.turbulence] if seen < world.wind.clear_visibility
 			else "Rough air: gusts %.1f m/s" % jet.turbulence)
 	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")
-	if jet.crashed:
+	if jet.crashed and _killcam == null:
 		lines.append("")
 		lines.append("Crashed. Press R, or A or Start on a gamepad, to fly again.")
-	_hud.text = "\n".join(lines)
+	_hud.text = _killcam_text() if _killcam != null else "\n".join(lines)
 
 
 static func _travel(position: float, going_down: bool) -> String:

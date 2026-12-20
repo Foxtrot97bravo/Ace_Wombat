@@ -204,8 +204,8 @@ func _gun_name(gun: String) -> String:
 
 ## The standard 20 mm (the light fighter's Vulcan) on a fighter (the light
 ## fighter): the shooter flies level in trail 300 m behind, sitting just low
-## enough that its trimmed gun line lies along the gunsight's aim, and holds
-## the trigger. Time to kill is from the first hit to the kill. Fired in
+## enough, and far enough across, that its trimmed gun line lies along the
+## gunsight's aim, and holds the trigger. Time to kill is from the first hit to the kill. Fired in
 ## bursts that send half the rounds, the kill must take clearly longer: it
 ## comes from the hits, not from a clock.
 func test_time_to_kill() -> Dictionary:
@@ -238,7 +238,7 @@ func _engagement(key: String, target_script: GDScript, bursts: bool) -> Dictiona
 	var target_pilot := TestPilot.new(target)
 	target_pilot.level(ALTITUDE, CORNER_SPEED)
 	var shooter_pilot := TestPilot.new(shooter)
-	shooter_pilot.level(ALTITUDE - low, CORNER_SPEED)
+	shooter_pilot.level(shooter.position.y, CORNER_SPEED)
 	var tracers := TracerPaths.new()
 	var lasers := LaserTracerPaths.new()
 	var first_hit: int = -1
@@ -295,18 +295,20 @@ func _engagement(key: String, target_script: GDScript, bursts: bool) -> Dictiona
 	return result
 
 
-## How far below the target the shooter flies so its trimmed gun line lies
-## along the sight's aim, m.
+## Sits the shooter in trail: how far below the target it flies, and how far
+## across (its gun is off the centreline), so its trimmed gun line lies along
+## the sight's aim. Returns how far below, m; leaves the shooter there.
 static func _trail_height(world: RefCounted, shooter: RefCounted, target: RefCounted) -> float:
 	var low: float = 0.0
+	var side: float = 0.0
 	for k in 6:
-		shooter.place(target.position + Vector3(0.0, -low, TRAIL_M), target.velocity, target.orientation)
+		shooter.place(target.position + Vector3(-side, -low, TRAIL_M), target.velocity, target.orientation)
 		shooter.core_spool = 1.0
 		shooter.measure(world)
 		var sight: Dictionary = Gunsight.solve(world, shooter, target)
 		var line: Vector3 = shooter.orientation * Vector3.FORWARD
-		var off: float = asin(clampf(line.y, -1.0, 1.0)) - asin(clampf(sight.aim.y, -1.0, 1.0))
-		low += TRAIL_M * tan(off)
+		low += TRAIL_M * tan(asin(clampf(line.y, -1.0, 1.0)) - asin(clampf(sight.aim.y, -1.0, 1.0)))
+		side += TRAIL_M * tan(asin(clampf(line.x, -1.0, 1.0)) - asin(clampf(sight.aim.x, -1.0, 1.0)))
 	return low
 
 

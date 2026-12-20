@@ -32,7 +32,7 @@ Test range controls:
 | Fire the gun (hold) | F, or the left mouse button once the mouse is captured | Y |
 | Hardcore (assists off) on and off | H | |
 | Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
-| Fly again after a crash | R | A or Start |
+| Fly again after a crash or being shot down | R | A or Start |
 
 Click in the window to fly with the mouse (it moves the stick, which springs
 back to centre); Esc frees the mouse.
@@ -78,6 +78,17 @@ you can see about 150 m, the air is rough enough to bounce the G meter about
 its updraft lifts you and its rain shaft drops you. Slower jets bounce less,
 as real ones do. None of it runs on a timer: the weather moves with the air,
 and the same air always gives the same ride.
+
+When you go down, the killcam plays back the last 3 s. It isn't a recording:
+it flies those 3 s again from the tick history, so what it shows is exactly
+what happened. A gun kill is seen from behind the shooter down the line of
+fire, with every tracer and a mark on each hit; a missile kill chases the
+missile in and shows where it fused; flying into the ground is seen from
+behind your jet as it hits, naming whoever was on your tail. After it comes
+your telemetry card: rounds fired and how many hit, missiles fired and how
+many hit, your average speed while a jet was within 5 km of you, the most G
+you pulled and the closest any missile came to you without fusing. Every
+number on the card is counted from the sim, tick by tick.
 
 ## Layout
 

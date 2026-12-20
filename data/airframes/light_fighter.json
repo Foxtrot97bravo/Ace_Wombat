@@ -343,5 +343,5 @@
 			{"centre_m": [3.25, -0.2, 1.8], "size_m": [4.5, 0.35, 3.2]}
 		]
 	},
-	"part_strength": {"note": "Structure of each part (drafts): a round takes its gun's damage off the part it hits.", "centre": 90.0, "engine": 100.0, "left_wing": 80.0, "right_wing": 80.0}
+	"part_strength": {"note": "Structure of each part (drafts): a round takes its gun's damage off the part it hits.", "centre": 150.0, "engine": 170.0, "left_wing": 135.0, "right_wing": 135.0}
 }
