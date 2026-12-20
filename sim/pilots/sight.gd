@@ -14,6 +14,10 @@
 ## as spotted only once they've had it in sight for a reaction time. What
 ## they lose sight of they remember: where they last saw it and which way it
 ## was going. They can be wrong.
+##
+## They see their friends the same way: each look, which of their own side's
+## vehicles and jets outside their own unit are in sight (their own unit they
+## know of without looking).
 extends RefCounted
 
 ## Looks five times a second (the True Star's decisions re-checked).
@@ -35,6 +39,11 @@ var reaction: float = 0.35
 ## last seen, "heading": its velocity then, "tick": when, "since": the tick
 ## it came into sight, "in_sight", "spotted"}.
 var contacts: Dictionary = {}
+## Their own unit's vehicles, never counted among the friends they see.
+var unit: Array = []
+## Friends in sight at the last look, outside their own unit: key ->
+## {"kind": "vehicle" or "jet", "at"}.
+var friends: Dictionary = {}
 
 
 ## The crew's eyes, on top of their vehicle.
@@ -84,7 +93,28 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 			continue
 		_update("jet %d" % j, "jet", sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position, jet.velocity,
 				world.tick)
+	_look_for_friends(world, vehicle, side, eyes, visibility)
 	return true
+
+
+## Which of their own side's vehicles and jets outside their unit are in sight.
+func _look_for_friends(world: RefCounted, vehicle: RefCounted, side: int, eyes: Vector3, visibility: float) -> void:
+	friends = {}
+	for k in world.vehicles.size():
+		if world.vehicle_sides[k] != side:
+			continue
+		var other: RefCounted = world.vehicles[k]
+		if other == vehicle or other.wrecked or unit.has(other):
+			continue
+		var at: Vector3 = other.centre()
+		if sees(world, eyes, at, 2.0 * other.half.z, visibility):
+			friends["vehicle %d" % k] = {"kind": "vehicle", "at": at}
+	for j in mini(world.jets.size(), world.jet_sides.size()):
+		if world.jet_sides[j] != side or world.jets[j].crashed:
+			continue
+		var jet: RefCounted = world.jets[j]
+		if sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility):
+			friends["jet %d" % j] = {"kind": "jet", "at": jet.position}
 
 
 ## Whether eyes see something of a length at a point: within their reach for
