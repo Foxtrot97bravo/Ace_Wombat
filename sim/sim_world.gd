@@ -218,7 +218,7 @@ func _step_missiles() -> void:
 				var score: float = 1000.0 / dist
 				if missile.type.seeker == "heat":
 					# True Star: heat rises with throttle and afterburner
-					var heat: float = 0.2 + jets[j].throttle * 0.5 + jets[j].afterburner * 1.5
+					var heat: float = 0.2 + jets[j].core_spool * 0.5 + jets[j].afterburner * 1.5
 					score *= heat
 				if score > best_score:
 					best_score = score
