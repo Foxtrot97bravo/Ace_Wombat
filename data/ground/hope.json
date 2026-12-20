@@ -1,0 +1,23 @@
+{
+	"note": "A unit's hope (Prototype missions: Front Line, sim/pilots/hope.gd; the True Star's Breaking). From the True Star: a unit that has lost 30 to 40 percent breaks whatever its hope (each unit's share is drawn between the two). Game numbers, all drafts: hope starts full (1) and the unit breaks when it is gone. Fire landing within near_m of a crew is fire landing on the unit, counting more the closer it lands; a burst it can't answer (its shooter isn't one its crews see, or none of its guns that could hurt it reaches) takes unanswered_drop at no distance, and a gun round round_share of that. Each member lost takes loss_drop, and fast_drop more if it came within fast_s of the loss before. Seeing more enemies than friends (its own members count, and a jet counts jet_weight vehicles) takes outnumbered_per_s each second at twice as many, more for more, up to outnumbered_most times that. The nearest enemy it sees coming on faster than coming_m_s while it has fired within fired_s takes coming_per_km for each km it comes. An own jet's burst within strike_m of an enemy its crews see gives strike_rise (a round, round_share of it), and each friend that comes into sight friend_rise (a jet, jet_weight times). Broken, it runs home along its route at run_kmh, run_gap_m apart.",
+	"start": 1.0,
+	"near_m": 50.0,
+	"unanswered_drop": 0.03,
+	"round_share": 0.05,
+	"loss_drop": 0.12,
+	"fast_s": 15.0,
+	"fast_drop": 0.06,
+	"jet_weight": 3.0,
+	"outnumbered_per_s": 0.01,
+	"outnumbered_most": 3.0,
+	"coming_m_s": 1.0,
+	"coming_per_km": 0.15,
+	"fired_s": 10.0,
+	"strike_m": 40.0,
+	"strike_rise": 0.08,
+	"friend_rise": 0.04,
+	"break_least": 0.3,
+	"break_most": 0.4,
+	"run_kmh": 40.0,
+	"run_gap_m": 20.0
+}
