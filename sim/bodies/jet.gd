@@ -51,6 +51,7 @@ const BUTTON_FIRE_MISSILE: int = 16
 ## SimInput.buttons: fire the gun, held.
 const BUTTON_FIRE_GUN: int = 32
 const BUTTON_DROP_FLARE: int = 64
+const BUTTON_DROP_CHAFF: int = 128
 const BASE_STATE_SIZE: int = 47
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
@@ -561,6 +562,9 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	if buttons & BUTTON_DROP_FLARE and not previous_buttons & BUTTON_DROP_FLARE:
 		if _world != null:
 			_world.drop_flare(self)
+	if buttons & BUTTON_DROP_CHAFF and not previous_buttons & BUTTON_DROP_CHAFF:
+		if _world != null:
+			_world.drop_chaff(self)
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
