@@ -29,6 +29,11 @@ const BOMB_BLASTS_FILE: String = "res://data/stores/blasts.json"
 const ROCKETS_FILE: String = "res://data/stores/rockets.json"
 const TRUCKS_FILE: String = "res://data/ground/trucks.json"
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
+const GUNNERY_FILE: String = "res://data/ground/gunnery.json"
+const SHELLS_FILE: String = "res://data/ground/shells.json"
+## Shells' spread is drawn from their id with this added, so no shell spreads
+## like the round or rocket with the same id.
+const SHELL_SPREAD_SALT: int = 1 << 29
 
 var tick: int = 0
 var jets: Array = []
@@ -87,6 +92,8 @@ var _bomb_blast_catalog: Dictionary = {}
 var _rocket_catalog: Dictionary = {}
 var _truck_catalog: Dictionary = {}
 var _vehicle_catalog: Dictionary = {}
+var _gunnery_catalog: Dictionary = {}
+var _shell_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
 var flares: Array = []
@@ -199,10 +206,40 @@ func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -
 	assert(_vehicle_catalog.has(kind), "No vehicle '%s' in %s" % [kind, VEHICLES_FILE])
 	var vehicle: RefCounted = Vehicle.new().configure(kind, _vehicle_catalog[kind])
 	vehicle.place(self, x, z, heading)
+	if _gunnery_catalog.is_empty():
+		_gunnery_catalog = DataFiles.load_json(GUNNERY_FILE)
+	if _gunnery_catalog.has(kind):
+		var gun: Dictionary = _gunnery_catalog[kind]
+		vehicle.arm(gun, shell_type_index(gun.shell) if gun.has("shell") else vehicle_gun_type_index(kind, gun.rounds))
 	vehicles.append(vehicle)
 	vehicle_sides.append(side)
 	_flat_inputs.resize(input_width())
 	return vehicles.size() - 1
+
+
+## The place of a shell type in bomb_types (shells fly as bombs), loading it
+## from the shell data the first time a vehicle brings it.
+func shell_type_index(shell_id: String) -> int:
+	for i in bomb_types.size():
+		if bomb_types[i].id == shell_id:
+			return i
+	if _shell_catalog.is_empty():
+		_shell_catalog = DataFiles.load_json(SHELLS_FILE)
+	assert(_shell_catalog.has(shell_id), "No shell '%s' in %s" % [shell_id, SHELLS_FILE])
+	var shell: Dictionary = _shell_catalog[shell_id]
+	bomb_types.append(BombType.new().configure(shell_id, shell, shell.get("blast", {})))
+	return bomb_types.size() - 1
+
+
+## The place of a vehicle's gun in gun_types (its rounds fly as the jets'
+## do), from its gunnery numbers.
+func vehicle_gun_type_index(kind: String, numbers: Dictionary) -> int:
+	var type_id: String = kind + " gun"
+	for i in gun_types.size():
+		if gun_types[i].id == type_id:
+			return i
+	gun_types.append(GunType.new().configure(type_id, numbers))
+	return gun_types.size() - 1
 
 
 ## Where a vehicle's DriveInput starts in the packed inputs.
@@ -358,15 +395,27 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		jet.chaff_to_drop = false
 	rounds.step(self, _jet_from, _jet_from_orientation)
 	# Rounds fired this tick leave the gun ports where their jets ended the
-	# tick, and fly from the next.
+	# tick, and fly from the next; the vehicles' leave their muzzles likewise.
 	for i in jets.size():
 		var jet: RefCounted = jets[i]
 		if jet.rounds_to_fire > 0 and not jet.crashed:
 			for k in jet.rounds_to_fire:
 				_fire_round(i, jet)
 		jet.rounds_to_fire = 0
+	for k in vehicles.size():
+		var vehicle: RefCounted = vehicles[k]
+		for n in vehicle.rounds_to_fire:
+			_fire_vehicle_round(k, vehicle)
+		vehicle.rounds_to_fire = 0
 	bombs = _step_falling(bombs, bomb_ends)
 	rockets = _step_falling(rockets, rocket_ends)
+	# Shells fired this tick leave their muzzles where their vehicles ended
+	# the tick, and fly from the next.
+	for k in vehicles.size():
+		var vehicle: RefCounted = vehicles[k]
+		if vehicle.shells_to_fire > 0 and not vehicle.wrecked:
+			_fire_shell(k, vehicle)
+		vehicle.shells_to_fire = 0
 	# Stores let go this tick leave their pylons where their jets ended the
 	# tick, and fall from the next.
 	for i in jets.size():
@@ -383,6 +432,42 @@ func step_flat(flat: PackedFloat32Array) -> void:
 					_fire_from_pod(i, jet, shot[0], shot[1])
 			jet.rockets_to_fire = []
 	tick += 1
+
+
+## The launcher number a vehicle's shells carry, and its rounds' shooter
+## number: negative, so no jet's index matches it.
+static func vehicle_launcher(index: int) -> int:
+	return -2 - index
+
+
+## A shell out of a vehicle's gun: from its muzzle, along the gun line turned
+## by the gun's spread, at its muzzle velocity plus the vehicle's.
+func _fire_shell(index: int, vehicle: RefCounted) -> void:
+	var off: Vector2 = GunType.spread(next_bomb_id + SHELL_SPREAD_SALT, float(vehicle.gun.dispersion_mrad) * 0.001)
+	var line: Vector3 = _turned(vehicle.gun_line(), off)
+	drop_bomb(vehicle.shell_type, vehicle_launcher(index), vehicle.muzzle(), vehicle.velocity() + line * float(vehicle.gun.muzzle_m_s))
+
+
+## A round out of a vehicle's gun: from its muzzle, a barrel's width to the
+## side for each barrel in turn, spread as the gun spreads.
+func _fire_vehicle_round(index: int, vehicle: RefCounted) -> void:
+	var type: RefCounted = gun_types[vehicle.gun_type]
+	var line: Vector3 = vehicle.gun_line()
+	var side: Vector3 = line.cross(Vector3.UP).normalized() if absf(line.y) < 0.999 else Vector3.RIGHT
+	var at: Vector3 = vehicle.muzzle()
+	if type.barrels > 1:
+		at += side * (0.4 if vehicle.rounds_fired % type.barrels == 0 else -0.4)
+	var off: Vector2 = GunType.spread(next_round_id, type.dispersion)
+	rounds.add(next_round_id, vehicle_launcher(index), vehicle.gun_type, at, vehicle.velocity() + _turned(line, off) * type.muzzle_velocity)
+	next_round_id += 1
+	vehicle.rounds_fired += 1
+
+
+## A direction turned by a spread: `off.x` radians to its right, `off.y` up.
+static func _turned(way: Vector3, off: Vector2) -> Vector3:
+	var right: Vector3 = way.cross(Vector3.UP).normalized() if absf(way.y) < 0.999 else Vector3.RIGHT
+	var up: Vector3 = right.cross(way).normalized()
+	return (way + right * off.x + up * off.y).normalized()
 
 
 ## A round out of a jet's gun: from its next port, with the jet's velocity
@@ -706,6 +791,8 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	var struck_vehicle: int = -1
 	for k in vehicles.size():
 		var vehicle: RefCounted = vehicles[k]
+		if bomb.launcher == vehicle_launcher(k):
+			continue
 		# Quick check, allowing for how far the vehicle moved this tick.
 		if from.distance_to(vehicle.centre()) > vehicle.half.length() + length + vehicle.was_position.distance_to(vehicle.position):
 			continue
