@@ -44,9 +44,13 @@ const EYE_M: float = 5000.0 * 1.2 * 1.05
 const SUN_CONE: float = deg_to_rad(13.0)
 const SUN_FACTOR: float = 0.25 * 1.25
 const CLOUD_SLACK: float = 1.2
-const BELOW_NOSE: float = deg_to_rad(9.0)
-const BELOW_SIDE: float = deg_to_rad(37.0)
-const BELOW_TAIL: float = deg_to_rad(5.0)
+## How far below the horizon the eyes reach over the nose, the rails and the
+## tail: 3° further down than a pilot's own (12°, 40° and 8°), so the blind
+## spots under the jet are smaller. Dead astern, the hidden cone is 3°
+## narrower than a pilot's 12°.
+const BELOW_NOSE: float = deg_to_rad(15.0)
+const BELOW_SIDE: float = deg_to_rad(43.0)
+const BELOW_TAIL: float = deg_to_rad(11.0)
 const DEAD_ASTERN: float = deg_to_rad(9.0)
 const RADAR_SLACK: float = 1.05
 const RADAR_CONE_SLACK: float = deg_to_rad(5.0)
