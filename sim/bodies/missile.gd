@@ -30,7 +30,7 @@ const WATCH_LIMIT: int = 52
 const GRAVITY := Vector3(0.0, -SimConstants.GRAVITY, 0.0)
 const SEA_LEVEL_DENSITY: float = 1.225
 ## How hard it steers back onto its line, per second of error.
-const LINE_GAIN: float = 2.0
+const LINE_GAIN: float = 6.0
 ## What a hard turn asks for: more than any missile can turn, so it turns at
 ## its limit.
 const HARD_TURN_ASK: float = 10000.0
