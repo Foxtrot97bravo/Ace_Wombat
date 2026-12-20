@@ -46,6 +46,9 @@ var _missile_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
 var flares: Array = []
+## Active chaff: each is {position: Vector3, ticks: int, from_jet: int}.
+## True Star: chaff breaks a radar lock.
+var chaff: Array = []
 
 
 func _init() -> void:
@@ -113,6 +116,15 @@ func drop_flare(from_jet: int, heat: float = 1.8) -> void:
 	flares.append({"position": pos, "heat": heat, "ticks": 120 * 4, "from_jet": from_jet})
 
 
+## Drop chaff from a jet. Breaks radar locks when near the target.
+func drop_chaff(from_jet: int) -> void:
+	if from_jet < 0 or from_jet >= jets.size():
+		return
+	var jet: RefCounted = jets[from_jet]
+	var pos: Vector3 = jet.position + jet.orientation * Vector3(0.0, -1.0, 3.0)
+	chaff.append({"position": pos, "ticks": 120 * 5, "from_jet": from_jet})
+
+
 func input_width() -> int:
 	return jets.size() * SimInput.FIELDS
 
@@ -137,13 +149,19 @@ func step(inputs: Array) -> PackedFloat32Array:
 ## terrain and the structures, so nothing skips through them at any speed.
 func step_flat(flat: PackedFloat32Array) -> void:
 	missile_ends.clear()
-	# Age flares.
-	var still: Array = []
+	# Age flares and chaff.
+	var still_flares: Array = []
 	for f in flares:
 		f.ticks -= 1
 		if f.ticks > 0:
-			still.append(f)
-	flares = still
+			still_flares.append(f)
+	flares = still_flares
+	var still_chaff: Array = []
+	for c in chaff:
+		c.ticks -= 1
+		if c.ticks > 0:
+			still_chaff.append(c)
+	chaff = still_chaff
 	for i in jets.size():
 		var jet: RefCounted = jets[i]
 		_jet_from[i] = jet.position
@@ -218,7 +236,7 @@ func _step_missiles() -> void:
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
-		# Stage 8 radar notching and hard turns.
+		# Stage 8 radar notching, hard turns, and chaff.
 		if missile.target >= 0 and missile.type.seeker == "radar" and not missile.lock_lost:
 			var tgt: RefCounted = jets[missile.target]
 			# Hard turn: high angular rate breaks radar lock.
@@ -226,20 +244,30 @@ func _step_missiles() -> void:
 				missile.lock_lost = true
 				missile.target = -1
 			else:
-				var to_tgt: Vector3 = tgt.position - missile.position
-				var dist: float = to_tgt.length()
-				if dist > 1.0:
-					var look: Vector3 = to_tgt / dist
-					var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
-					var aspect: float = absf(vel_dir.dot(look))
-					# Side-on is aspect near 0. Check terrain behind the target along the look direction.
-					if aspect < 0.25:
-						var behind: Vector3 = tgt.position + look * 1200.0
-						var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
-						var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
-						if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
-							missile.lock_lost = true
-							missile.target = -1
+				# Chaff near the target breaks the radar lock (True Star).
+				var chaff_break: bool = false
+				for c in chaff:
+					if c.position.distance_to(tgt.position) < 250.0:
+						chaff_break = true
+						break
+				if chaff_break:
+					missile.lock_lost = true
+					missile.target = -1
+				else:
+					var to_tgt: Vector3 = tgt.position - missile.position
+					var dist: float = to_tgt.length()
+					if dist > 1.0:
+						var look: Vector3 = to_tgt / dist
+						var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
+						var aspect: float = absf(vel_dir.dot(look))
+						# Side-on is aspect near 0. Check terrain behind the target along the look direction.
+						if aspect < 0.25:
+							var behind: Vector3 = tgt.position + look * 1200.0
+							var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
+							var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
+							if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
+								missile.lock_lost = true
+								missile.target = -1
 		# True Star: heat-seeker goes for the highest heat value in its cone
 		# (jets, flares, burning jets, and the sun). Flares only beat when hotter than the tailpipe.
 		if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
