@@ -209,6 +209,9 @@ var next_rail: int = 0
 ## The rail a missile leaves from at the end of this tick, or -1. The world
 ## launches it and clears this.
 var launch_rail: int = -1
+## Stores let go this tick, as [pylon, store name]. The world drops each one
+## as a falling body (bomb.gd) and clears this.
+var dropped: Array = []
 ## A flare, and chaff, to drop at the end of this tick. The world drops them
 ## and clears these.
 var flare_to_drop: bool = false
@@ -503,6 +506,7 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	reload_ticks = 0
 	next_rail = 0
 	launch_rail = -1
+	dropped = []
 	flare_to_drop = false
 	chaff_to_drop = false
 	self.structure = part_strength.duplicate()
@@ -1167,6 +1171,7 @@ func _release_next_store() -> void:
 func release_store(pylon: int) -> void:
 	if loads[pylon] < 0:
 		return
+	dropped.append([pylon, _store_names[loads[pylon]]])
 	var old_center: Vector3 = center_of_mass
 	loads[pylon] = -1
 	_update_mass_properties()
