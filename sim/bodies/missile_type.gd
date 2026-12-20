@@ -59,8 +59,8 @@ func configure(type_id: String, data: Dictionary) -> RefCounted:
 	arming_distance = float(data["arming_distance_m"])
 	fuse_radius = float(data["fuse_outer_edge_m"])
 	seeker = String(data.get("seeker", "heat"))
-seeker_cone_deg = float(data.get("seeker_cone_deg", 40.0))
-seeker_cone_cos = cos(deg_to_rad(seeker_cone_deg))
+	seeker_cone_deg = float(data.get("seeker_cone_deg", 40.0))
+	seeker_cone_cos = cos(deg_to_rad(seeker_cone_deg))
 	return self
 
 
