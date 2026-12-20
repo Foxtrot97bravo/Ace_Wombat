@@ -12,5 +12,23 @@
 			[2.0, 1.6],
 			[3.0, 1.4]
 		]
+	},
+	"rocket_pod": {
+		"name": "Rocket pod",
+		"mass_kg": 120,
+		"empty_mass_kg": 36,
+		"drag_area_m2": 0.06,
+		"drag_mach": [
+			[0, 1.0],
+			[0.8, 1.05],
+			[1.0, 1.6],
+			[1.2, 1.7],
+			[1.6, 1.5],
+			[2.0, 1.4],
+			[3.0, 1.3]
+		],
+		"rocket": "rocket",
+		"rockets": 7,
+		"ripple_s": 0.1
 	}
 }

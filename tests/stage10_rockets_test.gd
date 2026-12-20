@@ -11,10 +11,13 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const FlightPushedRocket = preload("res://tests/controls/flight_pushed_rocket.gd")
+const JetFactory = preload("res://sim/jet_factory.gd")
+const Jet = preload("res://sim/bodies/jet.gd")
 
 const STAGE: String = "Stage 10: Collision, fuses and damage"
 const TESTS: Array[String] = [
 	"test_rockets_fly_true",
+	"test_rocket_pods_ripple",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -30,6 +33,12 @@ const FINE: int = 4
 ## How closely a rocket must land where the slow check lands it, and when.
 const AGREE_M: float = 0.1
 const AGREE_S: float = 0.002
+const STORES_FILE: String = "res://data/stores/stores.json"
+## The ripple flights: 3 s, the button held for the first 1.5 s, or tapped
+## (one tick pressed, two let go) for that long; saved and rewound at 0.5 s.
+const RIPPLE_TICKS: int = 3 * 120
+const HOLD_TICKS: int = 180
+const RIPPLE_MIDDLE: int = 60
 
 
 # --- Shots -------------------------------------------------------------------
@@ -243,4 +252,110 @@ func test_rockets_fly_true() -> Dictionary:
 			SHOTS, windy, SHOTS - bad, worst_m, worst_s, AGREE_M, AGREE_S, bad, shortest, longest, farthest / 1000.0,
 			same_after_rewind, REWINDS, pushed_off, pushed_caught, CONTROL_SHOTS, dragless_caught, CONTROL_SHOTS,
 			long_burn_caught, CONTROL_SHOTS, "all caught" if caught else "NOT all caught"],
+	}
+
+
+## A light fighter with a rocket pod under each wing, diving gently through
+## 1,500 m at 230 m/s; `ripple` overrides the pods' ripple time (ticks) when
+## not negative.
+static func _pod_jet(ripple: int = -1) -> RefCounted:
+	var world: RefCounted = SimWorld.new()
+	world.terrain.make_flat(0.0)
+	var jet: RefCounted = JetFactory.create("light_fighter")
+	if ripple >= 0:
+		jet.store_types["rocket_pod"].ripple_ticks = ripple
+	jet.load_store(0, "rocket_pod")
+	jet.load_store(1, "rocket_pod")
+	jet.place(Vector3(0.0, 1500.0, 0.0), Vector3(0.0, -60.0, -222.0), Quaternion(Vector3.RIGHT, deg_to_rad(-12.0)))
+	jet.core_spool = 1.0
+	world.add_jet(jet)
+	jet.measure(world)
+	return world
+
+
+## The packed inputs, tick by tick: throttle up, stick still, the rocket
+## button held for HOLD_TICKS, or tapped (pressed one tick in three).
+static func _ripple_flats(tap: bool) -> Array:
+	var out: Array = []
+	var input := SimInput.new()
+	input.throttle = 1.0
+	for i in RIPPLE_TICKS:
+		var pressed: bool = i < HOLD_TICKS and (not tap or i % 3 == 0)
+		input.buttons = Jet.BUTTON_FIRE_ROCKETS if pressed else 0
+		var flat := PackedFloat32Array()
+		flat.resize(SimInput.FIELDS)
+		input.write_to(flat, 0)
+		out.append(flat)
+	return out
+
+
+## Flies the inputs. Returns the ticks rockets left on, with how many, whether
+## each left from its pod (the pylon's point at the end of that tick) at the
+## jet's velocity there, spin included, pointing along the jet's nose, the
+## jet's mass at the end, and the state at RIPPLE_MIDDLE and at the end.
+static func _ripple(flats: Array, ripple: int = -1) -> Dictionary:
+	var world: RefCounted = _pod_jet(ripple)
+	var jet: RefCounted = world.jets[0]
+	var out: Dictionary = {"shots": [], "placed": true, "middle": PackedFloat64Array(), "falling_at_middle": 0}
+	for i in RIPPLE_TICKS:
+		if i == RIPPLE_MIDDLE:
+			out.middle = world.snapshot()
+			out.falling_at_middle = world.rockets.size()
+		var before: int = world.next_rocket_id
+		world.step_flat(flats[i])
+		var new: int = world.next_rocket_id - before
+		if new > 0:
+			out.shots.append([i, new])
+			for r in world.rockets.slice(world.rockets.size() - new):
+				var pylon: int = 0 if r.position.distance_to(jet.world_point(jet.pylons[0].position)) < 0.5 else 1
+				var arm: Vector3 = jet.orientation * (jet.pylons[pylon].position - jet.center_of_mass)
+				var pod_velocity: Vector3 = jet.velocity + (jet.orientation * jet.angular_velocity).cross(arm)
+				out.placed = out.placed and r.position.distance_to(jet.position + arm) < 0.0001 \
+						and r.velocity.distance_to(pod_velocity) < 0.001 \
+						and r.axis.distance_to(jet.orientation * Vector3.FORWARD) < 0.00001
+	out["mass"] = jet.mass
+	out["end"] = world.snapshot()
+	return out
+
+
+## Rocket pods ripple (not in the gate): with a rocket pod under each wing,
+## holding the rocket button fires a pair at once and another every 0.1 s
+## (the pods' ripple time) until both pods' 7 are gone, then nothing more;
+## tapping it fires no faster. Each rocket leaves from its pod at the jet's
+## velocity there, pointing along the nose, and each pod gets lighter by a
+## rocket's share of its load. Replayed from its inputs the flight ends
+## identical to the bit, and rewound with rockets in the air it re-simulates
+## exactly. Control: pods that fire every tick the button is held are caught.
+func test_rocket_pods_ripple() -> Dictionary:
+	var pod: Dictionary = DataFiles.load_json(STORES_FILE)["rocket_pod"]
+	var wanted: Array = []
+	for k in int(pod.rockets):
+		wanted.append([k * roundi(float(pod.ripple_s) * 120.0), 2])
+	var held_flats: Array = _ripple_flats(false)
+	var held: Dictionary = _ripple(held_flats)
+	var tapped: Dictionary = _ripple(_ripple_flats(true))
+	var world: RefCounted = _pod_jet()
+	var full_mass: float = world.jets[0].mass
+	var lighter: float = 2.0 * (float(pod.mass_kg) - float(pod.empty_mass_kg))
+	var mass_right: bool = absf(held.mass - (full_mass - lighter)) < 0.01
+	var replay: Dictionary = _ripple(held_flats)
+	var same: bool = replay.end == held.end
+	var rewound: RefCounted = _pod_jet()
+	rewound.restore(held.middle)
+	for i in range(RIPPLE_MIDDLE, RIPPLE_TICKS):
+		rewound.step_flat(held_flats[i])
+	var rewind_same: bool = rewound.snapshot() == held.end
+	var fast: Dictionary = _ripple(held_flats, 0)
+	var caught: bool = fast.shots != wanted
+	return {
+		"name": "Rocket pods ripple",
+		"passed": held.shots == wanted and tapped.shots == wanted and held.placed and tapped.placed and mass_right
+				and same and rewind_same and held.falling_at_middle > 0 and caught,
+		"detail": "a light fighter with a rocket pod under each wing: holding the button fired pairs on ticks %s and tapping it on ticks %s (wanted a pair every %d ticks until both pods' %d were gone: %s), %s; the jet got %.0f kg lighter (wanted %.0f); replayed from its inputs it ended %s, and rewound at 0.5 s with %d rockets in the air it re-simulated %s; control: pods that fire every tick the button is held fired on ticks %s, %s" % [
+			str(held.shots.map(func(x: Array) -> int: return x[0])), str(tapped.shots.map(func(x: Array) -> int: return x[0])),
+			roundi(float(pod.ripple_s) * 120.0), int(pod.rockets), "right" if held.shots == wanted and tapped.shots == wanted else "WRONG",
+			"each from its pod at the jet's velocity there, pointing along the nose" if held.placed and tapped.placed else "NOT from the pods as they should",
+			full_mass - held.mass, lighter, "identical to the bit" if same else "DIFFERENT", held.falling_at_middle,
+			"exactly" if rewind_same else "DIFFERENTLY", str(fast.shots.map(func(x: Array) -> int: return x[0])),
+			"and was caught" if caught else "and was NOT caught"],
 	}

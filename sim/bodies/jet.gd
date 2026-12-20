@@ -52,7 +52,10 @@ const BUTTON_FIRE_MISSILE: int = 16
 const BUTTON_FIRE_GUN: int = 32
 const BUTTON_DROP_FLARE: int = 64
 const BUTTON_DROP_CHAFF: int = 128
-const BASE_STATE_SIZE: int = 47
+## Fires a rocket from every rocket pod at once, then again each pod's ripple
+## time for as long as it's held, until the pods are empty.
+const BUTTON_FIRE_ROCKETS: int = 256
+const BASE_STATE_SIZE: int = 48
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -216,6 +219,12 @@ var dropped: Array = []
 ## and clears these.
 var flare_to_drop: bool = false
 var chaff_to_drop: bool = false
+## Rockets left in the pod on each pylon (0 where there's no pod), the ticks
+## until the pods can fire again, and the rockets fired this tick as
+## [pylon, rocket name] (the world fires them and clears this).
+var pod_rockets := PackedInt32Array()
+var rocket_wait: int = 0
+var rockets_to_fire: Array = []
 
 ## Hitboxes: the fuselage capsule (centre and engine) and the wing boxes.
 var hitboxes: RefCounted = Hitboxes.new()
@@ -458,21 +467,31 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 			"mass": float(s["mass_kg"]),
 			"drag_area": float(s["drag_area_m2"]),
 			"drag_mach": Table.new().build(s["drag_mach"], 0.01),
+			# A rocket pod: its rocket, how many it holds, its mass once
+			# empty, and the ticks between shots while the button is held.
+			"rocket": String(s.get("rocket", "")),
+			"rockets": int(s.get("rockets", 0)),
+			"empty_mass": float(s.get("empty_mass_kg", s["mass_kg"])),
+			"ripple_ticks": roundi(float(s.get("ripple_s", 0.0)) * SimConstants.TICK_RATE),
 		}
 		_store_names.append(store_name)
 	loads = PackedInt32Array()
 	loads.resize(pylons.size())
 	loads.fill(-1)
+	pod_rockets = PackedInt32Array()
+	pod_rockets.resize(pylons.size())
+	pod_rockets.fill(0)
 	_update_mass_properties()
 
 
 func state_size() -> int:
-	return BASE_STATE_SIZE + pylons.size()
+	return BASE_STATE_SIZE + 2 * pylons.size()
 
 
 ## Hangs a store on a pylon, by store name. An empty name clears the pylon.
 func load_store(pylon: int, store_name: String) -> void:
 	loads[pylon] = _store_names.find(store_name) if store_name != "" else -1
+	pod_rockets[pylon] = store_types[store_name].rockets if store_types.has(store_name) else 0
 	_update_mass_properties()
 
 
@@ -509,6 +528,8 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	dropped = []
 	flare_to_drop = false
 	chaff_to_drop = false
+	rocket_wait = 0
+	rockets_to_fire = []
 	self.structure = part_strength.duplicate()
 	killed = false
 	_roll_power = 1.0
@@ -572,6 +593,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	# A flare or a bundle of chaff each press. The world drops them.
 	flare_to_drop = buttons & BUTTON_DROP_FLARE != 0 and previous_buttons & BUTTON_DROP_FLARE == 0
 	chaff_to_drop = buttons & BUTTON_DROP_CHAFF != 0 and previous_buttons & BUTTON_DROP_CHAFF == 0
+	_rocket_tick(buttons)
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
@@ -1180,8 +1202,43 @@ func release_store(pylon: int) -> void:
 	dropped.append([pylon, _store_names[loads[pylon]]])
 	var old_center: Vector3 = center_of_mass
 	loads[pylon] = -1
+	pod_rockets[pylon] = 0
 	_update_mass_properties()
 	position += orientation * (center_of_mass - old_center)
+
+
+## The rocket button, one tick: while it's held, every pod with rockets left
+## fires one, and then the pods wait their ripple time before the next. A
+## pod gets lighter by a rocket's share of its load each time; the centre of
+## mass moves, and the jet's position with it, as when a store is let go.
+func _rocket_tick(buttons: int) -> void:
+	if rocket_wait > 0:
+		rocket_wait -= 1
+	if buttons & BUTTON_FIRE_ROCKETS == 0 or rocket_wait > 0:
+		return
+	var old_center: Vector3 = center_of_mass
+	var wait: int = 0
+	var fired: int = 0
+	for i in pylons.size():
+		if loads[i] >= 0 and pod_rockets[i] > 0:
+			var pod: Dictionary = store_types[_store_names[loads[i]]]
+			pod_rockets[i] -= 1
+			rockets_to_fire.append([i, pod.rocket])
+			fired += 1
+			wait = maxi(wait, pod.ripple_ticks)
+	if fired == 0:
+		return
+	rocket_wait = wait
+	_update_mass_properties()
+	position += orientation * (center_of_mass - old_center)
+
+
+## What the store on a pylon weighs: a rocket pod less the rockets it's fired.
+func _load_mass(pylon: int) -> float:
+	var store: Dictionary = store_types[_store_names[loads[pylon]]]
+	if store.rockets <= 0:
+		return store.mass
+	return store.empty_mass + (store.mass - store.empty_mass) * pod_rockets[pylon] / store.rockets
 
 
 func _update_mass_properties() -> void:
@@ -1189,7 +1246,7 @@ func _update_mass_properties() -> void:
 	var moment_sum := Vector3.ZERO
 	for i in loads.size():
 		if loads[i] >= 0:
-			var m: float = store_types[_store_names[loads[i]]].mass
+			var m: float = _load_mass(i)
 			mass += m
 			moment_sum += pylons[i].position * m
 	center_of_mass = moment_sum / mass
@@ -1199,7 +1256,7 @@ func _update_mass_properties() -> void:
 	_add_point_mass(t, empty_mass, -center_of_mass)
 	for i in loads.size():
 		if loads[i] >= 0:
-			_add_point_mass(t, store_types[_store_names[loads[i]]].mass, pylons[i].position - center_of_mass)
+			_add_point_mass(t, _load_mass(i), pylons[i].position - center_of_mass)
 	inertia = Basis(Vector3(t[0], t[3], t[4]), Vector3(t[3], t[1], t[5]), Vector3(t[4], t[5], t[2]))
 	inertia_inverse = inertia.inverse()
 
@@ -1225,10 +1282,12 @@ func write_state(out: PackedFloat64Array) -> void:
 			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak,
 			float(magazine), float(reload_ticks), float(next_rail),
 			structure[0], structure[1], structure[2], structure[3], 1.0 if killed else 0.0,
-			gun_owed, float(rounds_fired)]:
+			gun_owed, float(rounds_fired), float(rocket_wait)]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
+	for left in pod_rockets:
+		out.append(float(left))
 
 
 func read_state(src: PackedFloat64Array, offset: int) -> int:
@@ -1265,10 +1324,13 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	killed = src[offset + 44] != 0.0
 	gun_owed = src[offset + 45]
 	rounds_fired = int(src[offset + 46])
+	rocket_wait = int(src[offset + 47])
 	rounds_to_fire = 0
+	rockets_to_fire = []
 	_update_damage()
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
+		pod_rockets[i] = int(src[offset + BASE_STATE_SIZE + loads.size() + i])
 	_update_mass_properties()
 	return offset + state_size()
 

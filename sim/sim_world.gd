@@ -103,6 +103,8 @@ func add_jet(jet: RefCounted) -> int:
 	# same bomb types in the same order, and one's state restores in another.
 	for store_id in jet.store_types:
 		bomb_type_index(store_id)
+		if jet.store_types[store_id].rocket != "":
+			rocket_type_index(jet.store_types[store_id].rocket)
 	return jets.size() - 1
 
 
@@ -332,6 +334,12 @@ func step_flat(flat: PackedFloat32Array) -> void:
 				for store in jet.dropped:
 					_drop_from(i, jet, store[0], store[1])
 			jet.dropped = []
+		# Rockets fired this tick, likewise.
+		if not jet.rockets_to_fire.is_empty():
+			if not jet.crashed:
+				for shot in jet.rockets_to_fire:
+					_fire_from_pod(i, jet, shot[0], shot[1])
+			jet.rockets_to_fire = []
 	tick += 1
 
 
@@ -573,6 +581,15 @@ func _drop_from(index: int, jet: RefCounted, pylon: int, store_id: String) -> vo
 	var at: Vector3 = jet.pylons[pylon].position
 	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(at - jet.center_of_mass)
 	drop_bomb(bomb_type_index(store_id), index, jet.world_point(at), jet.velocity + spin)
+
+
+## A rocket out of the pod on one of a jet's pylons: at the pod, with the
+## jet's velocity there, its spin included, pointing along the jet's nose.
+func _fire_from_pod(index: int, jet: RefCounted, pylon: int, rocket_id: String) -> void:
+	var at: Vector3 = jet.pylons[pylon].position
+	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(at - jet.center_of_mass)
+	fire_rocket(rocket_type_index(rocket_id), index, jet.world_point(at), jet.velocity + spin,
+		jet.orientation * Vector3.FORWARD)
 
 
 ## Every bomb, or every rocket, in flight, one tick. Its whole path this tick
