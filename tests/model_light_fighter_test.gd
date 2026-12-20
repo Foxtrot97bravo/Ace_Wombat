@@ -172,7 +172,8 @@ static func _check_against(model: Node3D, jet: RefCounted) -> Array:
 		problems.append("nose wheel steers %.0f°, the sim %.0f°" % [steering, rad_to_deg(jet.nose_steering_max)])
 	for strut in jet.gear:
 		var lower: String = JetModel.STRUTS.get(strut.name, "") + "_leg_lower"
-		var travel: float = float(JetModel._extras(model.parts.get(lower, Node3D.new())).get("compression_travel_m", -1.0))
+		var leg: Node3D = model.parts.get(lower)
+		var travel: float = float(JetModel._extras(leg).get("compression_travel_m", -1.0)) if leg != null else -1.0
 		if absf(travel - strut.stroke) > 0.005:
 			problems.append("%s leg squeezes %.2f m, the sim %.2f m" % [strut.name, travel, strut.stroke])
 	return problems
