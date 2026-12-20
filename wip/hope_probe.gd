@@ -6,6 +6,7 @@ extends SceneTree
 const HopeTest = preload("res://tests/front_line_hope_test.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const Column = preload("res://sim/pilots/column.gd")
+const TracingHope = preload("res://wip/tracing_hope.gd")
 
 
 func _initialize() -> void:
@@ -14,7 +15,7 @@ func _initialize() -> void:
 	var count: int = int(args[1]) if args.size() > 1 else 2
 	for n in range(first, first + count):
 		var started: int = Time.get_ticks_usec()
-		var fight: Dictionary = HopeTest._fight(n, Hope, Column)
+		var fight: Dictionary = HopeTest._fight(n, TracingHope, Column)
 		var wall: float = (Time.get_ticks_usec() - started) / 1000000.0
 		var line: String = "fight %d (%s): %.0f s fought in %.1f s wall:" % [n, "even" if n % 2 == 0 else "overwhelming", fight.seconds, wall]
 		for unit in fight.units:
