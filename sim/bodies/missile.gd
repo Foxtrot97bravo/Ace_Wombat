@@ -31,8 +31,8 @@ const LINE_GAIN: float = 2.0
 ## What a hard turn asks for: more than any missile can turn, so it turns at
 ## its limit.
 const HARD_TURN_ASK: float = 10000.0
-## Fixed sun direction used by heat-seekers (Stage 8).
-const SUN_DIR := Vector3(0.3, 0.7, 0.2).normalized()
+## Fixed sun direction used by heat-seekers (Stage 8). Pre-normalized.
+const SUN_DIR := Vector3(0.37139, 0.86658, 0.24759)
 
 var type: RefCounted
 var type_index: int = 0
