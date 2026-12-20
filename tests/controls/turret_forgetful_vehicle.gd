@@ -3,16 +3,7 @@
 extends "res://sim/bodies/vehicle.gd"
 
 
-func write_state(out: PackedFloat64Array) -> void:
-	var turned: float = turret
+func read_state(src: PackedFloat64Array, offset: int) -> int:
+	var next: int = super.read_state(src, offset)
 	turret = 0.0
-	super.write_state(out)
-	turret = turned
-
-
-func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) -> void:
-	# Ignore traverse so a forgotten turret cannot be slewed back onto the aim.
-	var saved: float = controls.traverse
-	controls.traverse = 0.0
-	super.drive(flat, offset, dt, world)
-	controls.traverse = saved
+	return next
