@@ -34,6 +34,9 @@ const STOP_GRIP_SHARE: float = 0.25
 ## Fallen behind the vehicle it follows, it may go this much faster than its
 ## speed, as a share of it, to close up again.
 const CATCH_UP_SHARE: float = 0.15
+## With the point it aims at behind it (a route that now runs back the way it
+## came), it turns about, hard over and no faster than this, m/s.
+const TURN_ABOUT_SPEED: float = 4.0
 
 var drive := DriveInput.new()
 ## The speed it drives at, m/s, when nothing slows it.
@@ -141,6 +144,15 @@ func control(vehicle: RefCounted) -> RefCounted:
 	wanted = minf(wanted, sqrt(2.0 * STOP_GRIP_SHARE * grip * maxf(left, 0.0)))
 	if left <= 0.5:
 		wanted = 0.0
+	# The point it steers for, a little way along the line; behind it, it
+	# turns about.
+	var reach: float = clampf(aim_seconds * absf(v), aim_nearest, aim_farthest)
+	var aim: Vector2 = point_at(along + reach)
+	var to_aim: Vector2 = aim - here
+	var off: float = wrapf(atan2(to_aim.x, -to_aim.y) - vehicle.heading, -PI, PI)
+	var about: bool = absf(off) > PI * 0.5
+	if about:
+		wanted = minf(wanted, TURN_ABOUT_SPEED)
 	# The throttle and brakes.
 	var error: float = wanted - v
 	if error < -BRAKE_OVER or wanted == 0.0:
@@ -151,13 +163,12 @@ func control(vehicle: RefCounted) -> RefCounted:
 		_trim = clampf(_trim + TRIM_RATE * error * SimConstants.DT, 0.0, 1.0)
 		drive.throttle = clampf(_trim + THROTTLE_GAIN * error, 0.0, 1.0)
 		drive.brake = 0.0
-	# The steering: toward a point a little way along the line.
-	var reach: float = clampf(aim_seconds * absf(v), aim_nearest, aim_farthest)
-	var aim: Vector2 = point_at(along + reach)
-	var to_aim: Vector2 = aim - here
-	var off: float = wrapf(atan2(to_aim.x, -to_aim.y) - vehicle.heading, -PI, PI)
-	var curvature: float = 2.0 * sin(off) / maxf(to_aim.length(), 1.0)
-	drive.steer = _steer_for(vehicle, curvature, maxf(absf(v), 2.0), grip)
+	# The steering: toward that point, or hard over toward it turning about.
+	if about:
+		drive.steer = 1.0 if off >= 0.0 else -1.0
+	else:
+		var curvature: float = 2.0 * sin(off) / maxf(to_aim.length(), 1.0)
+		drive.steer = _steer_for(vehicle, curvature, maxf(absf(v), 2.0), grip)
 	return drive
 
 
