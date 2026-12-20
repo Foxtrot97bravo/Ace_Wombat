@@ -18,9 +18,10 @@
 ## spotted is reported where it lies along the route. Nothing else in the
 ## column, or its drivers, reaches the world.
 ##
-## Tanks bounding near contact are a wave set up for its fight. Once none of
-## its crews has had a live enemy in sight within the contact distance for a
-## while (the enemy broke and ran, or is gone), the fight in front is over: a
+## Tanks bounding near contact are a wave set up for its fight. Once, for a
+## while, every live enemy its crews have had in sight within the contact
+## distance has been running from it, or there was none (the enemy broke, or
+## is gone), the fight in front is over: a
 ## wave that is spent, having lost a share of its strength or with its hope
 ## fallen that far, digs in where it is, every vehicle holding its place
 ## ready for the counterattack; a fresher one drives on into the gap, its
@@ -176,7 +177,7 @@ func look(world: RefCounted) -> void:
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
 					_sighted = true
-					if seen.in_sight and vehicles[i].position.distance_to(seen.at) <= float(numbers.contact_m):
+					if seen.in_sight and _fights_on(vehicles[i], seen):
 						engaged = true
 		ticks = sights[i].now
 	if engaged:
@@ -368,9 +369,22 @@ func _run() -> Array:
 	return drives
 
 
+## Whether an enemy a crew sees is one it still has a fight with: within the
+## contact distance of it, and not running from it (moving away faster than
+## fleeing_m_s).
+func _fights_on(vehicle: RefCounted, seen: Dictionary) -> bool:
+	var away: Vector3 = seen.at - vehicle.position
+	if away.length() > float(numbers.contact_m):
+		return false
+	away.y = 0.0
+	if away.length() < 1.0:
+		return true
+	return Vector3(seen.heading).dot(away.normalized()) <= float(numbers.get("fleeing_m_s", INF))
+
+
 ## Whether the fight it set up for is over: it is set up against an enemy
 ## its own crews saw, and for clear_s since it set up none of them has had a
-## live one close.
+## live one close that wasn't running.
 func _fight_over() -> bool:
 	if dug_in or not bounding or not _sighted or not numbers.has("clear_s"):
 		return false
