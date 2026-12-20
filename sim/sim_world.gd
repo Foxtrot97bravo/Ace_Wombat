@@ -201,6 +201,13 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			if not jet.crashed:
 				_launch_from(i, jet)
 			jet.launch_rail = -1
+		# Flares and chaff dropped this tick, likewise.
+		if jet.flare_to_drop and not jet.crashed:
+			drop_flare(i)
+		if jet.chaff_to_drop and not jet.crashed:
+			drop_chaff(i)
+		jet.flare_to_drop = false
+		jet.chaff_to_drop = false
 	rounds.step(self, _jet_from, _jet_from_orientation)
 	# Rounds fired this tick leave the gun ports where their jets ended the
 	# tick, and fly from the next.

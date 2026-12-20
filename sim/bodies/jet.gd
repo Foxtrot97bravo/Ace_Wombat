@@ -209,6 +209,10 @@ var next_rail: int = 0
 ## The rail a missile leaves from at the end of this tick, or -1. The world
 ## launches it and clears this.
 var launch_rail: int = -1
+## A flare, and chaff, to drop at the end of this tick. The world drops them
+## and clears these.
+var flare_to_drop: bool = false
+var chaff_to_drop: bool = false
 
 ## Hitboxes: the fuselage capsule (centre and engine) and the wing boxes.
 var hitboxes: RefCounted = Hitboxes.new()
@@ -499,6 +503,8 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	reload_ticks = 0
 	next_rail = 0
 	launch_rail = -1
+	flare_to_drop = false
+	chaff_to_drop = false
 	self.structure = part_strength.duplicate()
 	killed = false
 	_roll_power = 1.0
@@ -559,12 +565,9 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 		gun_owed -= rounds_to_fire
 	else:
 		gun_owed = 0.0
-	if buttons & BUTTON_DROP_FLARE and not previous_buttons & BUTTON_DROP_FLARE:
-		if _world != null:
-			_world.drop_flare(self)
-	if buttons & BUTTON_DROP_CHAFF and not previous_buttons & BUTTON_DROP_CHAFF:
-		if _world != null:
-			_world.drop_chaff(self)
+	# A flare or a bundle of chaff each press. The world drops them.
+	flare_to_drop = buttons & BUTTON_DROP_FLARE != 0 and previous_buttons & BUTTON_DROP_FLARE == 0
+	chaff_to_drop = buttons & BUTTON_DROP_CHAFF != 0 and previous_buttons & BUTTON_DROP_CHAFF == 0
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
