@@ -458,6 +458,22 @@ func snapshot() -> PackedFloat64Array:
 		missile.write_state(out)
 	out.append(float(next_round_id))
 	rounds.write_state(out)
+	# Stage 9: flares and chaff so replays stay exact
+	out.append(float(flares.size()))
+	for f in flares:
+		out.append(f.position.x)
+		out.append(f.position.y)
+		out.append(f.position.z)
+		out.append(f.heat)
+		out.append(float(f.ticks))
+		out.append(float(f.from_jet))
+	out.append(float(chaff.size()))
+	for c in chaff:
+		out.append(c.position.x)
+		out.append(c.position.y)
+		out.append(c.position.z)
+		out.append(float(c.ticks))
+		out.append(float(c.from_jet))
 	return out
 
 
@@ -479,3 +495,25 @@ func restore(state: PackedFloat64Array) -> void:
 	missile_ends.clear()
 	next_round_id = int(state[offset])
 	offset = rounds.read_state(state, offset + 1)
+	# Stage 9: restore flares and chaff
+	var flare_count: int = int(state[offset])
+	offset += 1
+	flares = []
+	for k in flare_count:
+		flares.append({
+			"position": Vector3(state[offset], state[offset+1], state[offset+2]),
+			"heat": state[offset+3],
+			"ticks": int(state[offset+4]),
+			"from_jet": int(state[offset+5])
+		})
+		offset += 6
+	var chaff_count: int = int(state[offset])
+	offset += 1
+	chaff = []
+	for k in chaff_count:
+		chaff.append({
+			"position": Vector3(state[offset], state[offset+1], state[offset+2]),
+			"ticks": int(state[offset+3]),
+			"from_jet": int(state[offset+4])
+		})
+		offset += 5
