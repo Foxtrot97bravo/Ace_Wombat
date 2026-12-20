@@ -18,18 +18,21 @@ const RANGE_M: float = 2000.0
 const CONE_DEG: float = 20.0
 const MAX_FLIGHT_S: float = 3.0
 const ITERATIONS: int = 6
+const WARM_ITERATIONS: int = 2
 const SEA_LEVEL_DENSITY: float = 1.225
 
 
-## The jet the gun ranges on: the nearest live one ahead, or -1.
-static func target_for(world: RefCounted, shooter_index: int) -> int:
+## The jet the gun ranges on: the nearest live one ahead, or -1. `among`, if
+## given, holds the only jets it may range on (an AI pilot's: what its own
+## senses found), keyed by slot.
+static func target_for(world: RefCounted, shooter_index: int, among: Dictionary = {}) -> int:
 	var shooter: RefCounted = world.jets[shooter_index]
 	var nose: Vector3 = shooter.orientation * Vector3.FORWARD
 	var best: int = -1
 	var nearest: float = RANGE_M
 	for j in world.jets.size():
 		var jet: RefCounted = world.jets[j]
-		if j == shooter_index or jet.crashed:
+		if j == shooter_index or jet.crashed or (not among.is_empty() and not among.has(j)):
 			continue
 		var to: Vector3 = jet.position - shooter.position
 		var d: float = to.length()
@@ -44,7 +47,9 @@ static func target_for(world: RefCounted, shooter_index: int) -> int:
 ## "pipper": the world direction to show the pipper in, "valid"}.
 ## `use_turn`: lead the target's acceleration as well as its velocity (a sight
 ## that leaves it out is a test control, never the game's).
-static func solve(world: RefCounted, shooter: RefCounted, target: RefCounted, use_turn: bool = true) -> Dictionary:
+## `warm`: the sight's last solution on the same target, a moment ago; the
+## search starts from it, so a couple of rounds' flights find the answer.
+static func solve(world: RefCounted, shooter: RefCounted, target: RefCounted, use_turn: bool = true, warm: Dictionary = {}) -> Dictionary:
 	var type: RefCounted = world.gun_types[shooter.gun_type]
 	var port: Vector3 = shooter.gun_ports[0] if not shooter.gun_ports.is_empty() else Vector3(0.0, 0.0, -shooter.chord)
 	var muzzle: Vector3 = shooter.world_point(port)
@@ -52,9 +57,14 @@ static func solve(world: RefCounted, shooter: RefCounted, target: RefCounted, us
 	var turn: Vector3 = target.acceleration if use_turn else Vector3(0.0, -SimConstants.GRAVITY, 0.0)
 	var aim: Vector3 = (target.position - muzzle).normalized()
 	var time: float = muzzle.distance_to(target.position) / type.muzzle_velocity
+	var iterations: int = ITERATIONS
+	if warm.has("aim") and warm.has("time"):
+		aim = warm["aim"]
+		time = warm["time"]
+		iterations = WARM_ITERATIONS
 	var meets: Vector3 = target.position
 	var valid: bool = false
-	for i in ITERATIONS:
+	for i in iterations:
 		meets = target.position + target.velocity * time + turn * (0.5 * time * time)
 		var flight: Array = _fly(world, type, muzzle, carried + aim * type.muzzle_velocity, meets)
 		if flight.is_empty():

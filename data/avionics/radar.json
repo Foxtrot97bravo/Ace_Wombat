@@ -1,0 +1,5 @@
+{
+	"note": "Search radars: what a jet's radar screen shows, players' and AI pilots' alike. range_m: the True Star's radar contact range for a standard fighter radar is 15 to 20 km (draft); this takes the middle. cone_deg: how far off the nose it scans, either way. It needs line of sight: terrain hides jets, cloud doesn't. fitted: which radar each airframe carries until fitted parts arrive.",
+	"standard": {"range_m": 17500.0, "cone_deg": 60.0},
+	"fitted": {"light_fighter": "standard", "heavy_interceptor": "standard"}
+}
