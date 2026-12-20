@@ -16,6 +16,7 @@ const Blast = preload("res://sim/bodies/blast.gd")
 const Bomb = preload("res://sim/bodies/bomb.gd")
 const BombType = preload("res://sim/bodies/bomb_type.gd")
 const BombBlast = preload("res://sim/bodies/bomb_blast.gd")
+const Rocket = preload("res://sim/bodies/rocket.gd")
 const Truck = preload("res://sim/bodies/truck.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
@@ -23,6 +24,7 @@ const MISSILES_FILE: String = "res://data/missiles/missiles.json"
 const GUNS_FILE: String = "res://data/guns/guns.json"
 const STORES_FILE: String = "res://data/stores/stores.json"
 const BOMB_BLASTS_FILE: String = "res://data/stores/blasts.json"
+const ROCKETS_FILE: String = "res://data/stores/rockets.json"
 const TRUCKS_FILE: String = "res://data/ground/trucks.json"
 
 var tick: int = 0
@@ -50,6 +52,13 @@ var bomb_types: Array = []
 ## the bomb as it was when it ended.
 var bomb_ends: Array = []
 var next_bomb_id: int = 1
+## Rockets in flight, in the order they were fired; their types, in the
+## order first loaded (a rocket's state names its type by its place in this
+## list); and how each that ended in the last tick ended, as bombs do.
+var rockets: Array = []
+var rocket_types: Array = []
+var rocket_ends: Array = []
+var next_rocket_id: int = 1
 ## Truck drones: ground targets, in the order they were parked.
 var trucks: Array = []
 ## Solid ground: flat at sea level until a map's terrain is loaded.
@@ -65,6 +74,7 @@ var _gun_catalog: Dictionary = {}
 var _missile_catalog: Dictionary = {}
 var _store_catalog: Dictionary = {}
 var _bomb_blast_catalog: Dictionary = {}
+var _rocket_catalog: Dictionary = {}
 var _truck_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
@@ -136,6 +146,23 @@ func bomb_type_index(store_id: String) -> int:
 	return bomb_types.size() - 1
 
 
+## The place of a rocket type in rocket_types, loading it from the rocket and
+## blast data the first time.
+func rocket_type_index(rocket_id: String) -> int:
+	for i in rocket_types.size():
+		if rocket_types[i].id == rocket_id:
+			return i
+	if _rocket_catalog.is_empty():
+		_rocket_catalog = DataFiles.load_json(ROCKETS_FILE)
+	if _bomb_blast_catalog.is_empty():
+		_bomb_blast_catalog = DataFiles.load_json(BOMB_BLASTS_FILE)
+	assert(_rocket_catalog.has(rocket_id), "No rocket '%s' in %s" % [rocket_id, ROCKETS_FILE])
+	var type: RefCounted = BombType.new().configure(rocket_id, _rocket_catalog[rocket_id], _bomb_blast_catalog.get(rocket_id, {}))
+	type.body = Rocket
+	rocket_types.append(type)
+	return rocket_types.size() - 1
+
+
 ## Parks a truck drone of a kind (res://data/ground/trucks.json) with its
 ## base on the ground, or a deck, at x, z, facing a heading (radians from
 ## north, clockwise). Returns its index in trucks.
@@ -158,6 +185,17 @@ func drop_bomb(type_index: int, from_jet: int, at: Vector3, start_velocity: Vect
 	next_bomb_id += 1
 	bombs.append(bomb)
 	return bomb
+
+
+## Fires a rocket. Jets fire theirs through the rocket button; this is where
+## every rocket enters the world.
+func fire_rocket(type_index: int, from_jet: int, at: Vector3, start_velocity: Vector3, pointing: Vector3) -> RefCounted:
+	var type: RefCounted = rocket_types[type_index]
+	var rocket: RefCounted = type.body.new()
+	rocket.fire(next_rocket_id, type, type_index, from_jet, at, start_velocity, pointing)
+	next_rocket_id += 1
+	rockets.append(rocket)
+	return rocket
 
 
 ## Puts a missile in flight. Jets fire through their missile button; this is
@@ -215,6 +253,7 @@ func step(inputs: Array) -> PackedFloat32Array:
 func step_flat(flat: PackedFloat32Array) -> void:
 	missile_ends.clear()
 	bomb_ends.clear()
+	rocket_ends.clear()
 	# Age flares and chaff.
 	var still_flares: Array = []
 	for f in flares:
@@ -282,7 +321,8 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			for k in jet.rounds_to_fire:
 				_fire_round(i, jet)
 		jet.rounds_to_fire = 0
-	_step_bombs()
+	bombs = _step_falling(bombs, bomb_ends)
+	rockets = _step_falling(rockets, rocket_ends)
 	# Stores let go this tick leave their pylons where their jets ended the
 	# tick, and fall from the next.
 	for i in jets.size():
@@ -535,28 +575,30 @@ func _drop_from(index: int, jet: RefCounted, pylon: int, store_id: String) -> vo
 	drop_bomb(bomb_type_index(store_id), index, jet.world_point(at), jet.velocity + spin)
 
 
-## Every falling bomb, one tick. Its whole path this tick is checked against
-## the trucks, the terrain and the structures, so it can't skip through any
-## of them at any speed; where it first strikes, it bursts.
-func _step_bombs() -> void:
-	if bombs.is_empty():
-		return
+## Every bomb, or every rocket, in flight, one tick. Its whole path this tick
+## is checked against the trucks, the terrain and the structures, so it can't
+## skip through any of them at any speed; where it first strikes, it bursts,
+## and how it ended goes in `ends`. Returns the ones still flying.
+func _step_falling(bodies: Array, ends: Array) -> Array:
+	if bodies.is_empty():
+		return bodies
 	var solid_top: float = maxf(terrain.max_height, structures.top())
-	var falling: Array = []
-	for bomb in bombs:
-		var from: Vector3 = bomb.position
-		bomb.step(self)
-		var end: Variant = _bomb_end(bomb, from, solid_top)
+	var flying: Array = []
+	for body in bodies:
+		var from: Vector3 = body.position
+		body.step(self)
+		var end: Variant = _bomb_end(body, from, solid_top)
 		if end == null:
-			falling.append(bomb)
+			flying.append(body)
 		else:
-			bomb_ends.append(end)
-	bombs = falling
+			ends.append(end)
+	return flying
 
 
-## Whether a bomb that moved from `from` this tick struck something: null, or
-## how it ended {"bomb", "id", "launcher", "tick", "share": how far through
-## the tick, "at": where it burst, "truck": the truck it struck, or -1}.
+## Whether a bomb or rocket that moved from `from` this tick struck
+## something: null, or how it ended {"bomb": it, "id", "launcher", "tick",
+## "share": how far through the tick, "at": where it burst, "way": the way it
+## was going, "truck": the truck it struck, or -1}.
 func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	var to: Vector3 = bomb.position
 	var hit: float = -1.0
@@ -577,7 +619,7 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	if hit < 0.0:
 		return null
 	var end: Dictionary = {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
-		"at": from.lerp(to, hit), "truck": struck}
+		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck}
 	end["damage"] = _bomb_blast(bomb, end)
 	return end
 
@@ -598,7 +640,7 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 
 ## The whole world's state as one array: the tick, every jet in order, every
 ## missile in flight, the rounds, the flares and chaff, every bomb falling,
-## then every truck.
+## every rocket flying, then every truck.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -630,6 +672,10 @@ func snapshot() -> PackedFloat64Array:
 	out.append(float(bombs.size()))
 	for bomb in bombs:
 		bomb.write_state(out)
+	out.append(float(next_rocket_id))
+	out.append(float(rockets.size()))
+	for rocket in rockets:
+		rocket.write_state(out)
 	for truck in trucks:
 		truck.write_state(out)
 	return out
@@ -686,5 +732,16 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = bomb.read_state(state, offset)
 		bombs.append(bomb)
 	bomb_ends.clear()
+	next_rocket_id = int(state[offset])
+	count = int(state[offset + 1])
+	offset += 2
+	rockets = []
+	for k in count:
+		var type: RefCounted = rocket_types[int(state[offset + 1])]
+		var rocket: RefCounted = type.body.new()
+		rocket.type = type
+		offset = rocket.read_state(state, offset)
+		rockets.append(rocket)
+	rocket_ends.clear()
 	for truck in trucks:
 		offset = truck.read_state(state, offset)
