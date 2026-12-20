@@ -1,0 +1,14 @@
+{
+	"note": "How a land wave marches (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the battalion a column is made of, in marching order (scouts out front, the tanks with their anti-air vehicle in the main body, the convoy behind); its march speed on the road, and the slower speed it feels its way at once its scouts are lost; how far the scouts lead the main body, the gaps in the main body and the convoy, and how far the convoy keeps back; how near a contact must be for the tanks to start bounding in pairs, and how far each bound goes; and how far the scouts pull off the road when they find the enemy.",
+	"battalion": ["scout_car", "scout_car", "tank", "tank", "anti_air_vehicle", "tank", "tank", "supply_truck", "supply_truck", "supply_truck"],
+	"march_kmh": 35.0,
+	"feeling_kmh": 15.0,
+	"scout_lead_m": 600.0,
+	"scout_gap_m": 80.0,
+	"body_gap_m": 40.0,
+	"convoy_back_m": 300.0,
+	"convoy_gap_m": 30.0,
+	"contact_m": 1500.0,
+	"bound_m": 150.0,
+	"pull_off_m": 20.0
+}

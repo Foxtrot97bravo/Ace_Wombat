@@ -1,0 +1,183 @@
+## A land wave on the march: a battalion's vehicles in marching order along
+## one route, scouts out front, the tanks with their anti-air vehicle in the
+## main body and the convoy behind (res://data/ground/columns.json). Each
+## vehicle has its own road driver (road_driver.gd); the column only tells
+## the drivers what a commander would: the speed, the vehicle to follow and
+## the gap to keep, and where to stop.
+##
+## Told the enemy is ahead (contact), the scouts pull off the road and the
+## tanks, once that close, bound in pairs: the front tank of each pair moves
+## up one bound while its partner covers (less, if it closes up behind the
+## vehicle ahead of it first), then the partner closes up behind it while it
+## covers, so neither ever passes the other. The anti-air vehicle
+## keeps its place among the tanks, and the convoy keeps back. Once every
+## scout is lost, the main body slows to feel its way and bounds as it goes.
+##
+## A column is an input source like a pilot: its drivers' controls are
+## recorded in the tick history.
+extends RefCounted
+
+const RoadDriver = preload("res://sim/pilots/road_driver.gd")
+
+enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
+## A pair's phase: its front tank moving up a bound, or its rear tank
+## closing up.
+enum Phase { FRONT_MOVES, REAR_CLOSES }
+
+const ROLES: Dictionary = {"scout_car": Role.SCOUT, "tank": Role.TANK, "anti_air_vehicle": Role.ANTI_AIR,
+	"supply_truck": Role.TRUCK}
+
+var vehicles: Array = []
+var drivers: Array = []
+var roles: Array = []
+var numbers: Dictionary = {}
+## Where along the route the enemy has been seen, m, or INF.
+var contact: float = INF
+## Whether the tanks are bounding.
+var bounding: bool = false
+## The tank pairs, in order: {"front": index, "rear": index, "phase", "from":
+## where along the route the front began its bound}.
+var pairs: Array = []
+## The route, as [x, z] points.
+var route: Array = []
+
+
+## Forms a column of vehicles already in the world (in marching order) on a
+## route, with the march numbers. Each gets a driver.
+func form(world_vehicles: Array, points: Array, data: Dictionary) -> void:
+	numbers = data
+	route = points
+	vehicles = world_vehicles
+	drivers = []
+	roles = []
+	for vehicle in vehicles:
+		var driver: RefCounted = RoadDriver.new()
+		driver.follow(points, vehicle)
+		drivers.append(driver)
+		roles.append(ROLES[vehicle.id])
+	pairs = []
+	var waiting: int = -1
+	for i in vehicles.size():
+		if roles[i] != Role.TANK:
+			continue
+		if waiting < 0:
+			waiting = i
+		else:
+			pairs.append({"front": waiting, "rear": i, "phase": Phase.FRONT_MOVES, "from": 0.0})
+			waiting = -1
+
+
+## Tells the column the enemy has been seen, `along` m along its route.
+func report_contact(along: float) -> void:
+	contact = minf(contact, along)
+
+
+func scouts_lost() -> bool:
+	for i in vehicles.size():
+		if roles[i] == Role.SCOUT and not vehicles[i].wrecked:
+			return false
+	return true
+
+
+## Works out every driver's controls for this tick. Returns one DriveInput per
+## vehicle, in order.
+func control() -> Array:
+	var lost: bool = scouts_lost()
+	var march: float = float(numbers.feeling_kmh if lost else numbers.march_kmh) / 3.6
+	# The scouts pull off once they know where the enemy is.
+	if contact < INF:
+		for i in vehicles.size():
+			if roles[i] == Role.SCOUT and not vehicles[i].wrecked and not drivers[i].pulled_off:
+				drivers[i].pull_off(vehicles[i], 1.0 if i % 2 == 0 else -1.0, float(numbers.pull_off_m))
+	var front_tank: int = _first_alive(Role.TANK)
+	if front_tank >= 0 and not bounding:
+		if lost or contact - drivers[front_tank].along < float(numbers.contact_m):
+			_start_bounding()
+	# Who follows whom: each vehicle on the road the one alive ahead of it.
+	var ahead: int = -1
+	for i in vehicles.size():
+		var driver: RefCounted = drivers[i]
+		if vehicles[i].wrecked or driver.pulled_off:
+			continue
+		driver.speed = march
+		driver.stop_at = INF
+		driver.leader = null
+		driver.leader_driver = null
+		if ahead >= 0:
+			_follow(i, ahead)
+		ahead = i
+	if bounding:
+		_bound()
+	var drives: Array = []
+	for i in vehicles.size():
+		if vehicles[i].wrecked:
+			drives.append(drivers[i].drive)
+			continue
+		drives.append(drivers[i].control(vehicles[i]))
+	return drives
+
+
+## Sets vehicle i to follow the vehicle ahead of it, at the gap their roles
+## keep.
+func _follow(i: int, ahead: int) -> void:
+	drivers[i].leader = vehicles[ahead]
+	drivers[i].leader_driver = drivers[ahead]
+	drivers[i].gap = _gap(roles[ahead], roles[i])
+
+
+## The gap a vehicle keeps behind the one ahead of it, by their roles.
+func _gap(front: int, behind: int) -> float:
+	if behind == Role.SCOUT:
+		return float(numbers.scout_gap_m)
+	if front == Role.SCOUT:
+		return float(numbers.scout_lead_m)
+	if behind == Role.TRUCK:
+		return float(numbers.convoy_back_m if front != Role.TRUCK else numbers.convoy_gap_m)
+	return float(numbers.body_gap_m)
+
+
+func _first_alive(role: int) -> int:
+	for i in vehicles.size():
+		if roles[i] == role and not vehicles[i].wrecked:
+			return i
+	return -1
+
+
+func _start_bounding() -> void:
+	bounding = true
+	for pair in pairs:
+		pair.phase = Phase.FRONT_MOVES
+		pair.from = drivers[pair.front].along
+
+
+## Bounding in pairs. Moving up, the front tank drives one bound from where it
+## began and stops, or stops sooner closed up behind the vehicle ahead of it,
+## its partner holding; then the partner closes up behind it at the body gap
+## and stops while it holds; and again. A pair that has lost a tank moves as
+## one.
+func _bound() -> void:
+	var bound: float = float(numbers.bound_m)
+	for pair in pairs:
+		var front: RefCounted = drivers[pair.front]
+		var rear: RefCounted = drivers[pair.rear]
+		var front_vehicle: RefCounted = vehicles[pair.front]
+		var rear_vehicle: RefCounted = vehicles[pair.rear]
+		if front_vehicle.wrecked or rear_vehicle.wrecked:
+			continue
+		if pair.phase == Phase.FRONT_MOVES:
+			front.stop_at = pair.from + bound + front_vehicle.half.z
+			rear.stop_at = rear.along + rear_vehicle.half.z
+			rear.leader = null
+			rear.leader_driver = null
+			var arrived: bool = front.along >= front.stop_at - front_vehicle.half.z - 1.0 or front.closed_up(front_vehicle)
+			if front_vehicle.speed == 0.0 and arrived and front.along > pair.from + 1.0:
+				pair.phase = Phase.REAR_CLOSES
+		else:
+			front.stop_at = front.along + front_vehicle.half.z
+			rear.leader = front_vehicle
+			rear.leader_driver = front
+			rear.gap = float(numbers.body_gap_m)
+			if rear_vehicle.speed == 0.0 and front.along - rear.along - front_vehicle.half.z - rear_vehicle.half.z \
+					<= float(numbers.body_gap_m) + 2.0:
+				pair.phase = Phase.FRONT_MOVES
+				pair.from = front.along

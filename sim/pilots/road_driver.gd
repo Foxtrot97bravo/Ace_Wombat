@@ -1,0 +1,226 @@
+## A ground vehicle's driver: it follows a route, a road's centre line or
+## several joined, at a speed, through the same DriveInput a player would
+## use. The throttle and brakes hold its speed, slowing for the bends ahead
+## and to keep its gap behind the vehicle in front; the steering keeps it on
+## the line, aiming at a point a little way along it, as drivers do. It reads
+## only what a driver could: its own vehicle's speed, place and heading, the
+## road ahead, and the vehicle in front of it. It never moves the vehicle any
+## other way.
+##
+## Drivers are input sources like pilots: the tick history records what they
+## did, so replays and rewinds re-drive the recorded inputs.
+extends RefCounted
+
+const DriveInput = preload("res://sim/drive_input.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
+
+## It takes bends at no more than this share of its grip sideways, and looks
+## for them this far ahead, at least, or as far as it needs to slow for them.
+const BEND_GRIP_SHARE: float = 0.35
+const BEND_LOOK_M: float = 60.0
+## How hard it works the throttle and the brakes on a speed error (per m/s),
+## and how fast the throttle it needs to hold a speed builds up.
+const THROTTLE_GAIN: float = 0.25
+const TRIM_RATE: float = 0.08
+const BRAKE_GAIN: float = 0.3
+## Over its speed by more than this, m/s, it brakes.
+const BRAKE_OVER: float = 0.8
+## Following: it closes on the vehicle ahead at most this much faster than
+## it, m/s per metre of gap to make up.
+const CLOSING_GAIN: float = 0.25
+## It plans to stop at the end of its route braking at this share of its
+## grip.
+const STOP_GRIP_SHARE: float = 0.25
+## Fallen behind the vehicle it follows, it may go this much faster than its
+## speed, as a share of it, to close up again.
+const CATCH_UP_SHARE: float = 0.15
+
+var drive := DriveInput.new()
+## The speed it drives at, m/s, when nothing slows it.
+var speed: float = 10.0
+## How far ahead along the route it aims: this many seconds at its speed, but
+## never nearer or farther than these, m.
+var aim_seconds: float = 1.6
+var aim_nearest: float = 12.0
+var aim_farthest: float = 60.0
+## The vehicle in front of it, and the gap to keep behind it, m (front of
+## this one to the back of that one, along the route).
+var leader: RefCounted = null
+var leader_driver: RefCounted = null
+var gap: float = 40.0
+## A line along the route it stops at with its front, or INF.
+var stop_at: float = INF
+## Whether it has pulled off the road (pull_off).
+var pulled_off: bool = false
+
+## The route: points (x, z) and each one's distance along it.
+var route := PackedVector2Array()
+var _along := PackedFloat64Array()
+## How far along the route it is: its last place, projected on the line.
+var along: float = 0.0
+var _trim: float = 0.0
+var _segment: int = 0
+
+
+## Sets the route from [x, z] points, and finds where along it a vehicle is.
+func follow(points: Array, vehicle: RefCounted) -> void:
+	route = PackedVector2Array()
+	_along = PackedFloat64Array()
+	var total: float = 0.0
+	for i in points.size():
+		var p := Vector2(float(points[i][0]), float(points[i][1]))
+		if i > 0:
+			total += p.distance_to(route[i - 1])
+		route.append(p)
+		_along.append(total)
+	_segment = 0
+	along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
+	_trim = 0.0
+
+
+## The route's length, m.
+func length() -> float:
+	return _along[_along.size() - 1] if not _along.is_empty() else 0.0
+
+
+## The point on the route a distance along it (held at its ends).
+func point_at(distance: float) -> Vector2:
+	if distance <= 0.0:
+		return route[0]
+	if distance >= length():
+		return route[route.size() - 1]
+	var i: int = _find(distance)
+	var span: float = _along[i + 1] - _along[i]
+	return route[i].lerp(route[i + 1], (distance - _along[i]) / maxf(span, 1e-9))
+
+
+## The way the route runs at a distance along it: a heading, radians from
+## north, clockwise.
+func heading_at(distance: float) -> float:
+	var i: int = _find(clampf(distance, 0.0, length() - 1e-6))
+	var d: Vector2 = route[i + 1] - route[i]
+	return atan2(d.x, -d.y)
+
+
+## The tightest bend between two distances along the route: its curvature,
+## 1/m, from how much the route turns at each point over the spans beside it.
+func bend(from: float, to: float) -> float:
+	var tightest: float = 0.0
+	var i: int = maxi(_find(clampf(from, 0.0, length() - 1e-6)), 1)
+	while i < route.size() - 1 and _along[i] <= to:
+		var a: Vector2 = route[i] - route[i - 1]
+		var b: Vector2 = route[i + 1] - route[i]
+		var turn: float = absf(wrapf(atan2(b.x, -b.y) - atan2(a.x, -a.y), -PI, PI))
+		tightest = maxf(tightest, turn / maxf((a.length() + b.length()) * 0.5, 1e-6))
+		i += 1
+	return tightest
+
+
+## Works out this tick's controls for its vehicle. Returns the DriveInput.
+func control(vehicle: RefCounted) -> RefCounted:
+	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
+	along = _project(here, maxi(_segment - 2, 0), mini(_segment + 4, route.size() - 1))
+	var v: float = vehicle.speed
+	var grip: float = float(vehicle.cover("road")["grip"]) * SimConstants.GRAVITY
+	# The speed it wants: its own, slowed for the bends it can see coming and
+	# to keep its gap.
+	var stopping: float = v * v / (2.0 * maxf(grip * 0.5, 0.5))
+	var curve: float = bend(along, along + maxf(BEND_LOOK_M, stopping + BEND_LOOK_M * 0.5))
+	var wanted: float = speed
+	if leader != null and leader_driver != null:
+		var room: float = leader_driver.along - along - (leader.half.z + vehicle.half.z) - gap
+		wanted = minf(speed * (1.0 + CATCH_UP_SHARE), maxf(leader.speed + CLOSING_GAIN * room, 0.0))
+		# Closed up behind a vehicle that has stopped: it stops too.
+		if room <= 0.5 and leader.speed < 0.5:
+			wanted = 0.0
+	if curve > 0.0:
+		wanted = minf(wanted, sqrt(BEND_GRIP_SHARE * grip / curve))
+	# It stops at the end of the route, or at a line it's told to stop at, its
+	# front on the line.
+	var left: float = minf(length(), stop_at) - along - vehicle.half.z
+	wanted = minf(wanted, sqrt(2.0 * STOP_GRIP_SHARE * grip * maxf(left, 0.0)))
+	if left <= 0.5:
+		wanted = 0.0
+	# The throttle and brakes.
+	var error: float = wanted - v
+	if error < -BRAKE_OVER or wanted == 0.0:
+		drive.throttle = 0.0
+		drive.brake = clampf(-BRAKE_GAIN * error, 0.0, 1.0) if wanted > 0.0 else 1.0
+		_trim = maxf(_trim - TRIM_RATE * SimConstants.DT, 0.0)
+	else:
+		_trim = clampf(_trim + TRIM_RATE * error * SimConstants.DT, 0.0, 1.0)
+		drive.throttle = clampf(_trim + THROTTLE_GAIN * error, 0.0, 1.0)
+		drive.brake = 0.0
+	# The steering: toward a point a little way along the line.
+	var reach: float = clampf(aim_seconds * absf(v), aim_nearest, aim_farthest)
+	var aim: Vector2 = point_at(along + reach)
+	var to_aim: Vector2 = aim - here
+	var off: float = wrapf(atan2(to_aim.x, -to_aim.y) - vehicle.heading, -PI, PI)
+	var curvature: float = 2.0 * sin(off) / maxf(to_aim.length(), 1.0)
+	drive.steer = _steer_for(vehicle, curvature, maxf(absf(v), 2.0), grip)
+	return drive
+
+
+## Whether it has closed up to its gap behind the vehicle it follows.
+func closed_up(vehicle: RefCounted) -> bool:
+	if leader == null or leader_driver == null:
+		return false
+	return leader_driver.along - along - (leader.half.z + vehicle.half.z) - gap <= 1.0
+
+
+## Pulls off the road to one side (1 right, -1 left) and stops there, `off`
+## m from the line: its route becomes a short path off the road, ahead and to
+## the side, which it drives slowly to its end.
+func pull_off(vehicle: RefCounted, side: float, off: float) -> void:
+	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
+	var h: float = heading_at(along)
+	var forward := Vector2(sin(h), -cos(h))
+	var right := Vector2(cos(h), sin(h))
+	var points: Array = []
+	for step in [[0.0, 0.0], [15.0, 0.4], [35.0, 1.0], [50.0, 1.0]]:
+		var p: Vector2 = here + forward * step[0] + right * side * off * step[1]
+		points.append([p.x, p.y])
+	follow(points, vehicle)
+	speed = minf(speed, 5.0)
+	leader = null
+	leader_driver = null
+	stop_at = INF
+	pulled_off = true
+
+
+## The steering that turns a vehicle on a curvature at a speed.
+static func _steer_for(vehicle: RefCounted, curvature: float, at_speed: float, grip: float) -> float:
+	if vehicle.tracked:
+		var rate: float = at_speed * curvature
+		return clampf(rate / minf(vehicle.pivot_rate, grip / at_speed), -1.0, 1.0)
+	return clampf(atan(curvature * vehicle.wheelbase) / vehicle.steer_max, -1.0, 1.0)
+
+
+## The distance along the route of the point on it nearest `p`, searching the
+## segments from `first` to `last`.
+func _project(p: Vector2, first: int, last: int) -> float:
+	var best: float = INF
+	var best_along: float = along
+	for i in range(first, mini(last, route.size() - 1)):
+		var a: Vector2 = route[i]
+		var ab: Vector2 = route[i + 1] - a
+		var t: float = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+		var d: float = (a + ab * t).distance_squared_to(p)
+		if d < best:
+			best = d
+			best_along = _along[i] + ab.length() * t
+			_segment = i
+	return best_along
+
+
+## The segment a distance along the route lies on.
+func _find(distance: float) -> int:
+	var lo: int = 0
+	var hi: int = _along.size() - 2
+	while lo < hi:
+		var mid: int = (lo + hi + 1) >> 1
+		if _along[mid] <= distance:
+			lo = mid
+		else:
+			hi = mid - 1
+	return lo
