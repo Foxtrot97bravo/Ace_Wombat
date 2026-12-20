@@ -12,7 +12,7 @@
 ##
 ## Stage 8: when locked it leads its target (steers for where the target is
 ## going). The lock is lost for good if the target leaves the seeker cone.
-## Heat-seekers can also lock the sun (target == -2) and pull toward it.
+## Heat-seekers can lock the sun (target == -2) or a flare (target == -3).
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -51,7 +51,7 @@ var steer: int = Steer.HOLD_LINE
 ## HOLD_LINE: the line to hold. HARD_TURN: the axis to turn about.
 var steer_axis := Vector3.FORWARD
 
-## Stage 8: locked target jet index, or -1. -2 means locked on the sun.
+## Stage 8: locked target jet index, or -1. -2 = sun, -3 = flare.
 ## Lock is lost for good if the target leaves the seeker cone.
 var target: int = -1
 var lock_lost: bool = false
@@ -184,9 +184,9 @@ func mach_now() -> float:
 
 
 ## The turn it steers for, across its path.
-## Stage 8: lead pursuit when locked on a jet. Sun lock (target == -2) pulls
-## toward the sun. Lock is lost for good if the aim leaves the seeker cone.
-## After lock loss it flies straight.
+## Stage 8: lead pursuit when locked on a jet. Sun (target == -2) and flare
+## (target == -3) pull toward that point. Lock is lost for good if the aim
+## leaves the seeker cone. After lock loss it flies straight.
 func _steering(way: Vector3, speed: float) -> Vector3:
 	if lock_lost:
 		return Vector3.ZERO
@@ -200,6 +200,32 @@ func _steering(way: Vector3, speed: float) -> Vector3:
 		var off: Vector3 = aim - way * aim.dot(way)
 		var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
 		return off * (LINE_GAIN * speed) - sag
+	# Flare lock: pull toward the nearest active flare from the world.
+	if target == -3 and type.seeker == "heat" and _world != null:
+		var best_flare_pos: Vector3 = position
+		var found: bool = false
+		var best_dist: float = 1e9
+		for f in _world.flares:
+			var d: float = position.distance_to(f.position)
+			if d < best_dist:
+				best_dist = d
+				best_flare_pos = f.position
+				found = true
+		if not found:
+			lock_lost = true
+			target = -1
+			return Vector3.ZERO
+		var to_flare: Vector3 = best_flare_pos - position
+		var dist_f: float = to_flare.length()
+		if dist_f > 1.0:
+			var aim_f: Vector3 = to_flare / dist_f
+			if way.dot(aim_f) < type.seeker_cone_cos:
+				lock_lost = true
+				target = -1
+				return Vector3.ZERO
+			var off_f: Vector3 = aim_f - way * aim_f.dot(way)
+			var sag_f: Vector3 = GRAVITY - way * GRAVITY.dot(way)
+			return off_f * (LINE_GAIN * speed) - sag_f
 	if target >= 0 and _world != null:
 		var jet: RefCounted = _world.jets[target]
 		if jet.crashed:
