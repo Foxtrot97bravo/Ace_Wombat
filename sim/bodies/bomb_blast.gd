@@ -1,6 +1,7 @@
-## A bomb's or rocket's blast: what it hands each truck, each vehicle and
-## each part of every jet near where it burst, by distance, in its type's
-## game numbers (res://data/stores/blasts.json). The truck, vehicle or jet
+## A bomb's, rocket's or shell's blast: what it hands each truck, each
+## vehicle and each part of every jet near where it burst, by distance, in
+## its type's game numbers (res://data/stores/blasts.json, and
+## res://data/ground/shells.json for shells). The truck, vehicle or jet
 ## part it struck takes the direct hit. A vehicle's box counts like a
 ## truck's, in its own axes, tilted with the ground under it.
 ## Everything within full_within m takes the full blast; past that the damage
@@ -12,7 +13,7 @@
 ## distance back as 1 / back_share times as far, so behind the way the rocket
 ## was flying the blast reaches back_share as far as ahead. Damage goes
 ## through take_hit, like a round's. The jet that dropped the bomb or fired
-## the rocket is never hurt by it.
+## the rocket, and the vehicle that fired the shell, are never hurt by it.
 extends RefCounted
 
 
@@ -78,8 +79,9 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 		from_orientations: Array) -> Dictionary:
 	var type: RefCounted = bomb.type
 	var at: Vector3 = end.at
-	var trucks: Dictionary = _boxes(world.trucks, int(end.truck), type, at, end.way, end.share)
-	var vehicles: Dictionary = _boxes(world.vehicles, int(end.get("vehicle", -1)), type, at, end.way, end.share)
+	var trucks: Dictionary = _boxes(world.trucks, int(end.truck), type, at, end.way, end.share, -1)
+	var vehicles: Dictionary = _boxes(world.vehicles, int(end.get("vehicle", -1)), type, at, end.way, end.share,
+			-2 - bomb.launcher)
 	var jets: Dictionary = {}
 	var reach: float = type.edge * maxf(type.up_share, 1.0)
 	for j in world.jets.size():
@@ -109,11 +111,14 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 
 ## Hands each box (a truck's or a vehicle's) its damage from a burst at `at`,
 ## `share` of the way through the tick, with each box where it stood then:
-## the direct hit for the one struck, its distance's share for the rest.
-## Returns {index: damage} for those it hurt.
-static func _boxes(boxes: Array, struck: int, type: RefCounted, at: Vector3, way: Vector3, share: float) -> Dictionary:
+## the direct hit for the one struck, its distance's share for the rest. The
+## box that fired it (`own`, or -1) is never hurt by it. Returns {index:
+## damage} for those it hurt.
+static func _boxes(boxes: Array, struck: int, type: RefCounted, at: Vector3, way: Vector3, share: float, own: int) -> Dictionary:
 	var given: Dictionary = {}
 	for k in boxes.size():
+		if k == own:
+			continue
 		var box: RefCounted = boxes[k]
 		var amount: float = type.direct_hit
 		if k != struck:
