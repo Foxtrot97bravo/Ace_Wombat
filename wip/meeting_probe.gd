@@ -56,7 +56,7 @@ func _initialize() -> void:
 				var column: RefCounted = columns[c]
 				var tank: RefCounted = column.vehicles[2]
 				line += "  side %d lost %d hope %.2f %s bounding %s contact %.0f tank1 z %.0f speed %.1f;" % [c, column.hope.lost,
-					column.hope.hope, "BROKEN" if column.broken else "", column.bounding, column.contact, tank.position.z, tank.speed]
+					column.hope.hope, "BROKEN" if column.broken else ("DUG IN" if column.dug_in else ""), column.bounding, column.contact, tank.position.z, tank.speed]
 			line += " shells in air %d" % world.bombs.size()
 			print(line)
 	var wall: float = (Time.get_ticks_usec() - started) / 1000000.0
