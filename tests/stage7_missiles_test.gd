@@ -179,6 +179,10 @@ static func _vertical_shot(airframe: String, endless_motor: bool) -> Dictionary:
 	var jet: RefCounted = world.jets[0]
 	jet.place(Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 500.0 * KMH, 0.0), Quaternion(Vector3.RIGHT, PI * 0.5))
 	jet.measure(world)
+	# No seeker: fired straight up, a heat-seeker would lock the sun (30° off
+	# vertical, inside its cone) and chase it. This test measures the
+	# missile's energy on its own line.
+	world.missile_types[jet.missile_type].seeker = ""
 	if endless_motor:
 		world.missile_types[jet.missile_type].boost_ticks = 1 << 40
 	var input := SimInput.new()

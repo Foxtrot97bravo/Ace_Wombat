@@ -12,6 +12,7 @@ const MissileType = preload("res://sim/bodies/missile_type.gd")
 const GunType = preload("res://sim/bodies/gun_type.gd")
 const Rounds = preload("res://sim/bodies/rounds.gd")
 const Fuse = preload("res://sim/bodies/fuse.gd")
+const Blast = preload("res://sim/bodies/blast.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const MISSILES_FILE: String = "res://data/missiles/missiles.json"
@@ -374,6 +375,7 @@ func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top
 		var how: int = Missile.End.HIT if fuse.dud else Missile.End.FUSE
 		var end: Dictionary = _ended(missile, how, from.lerp(to, fuse_at), fuse_at, fuse.jet, fuse.miss)
 		end["part"] = fuse.part
+		end["damage"] = _blast(missile, end, fuse.dud)
 		return end
 	if missile.out_of_energy():
 		return _ended(missile, Missile.End.OUT_OF_ENERGY, to, 1.0, -1, 0.0)
@@ -383,10 +385,10 @@ func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top
 ## The missile against every jet's hitboxes this tick: the first jet it
 ## strikes, or the first jet its armed proximity fuse goes off on. A strike sets
 ## off an armed warhead; unarmed, the missile is a dud. The fuse, armed since
-## before this tick, goes off the moment the missile stops closing on a jet, if
-## it's inside the outer edge then: never before that point and never after
+## before this tick, goes off at the closest point of the pass, if that's
+## inside the outer edge (fuse.gd): never before that point and never after
 ## it. A jet it is still closing on at the end of the tick is watched, so a
-## closing that stops right on the turn of the tick is caught next tick.
+## closest point right on the turn of the tick is caught next tick.
 ## Returns {} or {"at": fraction of the tick, "jet", "miss": metres from the
 ## jet's hitboxes, "part": the nearest part, "dud": an unarmed strike}.
 func _fuse_decision(missile: RefCounted, from: Vector3, to: Vector3, was_armed: bool) -> Dictionary:
@@ -412,6 +414,12 @@ func _fuse_decision(missile: RefCounted, from: Vector3, to: Vector3, was_armed: 
 			best = event
 	missile.fuse_watch = watch
 	return best
+
+
+## A burst's damage (blast.gd): {jet index: damage per part}. Tests swap in
+## controls here.
+func _blast(missile: RefCounted, end: Dictionary, dud: bool) -> Dictionary:
+	return Blast.burst(self, missile, end, _jet_from, _jet_from_orientation, dud)
 
 
 ## `share`: how far through the tick it ended, 0 to 1.

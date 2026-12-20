@@ -1,0 +1,10 @@
+{
+	"note": "What a missile's blast hands each part of a jet, by how far that part is from the burst: the True Star zones as game numbers (drafts). A direct hit is the part the missile touches; heavy shrapnel reaches heavy_within_m; the glancing rattle reaches the fuse's outer edge (fuse_outer_edge_m in missiles.json). Past that, nothing: outside the fuse is a clean miss. A dud is an unarmed missile that strikes a jet. Part strengths are in the airframe data; a part counts as hit once it has lost 20% (damage.json).",
+	"default": {
+		"direct_hit": 1000,
+		"heavy_within_m": 3.0,
+		"heavy": 100,
+		"glancing": 20,
+		"dud": 20
+	}
+}
