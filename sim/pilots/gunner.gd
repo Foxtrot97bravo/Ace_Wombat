@@ -98,7 +98,7 @@ func control(tick: int, drive: RefCounted) -> void:
 		drive.buttons &= ~DriveInput.FIRE
 		return
 	if tick % AIM_TICKS == 0:
-		_aim()
+		_aim(tick)
 	if not has_target:
 		drive.traverse = 0.0
 		drive.elevate = 0.0
@@ -123,8 +123,10 @@ func control(tick: int, drive: RefCounted) -> void:
 
 ## Picks the nearest enemy of the kind it hunts that the crew has spotted and
 ## has in sight, and works out the turret turn and gun lift that would put a
-## shot on it, leading it.
-func _aim() -> void:
+## shot on it, leading it. The crew last saw it up to a fifth of a second
+## ago, so it's carried on from where they saw it, the way it was going, by
+## the time since, before the lead.
+func _aim(tick: int) -> void:
 	var from: Vector3 = vehicle.gun_pivot()
 	var best: Dictionary = {}
 	var nearest: float = INF
@@ -145,14 +147,17 @@ func _aim() -> void:
 		return
 	if not vehicle.fires_shells:
 		_shot += 1
+	# Where it is now, from where and when the crew last saw it.
+	var age: float = maxf(0.0, (tick - int(best.get("tick", tick))) * SimConstants.DT)
+	var now_at: Vector3 = best.at + best.heading * age
 	# Where it will be when the shot gets there, from where the gun will
 	# have carried the shot: the target's motion less its own.
 	var relative: Vector3 = lead_for(best)
-	var target: Vector3 = best.at
+	var target: Vector3 = now_at
 	var t: float = 0.0
 	var lift: float = 0.0
 	for pass_number in LEAD_PASSES:
-		target = best.at + relative * t
+		target = now_at + relative * t
 		var solved: Vector2 = _lift_for(target - from, from.y)
 		lift = solved.x
 		t = solved.y
