@@ -198,23 +198,28 @@ func _step_missiles() -> void:
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
-		# Stage 8 radar notching: lock holds unless the target is side-on with terrain behind it.
+		# Stage 8 radar notching and hard turns.
 		if missile.target >= 0 and missile.type.seeker == "radar" and not missile.lock_lost:
 			var tgt: RefCounted = jets[missile.target]
-			var to_tgt: Vector3 = tgt.position - missile.position
-			var dist: float = to_tgt.length()
-			if dist > 1.0:
-				var look: Vector3 = to_tgt / dist
-				var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
-				var aspect: float = absf(vel_dir.dot(look))
-				# Side-on is aspect near 0. Check terrain behind the target along the look direction.
-				if aspect < 0.25:
-					var behind: Vector3 = tgt.position + look * 1200.0
-					var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
-					var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
-					if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
-						missile.lock_lost = true
-						missile.target = -1
+			# Hard turn: high angular rate breaks radar lock.
+			if tgt.angular_velocity.length() > 1.6:
+				missile.lock_lost = true
+				missile.target = -1
+			else:
+				var to_tgt: Vector3 = tgt.position - missile.position
+				var dist: float = to_tgt.length()
+				if dist > 1.0:
+					var look: Vector3 = to_tgt / dist
+					var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
+					var aspect: float = absf(vel_dir.dot(look))
+					# Side-on is aspect near 0. Check terrain behind the target along the look direction.
+					if aspect < 0.25:
+						var behind: Vector3 = tgt.position + look * 1200.0
+						var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
+						var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
+						if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
+							missile.lock_lost = true
+							missile.target = -1
 		# Stage 8: pick the highest-heat (or best radar) target in the seeker cone.
 		# Heat-seekers also consider the sun. Lock is lost for good outside the cone
 		# (handled in the missile).
