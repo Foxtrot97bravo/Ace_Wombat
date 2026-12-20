@@ -425,8 +425,17 @@ func _launch_from(index: int, jet: RefCounted) -> void:
 	var at: Vector3 = jet.world_point(rail)
 	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(rail - jet.center_of_mass)
 	var kick: Vector3 = jet.orientation * Vector3(0.0, -type.ejection_speed, 0.0)
-	launch_missile(jet.missile_type, index, at, jet.velocity + spin + kick, jet.orientation * Vector3.FORWARD)
-
+		var m: RefCounted = launch_missile(jet.missile_type, index, at, jet.velocity + spin + kick, jet.orientation * Vector3.FORWARD)
+	if m != null:
+		var dir: Vector3 = (jet.orientation * Vector3.FORWARD).normalized()
+		for j in jets.size():
+			if j == index or jets[j].crashed:
+				continue
+			var to: Vector3 = jets[j].position - at
+			var d: float = to.length()
+			if d > 1.0 and d < 8000.0 and dir.dot(to / d) > 0.85:
+				jets[j].launch_warning = true
+				break
 
 func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 	var t: float = terrain.first_hit(p0, p1, clearance)
