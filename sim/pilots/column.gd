@@ -33,6 +33,8 @@ extends RefCounted
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
+const Gunner = preload("res://sim/pilots/gunner.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its front tank moving up a bound, or its rear tank
@@ -63,6 +65,9 @@ var sights: Array = []
 var hope: RefCounted = null
 var broken: bool = false
 var ticks: int = 0
+## Each vehicle's gunner (gunner.gd), or null for one with no gun or a
+## column whose guns aren't manned.
+var gunners: Array = []
 var _line: RefCounted = RoadDriver.new()
 
 
@@ -113,6 +118,22 @@ func give_hope(hope_numbers: Dictionary, unit_seed: int, script: GDScript = Hope
 		sight.strike_m = float(hope_numbers.strike_m)
 
 
+## Puts a gunner on every gun in the column (gunner.gd), laying through that
+## vehicle's crew's sight: a shell gun with its shell type, a round gun with
+## its gun type, from the lists of types the vehicles name.
+func man_guns(shell_types: Array, round_types: Array, salt: int) -> void:
+	gunners = []
+	for i in vehicles.size():
+		var vehicle: RefCounted = vehicles[i]
+		if not vehicle.has_gun:
+			gunners.append(null)
+			continue
+		var gunner: RefCounted = Gunner.new()
+		gunner.take_post(vehicle, sights[i], shell_types[vehicle.shell_type] if vehicle.fires_shells else null,
+				null if vehicle.fires_shells else round_types[vehicle.gun_type], salt + i)
+		gunners.append(gunner)
+
+
 ## Whether its crews are still fighting: not once it has broken.
 func fighting() -> bool:
 	return not broken
@@ -126,9 +147,9 @@ func report_contact(along: float) -> void:
 ## Every crew looks out through its sight, and the column hears of every
 ## enemy vehicle any of them has spotted, where it lies along the route.
 ## Given hope, it takes in what they saw and heard, and runs once it breaks.
-## This is the column's only way to the world; call it every tick.
+## It keeps the world's time by its crews'. This is the column's only way to
+## the world; call it every tick.
 func look(world: RefCounted) -> void:
-	ticks += 1
 	var looked: bool = false
 	for i in vehicles.size():
 		if vehicles[i].wrecked:
@@ -138,6 +159,7 @@ func look(world: RefCounted) -> void:
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
+		ticks = sights[i].now
 	if hope != null and not broken and hope.update(ticks, vehicles, sights, looked):
 		_run_home()
 
@@ -149,11 +171,33 @@ func scouts_lost() -> bool:
 	return true
 
 
-## Works out every driver's controls for this tick. Returns one DriveInput per
-## vehicle, in order.
+## Works out every driver's controls for this tick, and its gunners' while it
+## fights. Returns one DriveInput per vehicle, in order.
 func control() -> Array:
-	if broken:
-		return _run()
+	var drives: Array = _run() if broken else _march()
+	_lay_guns(drives)
+	return drives
+
+
+## Its gunners lay and fire while it fights; once it doesn't, its guns are
+## left still.
+func _lay_guns(drives: Array) -> void:
+	if gunners.is_empty():
+		return
+	var fight: bool = fighting()
+	for i in vehicles.size():
+		if gunners[i] == null:
+			continue
+		if fight and not vehicles[i].wrecked:
+			gunners[i].control(ticks, drives[i])
+		else:
+			drives[i].traverse = 0.0
+			drives[i].elevate = 0.0
+			drives[i].buttons &= ~DriveInput.FIRE
+
+
+## The drivers' controls on the march.
+func _march() -> Array:
 	var lost: bool = scouts_lost()
 	var march: float = float(numbers.feeling_kmh if lost else numbers.march_kmh) / 3.6
 	# The scouts pull off once they know where the enemy is.
