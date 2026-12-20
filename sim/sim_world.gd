@@ -584,12 +584,27 @@ func _drop_from(index: int, jet: RefCounted, pylon: int, store_id: String) -> vo
 
 
 ## A rocket out of the pod on one of a jet's pylons: at the pod, with the
-## jet's velocity there, its spin included, pointing along the jet's nose.
+## jet's velocity there, its spin included, pointing along the jet's nose,
+## both turned a little by the rocket's own spread.
 func _fire_from_pod(index: int, jet: RefCounted, pylon: int, rocket_id: String) -> void:
 	var at: Vector3 = jet.pylons[pylon].position
 	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(at - jet.center_of_mass)
-	fire_rocket(rocket_type_index(rocket_id), index, jet.world_point(at), jet.velocity + spin,
-		jet.orientation * Vector3.FORWARD)
+	var type_index: int = rocket_type_index(rocket_id)
+	# No two rockets leave quite alike: each leaves turned a little off the
+	# nose, its line and its velocity alike, so a ripple spreads over an area.
+	var nose: Vector3 = jet.orientation * Vector3.FORWARD
+	var off: Vector2 = _rocket_spread(rocket_types[type_index], next_rocket_id)
+	var line: Vector3 = jet.orientation * Vector3(off.x, off.y, -1.0).normalized()
+	var turn: Quaternion = Quaternion(nose, line) if off != Vector2.ZERO else Quaternion.IDENTITY
+	fire_rocket(type_index, index, jet.world_point(at), turn * (jet.velocity + spin), line)
+
+
+## How far the rocket that's about to be fired (`rocket_id`) leaves turned off
+## the nose, radians right and up (rocket.gd). Tests swap in controls here.
+func _rocket_spread(type: RefCounted, rocket_id: int) -> Vector2:
+	if type.dispersion <= 0.0:
+		return Vector2.ZERO
+	return Rocket.spread(rocket_id, type.dispersion)
 
 
 ## Every bomb, or every rocket, in flight, one tick. Its whole path this tick

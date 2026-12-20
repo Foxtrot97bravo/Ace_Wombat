@@ -1,5 +1,5 @@
 {
-	"note": "Rockets, fired from rocket pods (stores.json): game numbers (drafts; the True Star has none yet). A rocket leaves its pod pointing along the jet's nose and its motor pushes it along that line for motor_s, adding motor_adds_m_s of speed less what drag takes; then it coasts under gravity and drag through the air, like a bomb, until it strikes something. Drag is drag_area_m2 times the drag factor by Mach. Its blast is in blasts.json.",
+	"note": "Rockets, fired from rocket pods (stores.json): game numbers (drafts; the True Star has none yet). A rocket leaves its pod pointing along the jet's nose and its motor pushes it along that line for motor_s, adding motor_adds_m_s of speed less what drag takes; then it coasts under gravity and drag through the air, like a bomb, until it strikes something. Drag is drag_area_m2 times the drag factor by Mach. No two rockets leave quite alike, so a ripple spreads over an area: each rocket leaves its pod turned a little off the nose, at random, one standard deviation of dispersion_mrad in milliradians, drawn from the rocket's own number so a replay spreads them the same (half a ripple lands within about 1.18 times that of where it was aimed; real Hydra 70 rockets spread about 29 mrad that way). Its blast is in blasts.json.",
 	"rocket": {
 		"name": "Rocket",
 		"mass_kg": 10,
@@ -13,6 +13,7 @@
 			[3.0, 0.5]
 		],
 		"motor_s": 1.0,
-		"motor_adds_m_s": 550
+		"motor_adds_m_s": 550,
+		"dispersion_mrad": 12.0
 	}
 }

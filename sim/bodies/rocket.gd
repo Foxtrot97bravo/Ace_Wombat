@@ -1,9 +1,16 @@
 ## A rocket off a pod: a bomb with a motor. It leaves the pod pointing along
-## the jet's nose, and for its type's motor_ticks its motor pushes it along
-## that line (its axis) while gravity and drag work on it as on a bomb. Then
-## it coasts like a bomb until it strikes the ground, a structure or a truck
-## (sim_world.gd), never on a timer.
+## the jet's nose, turned a little off it by its own spread, and for its
+## type's motor_ticks its motor pushes it along that line (its axis) while
+## gravity and drag work on it as on a bomb. Then it coasts like a bomb until
+## it strikes the ground, a structure, a truck or a jet (sim_world.gd), never
+## on a timer.
 extends "res://sim/bodies/bomb.gd"
+
+const GunType = preload("res://sim/bodies/gun_type.gd")
+
+## Rockets draw their spread the way rounds do (gun_type.gd), from their own
+## number, offset so rocket 5 and round 5 don't spread alike.
+const SPREAD_SALT: int = 1 << 30
 
 ## The way it pointed leaving the pod, which its motor pushes along.
 var axis := Vector3.FORWARD
@@ -46,3 +53,10 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	axis = Vector3(src[at], src[at + 1], src[at + 2])
 	burn = int(src[at + 3])
 	return at + 4
+
+
+## How far a rocket leaves its pod turned off the nose, radians right and up:
+## a Gaussian spread of `sigma`, drawn from the rocket's number alone so a
+## replay spreads every rocket the same.
+static func spread(rocket_id: int, sigma: float) -> Vector2:
+	return GunType.spread(rocket_id + SPREAD_SALT, sigma)

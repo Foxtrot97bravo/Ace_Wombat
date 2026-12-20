@@ -19,6 +19,9 @@ var drag_mach: RefCounted
 ## along the line the rocket left its pod on. A bomb has none.
 var motor_ticks: int = 0
 var motor_push: float = 0.0
+## How far a rocket leaves its pod turned off the nose, at random: one
+## standard deviation, radians. A bomb has none.
+var dispersion: float = 0.0
 ## The blast. A truck or jet part the bomb or rocket strikes takes the direct
 ## hit. Everything within full_within m of the burst takes the full blast;
 ## past that the damage falls off in a straight line to nothing at edge m.
@@ -44,6 +47,7 @@ func configure(store_id: String, store: Dictionary, blast: Dictionary) -> RefCou
 	var burn_s: float = float(store.get("motor_s", 0.0))
 	motor_ticks = roundi(burn_s * SimConstants.TICK_RATE)
 	motor_push = float(store.get("motor_adds_m_s", 0.0)) / burn_s if burn_s > 0.0 else 0.0
+	dispersion = float(store.get("dispersion_mrad", 0.0)) * 0.001
 	direct_hit = float(blast.get("direct_hit", 0.0))
 	full_within = float(blast.get("full_within_m", 0.0))
 	full = float(blast.get("full", 0.0))

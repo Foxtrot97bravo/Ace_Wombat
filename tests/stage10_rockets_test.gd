@@ -16,6 +16,7 @@ const JetFactory = preload("res://sim/jet_factory.gd")
 const Jet = preload("res://sim/bodies/jet.gd")
 const HitboxCheck = preload("res://tests/hitbox_check.gd")
 const PodDroppingJet = preload("res://tests/controls/pod_dropping_jet.gd")
+const PairedSpreadWorld = preload("res://tests/controls/paired_spread_world.gd")
 
 const STAGE: String = "Stage 10: Collision, fuses and damage"
 const TESTS: Array[String] = [
@@ -24,6 +25,7 @@ const TESTS: Array[String] = [
 	"test_rockets_throw_their_blast_forward",
 	"test_rocket_blasts_reach_jets_thrown_forward",
 	"test_release_button_skips_rocket_pods",
+	"test_rockets_spread",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -55,6 +57,10 @@ const AGREE_GAP_M: float = 0.002
 const WAY_AGREE_DEG: float = 0.5
 ## Rocket bursts by passing jets.
 const JET_BURSTS: int = 40
+## Ripples for the spread test, and how many of their rockets are flown to
+## the ground against rockets with no spread.
+const SPREAD_RIPPLES: int = 40
+const SPREAD_LANDINGS: int = 60
 ## The ripple flights: 3 s, the button held for the first 1.5 s, or tapped
 ## (one tick pressed, two let go) for that long; saved and rewound at 0.5 s.
 const RIPPLE_TICKS: int = 3 * 120
@@ -338,9 +344,13 @@ static func _ripple(flats: Array, ripple: int = -1) -> Dictionary:
 				var pylon: int = 0 if r.position.distance_to(jet.world_point(jet.pylons[0].position)) < 0.5 else 1
 				var arm: Vector3 = jet.orientation * (jet.pylons[pylon].position - jet.center_of_mass)
 				var pod_velocity: Vector3 = jet.velocity + (jet.orientation * jet.angular_velocity).cross(arm)
+				# Its line and its velocity turned off the nose alike, by its
+				# own spread: no more than 5 standard deviations.
+				var nose: Vector3 = jet.orientation * Vector3.FORWARD
+				var turn := Quaternion(nose, r.axis)
 				out.placed = out.placed and r.position.distance_to(jet.position + arm) < 0.0001 \
-						and r.velocity.distance_to(pod_velocity) < 0.001 \
-						and r.axis.distance_to(jet.orientation * Vector3.FORWARD) < 0.00001
+						and r.velocity.distance_to(turn * pod_velocity) < 0.001 \
+						and r.axis.angle_to(nose) <= 5.0 * r.type.dispersion + 0.00001
 	out["mass"] = jet.mass
 	out["end"] = world.snapshot()
 	return out
@@ -350,7 +360,8 @@ static func _ripple(flats: Array, ripple: int = -1) -> Dictionary:
 ## holding the rocket button fires a pair at once and another every 0.1 s
 ## (the pods' ripple time) until both pods' 7 are gone, then nothing more;
 ## tapping it fires no faster. Each rocket leaves from its pod at the jet's
-## velocity there, pointing along the nose, and the jet gets lighter by just
+## velocity there and pointing along the nose, both turned alike by the
+## rocket's own spread (Rockets spread below), and the jet gets lighter by just
 ## the mass of the rockets that left it. Replayed from its inputs the flight ends
 ## identical to the bit, and rewound with rockets in the air it re-simulates
 ## exactly. Control: pods that fire every tick the button is held are caught.
@@ -383,7 +394,7 @@ func test_rocket_pods_ripple() -> Dictionary:
 		"detail": "a light fighter with a rocket pod under each wing: holding the button fired pairs on ticks %s and tapping it on ticks %s (wanted a pair every %d ticks until both pods' %d were gone: %s), %s; the jet got %.0f kg lighter (wanted %.0f, the mass of the rockets that left it); replayed from its inputs it ended %s, and rewound at 0.5 s with %d rockets in the air it re-simulated %s; control: pods that fire every tick the button is held fired on ticks %s, %s" % [
 			str(held.shots.map(func(x: Array) -> int: return x[0])), str(tapped.shots.map(func(x: Array) -> int: return x[0])),
 			roundi(float(pod.ripple_s) * 120.0), int(pod.rockets), "right" if held.shots == wanted and tapped.shots == wanted else "WRONG",
-			"each from its pod at the jet's velocity there, pointing along the nose" if held.placed and tapped.placed else "NOT from the pods as they should",
+			"each from its pod at the jet's velocity there and pointing along the nose, both turned alike by its own spread" if held.placed and tapped.placed else "NOT from the pods as they should",
 			full_mass - held.mass, lighter, "identical to the bit" if same else "DIFFERENT", held.falling_at_middle,
 			"exactly" if rewind_same else "DIFFERENTLY", str(fast.shots.map(func(x: Array) -> int: return x[0])),
 			"and was caught" if caught else "and was NOT caught"],
@@ -724,4 +735,191 @@ func test_release_button_skips_rocket_pods() -> Dictionary:
 		"detail": "a light fighter with a rocket pod under each wing and a heavy bomb on the centreline pressed the release button twice: it let go of %s (wanted only the centreline bomb, on the first press: %s), and its pods kept %s rockets (wanted %d each); control: a release button that lets go of whatever is next let go of %s, and was %s" % [
 			str(ours.let_go), "right" if ours.let_go == wanted else "WRONG", str(ours.left.slice(0, 2)), full,
 			str(control.let_go), "caught" if caught else "NOT caught"],
+	}
+
+
+## Ripples for the spread test, each from its own seed: a light fighter with a
+## rocket pod under each wing at 1,500 m, 400 to 1,000 km/h, level or diving
+## up to 40°, rolled up to 60° either way, holding the rocket button until
+## both pods are empty, its rockets numbered from a block of their own.
+## Returns each rocket as it left: how far its line was
+## turned off the nose, right and up in the jet's axes (radians), whether its
+## velocity was turned alike, its pair (both rockets of a tick), and where it
+## landed against where a rocket with no spread fired at the same moment
+## would have.
+static func _spread_ripple(index: int, world_script: GDScript = SimWorld, tune: Callable = Callable()) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([SEED, "spread", index])
+	var speed: float = rng.randf_range(400.0, 1000.0) * KMH
+	var dive: float = rng.randf_range(0.0, deg_to_rad(40.0))
+	var heading: float = rng.randf_range(-PI, PI)
+	var bank: float = rng.randf_range(-deg_to_rad(60.0), deg_to_rad(60.0))
+	var world: RefCounted = world_script.new()
+	world.terrain.make_flat(0.0)
+	var jet: RefCounted = JetFactory.create("light_fighter")
+	jet.load_store(0, "rocket_pod")
+	jet.load_store(1, "rocket_pod")
+	var forward := Vector3(sin(heading), 0.0, -cos(heading))
+	var turn: Quaternion = Quaternion(Vector3.UP, -heading) * Quaternion(Vector3.RIGHT, -dive) * Quaternion(Vector3.BACK, -bank)
+	jet.place(Vector3(0.0, 1500.0, 0.0), (turn * Vector3.FORWARD) * speed, turn)
+	jet.core_spool = 1.0
+	world.add_jet(jet)
+	jet.measure(world)
+	var type_index: int = world.rocket_type_index("rocket")
+	if tune.is_valid():
+		tune.call(world.rocket_types[type_index])
+	# A rocket's spread comes from its number, so each ripple's rockets are
+	# numbered from a block of their own, as later ripples in a match are.
+	world.next_rocket_id = index * 1009
+	var input := SimInput.new()
+	input.throttle = 1.0
+	input.buttons = Jet.BUTTON_FIRE_ROCKETS
+	var out: Array = []
+	for i in RIPPLE_TICKS:
+		var before: int = world.next_rocket_id
+		world.step([input])
+		var fired: Array = world.rockets.slice(world.rockets.size() - (world.next_rocket_id - before))
+		for r in fired:
+			var nose: Vector3 = jet.orientation * Vector3.FORWARD
+			var local: Vector3 = jet.orientation.inverse() * r.axis
+			var off := Vector2(atan2(local.x, -local.z), atan2(local.y, -local.z))
+			var arm: Vector3 = jet.orientation * (jet.pylons[0 if r.position.distance_to(jet.world_point(jet.pylons[0].position)) < 0.5 else 1].position - jet.center_of_mass)
+			var pod_velocity: Vector3 = jet.velocity + (jet.orientation * jet.angular_velocity).cross(arm)
+			var alike: bool = r.velocity.distance_to(Quaternion(nose, r.axis) * pod_velocity) < 0.001
+			out.append({"off": off, "alike": alike, "ripple": index, "tick": i, "id": r.id, "at": r.position,
+				"velocity": r.velocity, "axis": r.axis, "pod_velocity": pod_velocity, "nose": nose})
+	return out
+
+
+## Where a rocket lands, flown alone from its first state in calm air over flat
+## ground: the sim's own flight, which Rockets fly true checks.
+static func _landing(at: Vector3, velocity: Vector3, axis: Vector3) -> Vector3:
+	var world: RefCounted = SimWorld.new()
+	world.terrain.make_flat(0.0)
+	world.fire_rocket(world.rocket_type_index("rocket"), -1, at, velocity, axis)
+	for k in 120 * 60:
+		world.step([])
+		if not world.rocket_ends.is_empty():
+			return world.rocket_ends[0].at
+	return Vector3.INF
+
+
+## How a sample of rockets spread as they left their pods, against the rule:
+## right and up each a spread of `sigma` (one standard deviation, within
+## 10%), centred on the nose (within 3 standard errors), spread evenly all
+## round (each quarter round the nose within 4 standard deviations of its
+## share), half within 1.1774 standard deviations of the nose (within 10%),
+## none past 5, both rockets of a pair turned independently, and each one's
+## velocity turned with its line.
+static func _judge_spread(shots: Array, sigma: float) -> Dictionary:
+	var n: int = shots.size()
+	var out: Dictionary = {"passed": false, "count": n, "sd": Vector2.ZERO, "mean": Vector2.ZERO,
+		"mean_limit": 3.0 * sigma / sqrt(maxf(n, 1)), "quarters": [0, 0, 0, 0], "median": 0.0, "farthest": 0.0,
+		"pairs_alike": 0, "pairs": 0, "not_alike": 0}
+	if n == 0 or sigma <= 0.0:
+		return out
+	var sum := Vector2.ZERO
+	for shot in shots:
+		sum += shot.off
+	out.mean = sum / n
+	var square := Vector2.ZERO
+	var radii: Array = []
+	var by_tick: Dictionary = {}
+	for shot in shots:
+		var d: Vector2 = shot.off - out.mean
+		square += d * d
+		radii.append(shot.off.length())
+		out.farthest = maxf(out.farthest, shot.off.length())
+		out.quarters[posmod(floori(atan2(shot.off.y, shot.off.x) / (PI / 2.0)), 4)] += 1
+		if not shot.alike:
+			out.not_alike += 1
+		var key: String = "%d:%d" % [shot.ripple, shot.tick]
+		if not by_tick.has(key):
+			by_tick[key] = []
+		by_tick[key].append(shot.off)
+	out.sd = Vector2(sqrt(square.x / n), sqrt(square.y / n))
+	radii.sort()
+	out.median = radii[n / 2]
+	for key in by_tick:
+		var pair: Array = by_tick[key]
+		if pair.size() == 2:
+			out.pairs += 1
+			if (pair[0] as Vector2).distance_to(pair[1]) < 1e-7:
+				out.pairs_alike += 1
+	var share_sd: float = sqrt(n * 0.25 * 0.75)
+	var even: bool = true
+	for q in out.quarters:
+		even = even and absf(q - 0.25 * n) <= 4.0 * share_sd
+	out.passed = absf(out.sd.x - sigma) <= 0.1 * sigma and absf(out.sd.y - sigma) <= 0.1 * sigma \
+			and absf(out.mean.x) <= out.mean_limit and absf(out.mean.y) <= out.mean_limit and even \
+			and absf(out.median - 1.1774 * sigma) <= 0.1 * 1.1774 * sigma and out.farthest <= 5.0 * sigma \
+			and out.pairs_alike == 0 and out.not_alike == 0
+	return out
+
+
+## Where rockets landed against where the same rockets with no spread would
+## have, seen from where they were fired: the angle between the two landings
+## for a sample of SPREAD_LANDINGS, and how far apart they were.
+static func _landing_spread(shots: Array) -> Dictionary:
+	var angles: Array = []
+	var gaps: Array = []
+	var ranges: Array = []
+	var step: int = maxi(1, shots.size() / SPREAD_LANDINGS)
+	for k in range(0, shots.size(), step):
+		var shot: Dictionary = shots[k]
+		var landed: Vector3 = _landing(shot.at, shot.velocity, shot.axis)
+		var true_landing: Vector3 = _landing(shot.at, shot.pod_velocity, shot.nose)
+		if landed == Vector3.INF or true_landing == Vector3.INF:
+			continue
+		angles.append((landed - shot.at).angle_to(true_landing - shot.at))
+		gaps.append(landed.distance_to(true_landing))
+		ranges.append(shot.at.distance_to(true_landing))
+	angles.sort()
+	gaps.sort()
+	ranges.sort()
+	if angles.is_empty():
+		return {"median_angle": 0.0, "text": "none landed"}
+	return {"median_angle": angles[angles.size() / 2],
+		"text": "seen from where they were fired, half of %d flown to the ground %.1f to %.1f km away landed within %.1f mrad of where the same rockets with no spread would have (%.0f m at 1.5 km)" % [
+			angles.size(), ranges[0] / 1000.0, ranges[ranges.size() - 1] / 1000.0, angles[angles.size() / 2] * 1000.0,
+			angles[angles.size() / 2] * 1500.0]}
+
+
+## Rockets spread (not in the gate): no two rockets leave quite alike, so a
+## ripple spreads over an area. In 40 ripples (light fighter, 400 to 1,000
+## km/h, level or diving, banked), 560 rockets left their pods turned off the
+## nose at random as _judge_spread says: right and up each a spread of the
+## data's dispersion, centred on the nose, evenly all round, half within 1.18
+## of it, none past 5, both rockets of a pair independently, and each one's
+## velocity turned with its line. Where a sample of them land is reported
+## against the same rockets with no spread. Controls: rockets with no spread,
+## and pairs that share one turn, are both caught.
+func test_rockets_spread() -> Dictionary:
+	var rocket: Dictionary = DataFiles.load_json(ROCKETS_FILE)["rocket"]
+	var sigma: float = float(rocket.get("dispersion_mrad", 0.0)) * 0.001
+	var shots: Array = []
+	for i in SPREAD_RIPPLES:
+		shots.append_array(_spread_ripple(i))
+	var judged: Dictionary = _judge_spread(shots, sigma)
+	var landing: Dictionary = _landing_spread(shots)
+	var flat: Array = []
+	for i in 4:
+		flat.append_array(_spread_ripple(i, SimWorld, func(t: RefCounted) -> void: t.dispersion = 0.0))
+	var none: Dictionary = _judge_spread(flat, sigma)
+	var paired: Array = []
+	for i in 4:
+		paired.append_array(_spread_ripple(i, PairedSpreadWorld))
+	var shared: Dictionary = _judge_spread(paired, sigma)
+	var caught: bool = not none.passed and not shared.passed and shared.pairs_alike > 0
+	return {
+		"name": "Rockets spread",
+		"passed": judged.passed and judged.count == SPREAD_RIPPLES * 14 and caught,
+		"detail": "in %d ripples (a light fighter at 400 to 1,000 km/h, level or diving up to 40°, banked up to 60°), %d rockets left their pods turned off the nose at random: one standard deviation %.1f mrad right and %.1f mrad up (the data's %.1f; limit 10%%), centred %.2f mrad right and %.2f up (limit %.2f), %s in the four quarters round the nose, half within %.1f mrad (wanted %.1f), the farthest %.1f mrad (limit %.1f); both rockets of a pair turned alike %d times in %d pairs; each one's velocity turned with its line (%d didn't); %s; controls: rockets with no spread %s, and pairs sharing one turn %s (%s)" % [
+			SPREAD_RIPPLES, judged.count, judged.sd.x * 1000.0, judged.sd.y * 1000.0, sigma * 1000.0,
+			judged.mean.x * 1000.0, judged.mean.y * 1000.0, judged.mean_limit * 1000.0, str(judged.quarters),
+			judged.median * 1000.0, 1.1774 * sigma * 1000.0, judged.farthest * 1000.0, 5.0 * sigma * 1000.0,
+			judged.pairs_alike, judged.pairs, judged.not_alike, landing.text,
+			"were caught" if not none.passed else "were NOT caught",
+			"were caught (%d of %d pairs alike)" % [shared.pairs_alike, shared.pairs] if not shared.passed else "were NOT caught",
+			"both caught" if caught else "NOT both caught"],
 	}
