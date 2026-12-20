@@ -23,7 +23,10 @@ enum End { NONE, HIT, FUSE, CRASH, OUT_OF_ENERGY }
 ## hardest turn it can make about an axis.
 enum Steer { HOLD_LINE, HARD_TURN }
 
-const STATE_SIZE: int = 21
+const STATE_SIZE: int = 22
+## The fuse can watch jets with an index below this (one bit each, exact in
+## the saved state).
+const WATCH_LIMIT: int = 52
 const GRAVITY := Vector3(0.0, -SimConstants.GRAVITY, 0.0)
 const SEA_LEVEL_DENSITY: float = 1.225
 ## How hard it steers back onto its line, per second of error.
@@ -57,6 +60,10 @@ var target: int = -1
 var lock_lost: bool = false
 var _world: RefCounted = null
 
+## Stage 10: the jets the armed fuse was still closing on, inside its outer
+## edge, at the end of the last tick: one bit per jet index (sim_world.gd).
+var fuse_watch: int = 0
+
 ## Whether it lost speed through the air over the last tick, and the wind it
 ## flew in: set by step() and read right after it, so they're never stale for
 ## the sim and needn't be saved.
@@ -82,6 +89,7 @@ func launch(missile_id: int, missile_type: RefCounted, index: int, from_jet: int
 	steer_axis = line.normalized()
 	target = -1
 	lock_lost = false
+	fuse_watch = 0
 	_slowing = false
 	_wind = Vector3.ZERO
 
@@ -272,8 +280,13 @@ func write_state(out: PackedFloat64Array) -> void:
 			1.0 if armed else 0.0, float(steer),
 			position.x, position.y, position.z, velocity.x, velocity.y, velocity.z,
 			launch_point.x, launch_point.y, launch_point.z, steer_axis.x, steer_axis.y, steer_axis.z,
-			float(target), 1.0 if lock_lost else 0.0]:
+			float(target), 1.0 if lock_lost else 0.0, float(fuse_watch)]:
 		out.append(value)
+
+
+## Whether the fuse was still closing on jet j at the end of the last tick.
+func watching(j: int) -> bool:
+	return j < WATCH_LIMIT and (fuse_watch >> j) & 1 == 1
 
 
 ## Reads the state write_state wrote. `type` must already be set.
@@ -291,4 +304,5 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	steer_axis = Vector3(src[offset + 16], src[offset + 17], src[offset + 18])
 	target = int(src[offset + 19])
 	lock_lost = src[offset + 20] != 0.0
+	fuse_watch = int(src[offset + 21])
 	return offset + STATE_SIZE

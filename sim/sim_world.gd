@@ -11,6 +11,7 @@ const Missile = preload("res://sim/bodies/missile.gd")
 const MissileType = preload("res://sim/bodies/missile_type.gd")
 const GunType = preload("res://sim/bodies/gun_type.gd")
 const Rounds = preload("res://sim/bodies/rounds.gd")
+const Fuse = preload("res://sim/bodies/fuse.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const MISSILES_FILE: String = "res://data/missiles/missiles.json"
@@ -353,34 +354,52 @@ func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top
 	var crash_at: float = -1.0
 	if minf(from.y, to.y) <= solid_top:
 		crash_at = _first_hit(from, to, 0.0)
-	# The proximity fuse, armed since before this tick: it fires at the closest
-	# point of approach to a jet when that's inside its outer edge. Until
-	# Stage 10's hitboxes, the distance is to the jet's centre of mass.
-	var fuse_at: float = -1.0
-	var fuse_jet: int = -1
-	var fuse_miss: float = 0.0
-	if was_armed and not jets.is_empty():
-		var edge: float = missile.type.fuse_radius
-		for j in jets.size():
-			var jet: RefCounted = jets[j]
-			if j == missile.launcher or jet.crashed:
-				continue
-			var r0: Vector3 = from - _jet_from[j]
-			var closing: Vector3 = (to - jet.position) - r0
-			var span: float = closing.length_squared()
-			var t: float = 0.0 if span == 0.0 else clampf(-r0.dot(closing) / span, 0.0, 1.0)
-			var miss: float = (r0 + closing * t).length()
-			if miss <= edge and (fuse_at < 0.0 or t < fuse_at):
-				fuse_at = t
-				fuse_jet = j
-				fuse_miss = miss
+	var fuse: Dictionary = _fuse_decision(missile, from, to, was_armed)
+	var fuse_at: float = fuse.get("at", -1.0)
 	if crash_at >= 0.0 and (fuse_at < 0.0 or crash_at <= fuse_at):
 		return _ended(missile, Missile.End.CRASH, from.lerp(to, crash_at), crash_at, -1, 0.0)
 	if fuse_at >= 0.0:
-		return _ended(missile, Missile.End.FUSE, from.lerp(to, fuse_at), fuse_at, fuse_jet, fuse_miss)
+		var how: int = Missile.End.HIT if fuse.dud else Missile.End.FUSE
+		var end: Dictionary = _ended(missile, how, from.lerp(to, fuse_at), fuse_at, fuse.jet, fuse.miss)
+		end["part"] = fuse.part
+		return end
 	if missile.out_of_energy():
 		return _ended(missile, Missile.End.OUT_OF_ENERGY, to, 1.0, -1, 0.0)
 	return null
+
+
+## The missile against every jet's hitboxes this tick: the first jet it
+## strikes, or the first jet its armed proximity fuse goes off on. A strike sets
+## off an armed warhead; unarmed, the missile is a dud. The fuse, armed since
+## before this tick, goes off the moment the missile stops closing on a jet, if
+## it's inside the outer edge then: never before that point and never after
+## it. A jet it is still closing on at the end of the tick is watched, so a
+## closing that stops right on the turn of the tick is caught next tick.
+## Returns {} or {"at": fraction of the tick, "jet", "miss": metres from the
+## jet's hitboxes, "part": the nearest part, "dud": an unarmed strike}.
+func _fuse_decision(missile: RefCounted, from: Vector3, to: Vector3, was_armed: bool) -> Dictionary:
+	var best: Dictionary = {}
+	var watch: int = 0
+	var edge: float = missile.type.fuse_radius
+	for j in jets.size():
+		var jet: RefCounted = jets[j]
+		if j == missile.launcher or jet.crashed:
+			continue
+		var near_pass: Dictionary = Fuse.pass_on(jet, from, to, _jet_from[j], _jet_from_orientation[j], edge,
+			was_armed and missile.watching(j))
+		if near_pass.is_empty():
+			continue
+		var event: Dictionary = {}
+		if was_armed and near_pass.burst >= 0.0:
+			event = {"at": near_pass.burst, "jet": j, "miss": near_pass.miss, "part": near_pass.part, "dud": false}
+		if near_pass.contact >= 0.0 and (event.is_empty() or near_pass.contact < event.at):
+			event = {"at": near_pass.contact, "jet": j, "miss": 0.0, "part": near_pass.contact_part, "dud": not was_armed}
+		if was_armed and near_pass.watch and j < Missile.WATCH_LIMIT:
+			watch |= 1 << j
+		if not event.is_empty() and (best.is_empty() or event.at < best.at):
+			best = event
+	missile.fuse_watch = watch
+	return best
 
 
 ## `share`: how far through the tick it ended, 0 to 1.

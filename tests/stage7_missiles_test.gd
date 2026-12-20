@@ -19,6 +19,7 @@ const Missile = preload("res://sim/bodies/missile.gd")
 const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const SeaLevelAirMissile = preload("res://tests/controls/sea_level_air_missile.gd")
 const TimedMissile = preload("res://tests/controls/timed_missile.gd")
+const HitboxCheck = preload("res://tests/hitbox_check.gd")
 const TrickleReloadJet = preload("res://tests/controls/trickle_reload_jet.gd")
 const WindDeafMissile = preload("res://tests/controls/wind_deaf_missile.gd")
 
@@ -67,6 +68,9 @@ const PATIENCE_TICKS: int = 120 * 600
 const LATE_PRESS: int = 120 * 58
 ## How long the free launches are watched every tick for their fuses arming.
 const ARMING_WATCH_TICKS: int = 120 * 20
+## How finely the aimed shots step through each tick near the target to find
+## their closest point to its hitboxes.
+const HITBOX_STEPS: int = 16
 ## The replay test's flight is 60 s; it rewinds to the middle.
 const HALF_FLIGHT: int = 120 * 30
 ## The wind test: a steady crosswind at every height, and how long it watches.
@@ -398,7 +402,7 @@ static func _run_until_all_end(world: RefCounted, out: Dictionary) -> void:
 	while not world.missiles.is_empty() and ticks < PATIENCE_TICKS:
 		var before: Dictionary = {}
 		for j in world.jets.size():
-			before[j] = world.jets[j].position
+			before[j] = [world.jets[j].position, world.jets[j].orientation]
 		world.step([])
 		ticks += 1
 		# Every missile here left the rail on the first tick, and all of them
@@ -421,9 +425,11 @@ static func _run_until_all_end(world: RefCounted, out: Dictionary) -> void:
 
 ## Checks one ending against the world, independently of the sim's own
 ## reason: a crash must be at the ground or a structure; a fuse must be armed
-## and inside its outer edge of a jet; out of energy must have its motor out,
-## be too slow to turn 1 G, and have lost height and speed over its last tick.
-## Returns what was checked.
+## and inside its outer edge of a jet's hitboxes; a strike by an unarmed
+## missile (a dud) must be on a jet's hitboxes, short of the arming distance;
+## out of energy must have its motor out, be too slow to turn 1 G, and have
+## lost height and speed over its last tick. `jets_before`: each jet's
+## [position, orientation] at the start of the tick. Returns what was checked.
 static func _check_end(world: RefCounted, end: Dictionary, jets_before: Dictionary) -> Dictionary:
 	var missile: RefCounted = end.missile
 	var how: int = end.how
@@ -432,11 +438,16 @@ static func _check_end(world: RefCounted, end: Dictionary, jets_before: Dictiona
 		Missile.End.CRASH:
 			var way: Vector3 = missile.velocity.normalized()
 			verified = world._first_hit(end.at - way, end.at + way, 0.0) >= 0.0
-		Missile.End.FUSE:
+		Missile.End.FUSE, Missile.End.HIT:
 			var jet: RefCounted = world.jets[end.jet]
-			var jet_at: Vector3 = (jets_before[end.jet] as Vector3).lerp(jet.position, end.share)
-			verified = end.at.distance_to(jet_at) <= missile.type.fuse_radius + 0.01 \
-				and end.from_launch >= missile.type.arming_distance - 0.01
+			var was: Array = jets_before[end.jet]
+			var gap: float = HitboxCheck.distance(jet, end.at, (was[0] as Vector3).lerp(jet.position, end.share),
+				(was[1] as Quaternion).slerp(jet.orientation, end.share))
+			if how == Missile.End.FUSE:
+				verified = gap <= missile.type.fuse_radius + 0.01 and end.from_launch >= missile.type.arming_distance - 0.01
+			else:
+				var travel: float = (end.from_velocity as Vector3).length() * DT
+				verified = gap <= 0.01 and end.from_launch < missile.type.arming_distance + travel
 		Missile.End.OUT_OF_ENERGY:
 			# Its turn limit, worked out here from its type's numbers. These
 			# launches fly in still air, so its speed over the ground is its
@@ -499,6 +510,7 @@ static func _shoot_at_target(shared: Dictionary, airframe: String, at: Vector3, 
 	_tune_type(lone.missile_types[lone_type], shared)
 	var kick: Vector3 = flight * Vector3(0.0, -lone.missile_types[lone_type].ejection_speed, 0.0)
 	var probe: RefCounted = lone.launch_missile(lone_type, -1, at, line * speed + kick, line)
+	_seeker_off(probe)
 	var meet_tick: int = 0
 	while probe.position.distance_to(at) < meet_at and meet_tick < 120 * 30:
 		lone.step([])
@@ -524,6 +536,7 @@ static func _shoot_at_target(shared: Dictionary, airframe: String, at: Vector3, 
 	var type_index: int = world.missile_type_index(type_id)
 	_tune_type(world.missile_types[type_index], shared)
 	var missile: RefCounted = world.launch_missile(type_index, -1, at, line * speed + kick, line)
+	_seeker_off(missile)
 	var closest: float = INF
 	var closest_from_launch: float = 0.0
 	var closest_armed: bool = false
@@ -531,21 +544,23 @@ static func _shoot_at_target(shared: Dictionary, airframe: String, at: Vector3, 
 	var seen_armed: bool = false
 	var ticks: int = 0
 	while not world.missiles.is_empty() and ticks < PATIENCE_TICKS:
-		var before: Dictionary = {0: target.position}
+		var before: Dictionary = {0: [target.position, target.orientation]}
 		var from: Vector3 = missile.position
 		var was_armed: bool = missile.armed
 		world.step([pilot.fly(target)])
 		ticks += 1
-		# The closest the missile came to the target this tick, along both paths.
-		var r0: Vector3 = from - before[0]
-		var closing: Vector3 = (missile.position - target.position) - r0
-		var span: float = closing.length_squared()
-		var t: float = 0.0 if span == 0.0 else clampf(-r0.dot(closing) / span, 0.0, 1.0)
-		var miss: float = (r0 + closing * t).length()
-		if miss < closest:
-			closest = miss
-			closest_from_launch = from.lerp(missile.position, t).distance_to(missile.launch_point)
-			closest_armed = was_armed
+		# The closest the missile came to the target's hitboxes this tick,
+		# along both paths, a step at a time.
+		if from.distance_to(before[0][0]) < 60.0 or missile.position.distance_to(target.position) < 60.0:
+			for i in HITBOX_STEPS + 1:
+				var u: float = float(i) / HITBOX_STEPS
+				var point: Vector3 = from.lerp(missile.position, u)
+				var miss: float = HitboxCheck.distance(target, point, (before[0][0] as Vector3).lerp(target.position, u),
+					(before[0][1] as Quaternion).slerp(target.orientation, u))
+				if miss < closest:
+					closest = miss
+					closest_from_launch = point.distance_to(missile.launch_point)
+					closest_armed = was_armed
 		if missile.armed and not seen_armed:
 			seen_armed = true
 			out.armed_at.append(missile.position.distance_to(missile.launch_point))
@@ -559,6 +574,13 @@ static func _shoot_at_target(shared: Dictionary, airframe: String, at: Vector3, 
 	out["pass"] = {"closest": closest, "from_launch": closest_from_launch, "armed": closest_armed, "fused": fused,
 		"meant": meet_at}
 	return out
+
+
+## Turns a missile's seeker off, so it holds its line: these shots test the
+## fuse and its arming distance, and aim themselves.
+static func _seeker_off(missile: RefCounted) -> void:
+	if "lock_lost" in missile:
+		missile.lock_lost = true
 
 
 static func _tune_type(type: RefCounted, shared: Dictionary) -> void:
@@ -624,7 +646,7 @@ func test_no_timers() -> Dictionary:
 	return {
 		"name": "No timers",
 		"passed": passed,
-		"detail": "in %d random launches (from 100 to 10,000 m over the test range, 300 to 1,600 km/h, climbing or diving up to 60°, %d of them at target jets), every missile ended and each ending checked out against the world: %d fused at a target, %d crashed into the ground or a structure, %d ran out of energy (motor out, too slow to hold itself up, losing height and speed), %d hit (hitboxes come in Stage 10); %d endings didn't check out and %d missiles never ended; the longest flight lasted %.1f s; control: a missile with a hidden 20 s timer reported running out of energy %d times when it hadn't (%s)" % [
+		"detail": "in %d random launches (from 100 to 10,000 m over the test range, 300 to 1,600 km/h, climbing or diving up to 60°, %d of them at target jets), every missile ended and each ending checked out against the world: %d fused at a target, %d crashed into the ground or a structure, %d ran out of energy (motor out, too slow to hold itself up, losing height and speed), %d struck a jet before arming (duds); %d endings didn't check out and %d missiles never ended; the longest flight lasted %.1f s; control: a missile with a hidden 20 s timer reported running out of energy %d times when it hadn't (%s)" % [
 			batch.launches, KNIFE_FIGHT_SHOTS + ARMED_SHOTS, counts.get(Missile.End.FUSE, 0),
 			counts.get(Missile.End.CRASH, 0), counts.get(Missile.End.OUT_OF_ENERGY, 0), counts.get(Missile.End.HIT, 0),
 			unverified, batch.unended, longest, control_unverified, "caught" if caught else "NOT caught"],
@@ -680,7 +702,7 @@ func test_knife_fight_range() -> Dictionary:
 	return {
 		"name": "Knife-fight range",
 		"passed": passed,
-		"detail": "in the same %d launches, %d fuses armed, the nearest %.1f m from where its missile left the rail (minimum arming distance %.0f m); %d missiles passed within 6 m of a target jet before flying %.0f m and %d of them fused; %d passed within 6 m beyond it and %d of them fused; control: fuses that arm at 100 m armed as near as %.1f m and fused on %d targets inside %.0f m (%s)" % [
+		"detail": "in the same %d launches, %d fuses armed, the nearest %.1f m from where its missile left the rail (minimum arming distance %.0f m); %d missiles passed within 6 m of a target jet's hitboxes before flying %.0f m and %d of them fused; %d passed within 6 m of one beyond it and %d of them fused; control: fuses that arm at 100 m armed as near as %.1f m and fused on %d targets inside %.0f m (%s)" % [
 			batch.launches, batch.armed_at.size(), nearest_arming, ARMING_DISTANCE_M, close_unarmed, ARMING_DISTANCE_M,
 			close_unarmed_fused, close_armed, close_armed_fused, control_nearest, control_fused_close, ARMING_DISTANCE_M,
 			"caught" if caught else "NOT caught"],
