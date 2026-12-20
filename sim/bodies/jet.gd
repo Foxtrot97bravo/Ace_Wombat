@@ -1263,5 +1263,15 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 ## Burning damage (when it exists) will add more. Idle is low, full afterburner is high.
 func heat() -> float:
 	var base: float = 0.2 + core_spool * 0.5 + afterburner * 1.5
-	# Future: if the jet is on fire from damage, add more heat here.
-	return base
+	# Burning jets are hotter. Engine damage and overall structure loss add heat.
+	var damage_heat: float = 0.0
+	if structure.size() >= 2:
+		# Engine (index 1) damage adds the most heat
+		var engine_lost: float = part_strength[1] - structure[1]
+		damage_heat += engine_lost / part_strength[1] * 2.0
+		# Any other part damage adds a little
+		for i in structure.size():
+			if i != 1:
+				var lost: float = part_strength[i] - structure[i]
+				damage_heat += lost / part_strength[i] * 0.4
+	return base + damage_heat
