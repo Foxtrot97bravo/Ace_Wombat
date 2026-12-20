@@ -164,6 +164,9 @@ func _aim(tick: int) -> void:
 	flight_time = t
 	aimed_at = target
 	in_reach = from.distance_to(target) <= reach
+	# TEMP DEBUG: remove after anti-air lead diagnosis
+	if hunts == "jet" and tick % 120 == 0:
+		print("AA_DEBUG tick=%d rel_vel=%s tof=%.3f aim=%s now=%s" % [tick, relative, t, target, now_at])
 	var level := Vector3(target.x - from.x, 0.0, target.z - from.z)
 	var way: Vector3 = level.normalized() * cos(lift) + Vector3.UP * sin(lift) if level.length() > 1e-6 else Vector3.UP
 	var local: Vector3 = vehicle.orientation().inverse() * way
