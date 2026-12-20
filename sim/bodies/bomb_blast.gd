@@ -1,6 +1,7 @@
 ## A bomb's or rocket's blast: what it hands each truck and each part of
 ## every jet near where it burst, by distance, in its type's game numbers
-## (res://data/stores/blasts.json). The truck it struck takes the direct hit.
+## (res://data/stores/blasts.json). The truck or jet part it struck takes the
+## direct hit.
 ## Everything within full_within m takes the full blast; past that the damage
 ## falls off in a straight line to nothing at the edge. The blast has a shape.
 ## A bomb's spreads up and out from where it burst: anything above the burst
@@ -99,10 +100,11 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 		var turn: Quaternion = (from_orientations[j] as Quaternion).slerp(jet.orientation, end.share)
 		var d: PackedFloat64Array = jet.hitboxes.part_distances(turn.inverse() * (at - place) + jet.center_of_mass)
 		var stretch: float = jet_stretch(place - at, type.up_share) * back_stretch(place - at, end.way, type.back_share)
+		var struck: int = int(end.part) if j == int(end.get("jet", -1)) else -1
 		var given := PackedFloat64Array()
 		var any: bool = false
 		for part in d.size():
-			var amount: float = at_distance(type, d[part] * stretch)
+			var amount: float = type.direct_hit if part == struck else at_distance(type, d[part] * stretch)
 			given.append(amount)
 			if amount > 0.0:
 				jet.take_hit(part, amount)

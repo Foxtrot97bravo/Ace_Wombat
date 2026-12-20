@@ -615,7 +615,9 @@ func _step_falling(bodies: Array, ends: Array) -> Array:
 ## Whether a bomb or rocket that moved from `from` this tick struck
 ## something: null, or how it ended {"bomb": it, "id", "launcher", "tick",
 ## "share": how far through the tick, "at": where it burst, "way": the way it
-## was going, "truck": the truck it struck, or -1}.
+## was going, "truck": the truck it struck, or -1, "jet" and "part": the jet
+## and part it struck, or -1}. Whichever it touches first along the tick's
+## path counts: the ground or a structure, a truck, or a jet.
 func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	var to: Vector3 = bomb.position
 	var hit: float = -1.0
@@ -633,12 +635,36 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 		if t >= 0.0 and (hit < 0.0 or t <= hit):
 			hit = t
 			struck = k
+	var on_jet: Vector3 = _jet_strike(bomb, from, to)
+	if on_jet.x >= 0.0 and (hit < 0.0 or on_jet.x <= hit):
+		hit = on_jet.x
+		struck = -1
+	else:
+		on_jet = Vector3(-1.0, -1.0, -1.0)
 	if hit < 0.0:
 		return null
 	var end: Dictionary = {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
-		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck}
+		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck, "jet": int(on_jet.y),
+		"part": int(on_jet.z)}
 	end["damage"] = _bomb_blast(bomb, end)
 	return end
+
+
+## Where a bomb's or rocket's path this tick, from `from` to `to`, first meets
+## a jet's hitboxes, with every jet moving as it did this tick (the swept
+## check rounds use, rounds.gd): Vector3(fraction of the tick, jet, part), or
+## (-1, -1, -1). Its own launcher and crashed jets are passed through. Tests
+## swap in controls here.
+func _jet_strike(bomb: RefCounted, from: Vector3, to: Vector3) -> Vector3:
+	var best := Vector3(-1.0, -1.0, -1.0)
+	for j in jets.size():
+		var jet: RefCounted = jets[j]
+		if j == bomb.launcher or jet.crashed:
+			continue
+		var hit: Vector2 = Rounds.hit_on(jet, from, to, _jet_from[j], _jet_from_orientation[j])
+		if hit.x >= 0.0 and (best.x < 0.0 or hit.x < best.x):
+			best = Vector3(hit.x, float(j), hit.y)
+	return best
 
 
 ## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage}, "jets":
