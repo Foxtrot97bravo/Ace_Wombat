@@ -1,0 +1,137 @@
+## A base's command (Prototype missions: Front Line): it sends its troops out
+## in waves, battalion after battalion, one down each of its routes every so
+## often (res://data/ground/waves.json). Each battalion is formed at the
+## start of its road in marching order and becomes a column (column.gd) with
+## its crews' sights, its hope and its gunners. Its side's troops get better
+## as the war goes: every so often the battalions it sends come a level up,
+## their crews spotting sooner and seeing farther.
+##
+## The command puts its battalions into the world and gathers their crews'
+## looks and their controls each tick; it never moves a vehicle any other
+## way. A battalion it sent stays its own to the end, broken, dug in or gone.
+##
+## Not yet in the world's state: a replay or rewind of a match needs the
+## world to make the same battalions at the same ticks (Bases and the win).
+extends RefCounted
+
+const Column = preload("res://sim/pilots/column.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
+
+## Its side, and its routes: each a road's points as [x, z], run from the
+## end it drives from.
+var side: int = 0
+var routes: Array = []
+var numbers: Dictionary = {}
+var march: Dictionary = {}
+var sight_numbers: Dictionary = {}
+var hope_numbers: Dictionary = {}
+## Every battalion it has sent, in order, with each one's vehicles' places in
+## the world, the route it took and its level.
+var columns: Array = []
+var indices: Array = []
+var route_of: Array = []
+var level_of: Array = []
+## How many waves it has sent, and when the next is due (a world tick).
+var waves: int = 0
+var next_tick: int = 0
+## A script for its columns, for tests.
+var column_script: GDScript = Column
+
+
+## Takes command of a base in the wave numbers, on a map (its roads), with
+## the march, sight and hope numbers its battalions use.
+func configure(base: String, wave_numbers: Dictionary, map: Dictionary, march_numbers: Dictionary,
+		sights: Dictionary, hope: Dictionary) -> RefCounted:
+	numbers = wave_numbers
+	march = march_numbers
+	sight_numbers = sights
+	hope_numbers = hope
+	var orders: Dictionary = numbers.bases[base]
+	side = int(orders.side)
+	routes = []
+	for route in orders.routes:
+		var points: Array = map.roads[route.road].points.duplicate()
+		if route.from == "end":
+			points.reverse()
+		routes.append(points)
+	next_tick = roundi(float(numbers.first_s) * SimConstants.TICK_RATE)
+	return self
+
+
+## The level its battalions come at, a tick into the war.
+func level_at(tick: int) -> int:
+	var every: int = roundi(float(numbers.level_s) * SimConstants.TICK_RATE)
+	return mini(tick / maxi(every, 1), numbers.levels.size() - 1)
+
+
+## Sends a wave when one is due: a battalion down each route.
+func update(world: RefCounted) -> void:
+	if world.tick < next_tick:
+		return
+	var level: int = level_at(world.tick)
+	for r in routes.size():
+		_send(world, r, level)
+	waves += 1
+	next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
+
+
+## A battalion down route r at a level: its vehicles bunched at the road's
+## start in marching order, the lead ahead, formed into a column whose crews
+## are of that level, with its hope and its guns manned.
+func _send(world: RefCounted, r: int, level: int) -> void:
+	var points: Array = routes[r]
+	var kinds: Array = march.battalion
+	var bunched: float = float(numbers.bunched_m)
+	var members: Array = []
+	var places: Array = []
+	for i in kinds.size():
+		var along: float = bunched * (kinds.size() - 1 - i)
+		var at: Array = _point_along(points, along)
+		var k: int = world.add_vehicle(kinds[i], at[0], at[1], at[2], side)
+		places.append(k)
+		members.append(world.vehicles[k])
+	var column: RefCounted = column_script.new()
+	column.form(members, points, march, sight_numbers, side)
+	var crews: Dictionary = numbers.levels[level]
+	for sight in column.sights:
+		sight.reaction = float(crews.reaction_s)
+		sight.optics *= float(crews.optics)
+	var number: int = columns.size()
+	column.give_hope(hope_numbers, 100003 * (side + 1) + 101 * number)
+	column.man_guns(world.bomb_types, world.gun_types, 7919 * (side + 1) + 97 * number)
+	columns.append(column)
+	indices.append(places)
+	route_of.append(r)
+	level_of.append(level)
+
+
+## The point `along` m along a route of [x, z] points, and the way the route
+## runs there (a heading, radians from north, clockwise): [x, z, heading].
+static func _point_along(points: Array, along: float) -> Array:
+	var left: float = along
+	for i in points.size() - 1:
+		var a := Vector2(float(points[i][0]), float(points[i][1]))
+		var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
+		var span: float = a.distance_to(b)
+		if left <= span or i == points.size() - 2:
+			var p: Vector2 = a.lerp(b, clampf(left / maxf(span, 1e-6), 0.0, 1.0))
+			var d: Vector2 = b - a
+			return [p.x, p.y, atan2(d.x, -d.y)]
+		left -= span
+	return [float(points[0][0]), float(points[0][1]), 0.0]
+
+
+## Every battalion's crews look out (call every tick).
+func look(world: RefCounted) -> void:
+	for column in columns:
+		column.look(world)
+
+
+## Every battalion's controls for this tick, into `drives` at their
+## vehicles' places in the world (it must be as long as the world's list).
+func control(drives: Array) -> void:
+	for c in columns.size():
+		var out: Array = columns[c].control()
+		var places: Array = indices[c]
+		for i in out.size():
+			drives[places[i]] = out[i]
