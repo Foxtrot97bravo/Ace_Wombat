@@ -15,12 +15,14 @@ const Fuse = preload("res://sim/bodies/fuse.gd")
 const Blast = preload("res://sim/bodies/blast.gd")
 const Bomb = preload("res://sim/bodies/bomb.gd")
 const BombType = preload("res://sim/bodies/bomb_type.gd")
+const Truck = preload("res://sim/bodies/truck.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const MISSILES_FILE: String = "res://data/missiles/missiles.json"
 const GUNS_FILE: String = "res://data/guns/guns.json"
 const STORES_FILE: String = "res://data/stores/stores.json"
 const BOMB_BLASTS_FILE: String = "res://data/stores/blasts.json"
+const TRUCKS_FILE: String = "res://data/ground/trucks.json"
 
 var tick: int = 0
 var jets: Array = []
@@ -47,6 +49,8 @@ var bomb_types: Array = []
 ## the bomb as it was when it ended.
 var bomb_ends: Array = []
 var next_bomb_id: int = 1
+## Truck drones: ground targets, in the order they were parked.
+var trucks: Array = []
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -60,6 +64,7 @@ var _gun_catalog: Dictionary = {}
 var _missile_catalog: Dictionary = {}
 var _store_catalog: Dictionary = {}
 var _bomb_blast_catalog: Dictionary = {}
+var _truck_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
 var flares: Array = []
@@ -128,6 +133,19 @@ func bomb_type_index(store_id: String) -> int:
 	assert(_store_catalog.has(store_id), "No store '%s' in %s" % [store_id, STORES_FILE])
 	bomb_types.append(BombType.new().configure(store_id, _store_catalog[store_id], _bomb_blast_catalog.get(store_id, {})))
 	return bomb_types.size() - 1
+
+
+## Parks a truck drone of a kind (res://data/ground/trucks.json) with its
+## base on the ground, or a deck, at x, z, facing a heading (radians from
+## north, clockwise). Returns its index in trucks.
+func add_truck(truck_id: String, x: float, z: float, heading: float) -> int:
+	if _truck_catalog.is_empty():
+		_truck_catalog = DataFiles.load_json(TRUCKS_FILE)
+	assert(_truck_catalog.has(truck_id), "No truck '%s' in %s" % [truck_id, TRUCKS_FILE])
+	var truck: RefCounted = Truck.new().configure(truck_id, _truck_catalog[truck_id])
+	truck.park(Vector3(x, structures.surface_at(x, z, terrain)[0], z), heading)
+	trucks.append(truck)
+	return trucks.size() - 1
 
 
 ## Lets a bomb fall. Jets drop theirs through the store button; this is where
@@ -516,8 +534,8 @@ func _drop_from(index: int, jet: RefCounted, pylon: int, store_id: String) -> vo
 
 
 ## Every falling bomb, one tick. Its whole path this tick is checked against
-## the terrain and the structures, so it can't skip through them at any
-## speed; where it strikes, it bursts.
+## the trucks, the terrain and the structures, so it can't skip through any
+## of them at any speed; where it first strikes, it bursts.
 func _step_bombs() -> void:
 	if bombs.is_empty():
 		return
@@ -536,16 +554,28 @@ func _step_bombs() -> void:
 
 ## Whether a bomb that moved from `from` this tick struck something: null, or
 ## how it ended {"bomb", "id", "launcher", "tick", "share": how far through
-## the tick, "at": where it burst}.
+## the tick, "at": where it burst, "truck": the truck it struck, or -1}.
 func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	var to: Vector3 = bomb.position
-	if minf(from.y, to.y) > solid_top:
-		return null
-	var hit: float = _first_hit(from, to, 0.0)
+	var hit: float = -1.0
+	if minf(from.y, to.y) <= solid_top:
+		hit = _first_hit(from, to, 0.0)
+	var struck: int = -1
+	var low: float = minf(from.y, to.y)
+	var length: float = from.distance_to(to)
+	for k in trucks.size():
+		var truck: RefCounted = trucks[k]
+		# Quick check: does this tick's path come anywhere near it?
+		if low > truck.position.y + 2.0 * truck.half.y or from.distance_to(truck.centre()) > truck.half.length() + length:
+			continue
+		var t: float = truck.first_hit(from, to)
+		if t >= 0.0 and (hit < 0.0 or t <= hit):
+			hit = t
+			struck = k
 	if hit < 0.0:
 		return null
 	return {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
-		"at": from.lerp(to, hit)}
+		"at": from.lerp(to, hit), "truck": struck}
 
 
 func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
@@ -557,8 +587,8 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 
 
 ## The whole world's state as one array: the tick, every jet in order, every
-## missile in flight, the rounds, the flares and chaff, then every bomb
-## falling.
+## missile in flight, the rounds, the flares and chaff, every bomb falling,
+## then every truck.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -590,6 +620,8 @@ func snapshot() -> PackedFloat64Array:
 	out.append(float(bombs.size()))
 	for bomb in bombs:
 		bomb.write_state(out)
+	for truck in trucks:
+		truck.write_state(out)
 	return out
 
 
@@ -644,3 +676,5 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = bomb.read_state(state, offset)
 		bombs.append(bomb)
 	bomb_ends.clear()
+	for truck in trucks:
+		offset = truck.read_state(state, offset)

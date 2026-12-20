@@ -1,0 +1,8 @@
+{
+	"note": "Truck drones: ground targets for bombs and rockets (Stage 10). Game numbers (drafts; the True Star has none yet): a truck's box in metres (width, height, length) and its structure, the damage that wrecks it.",
+	"truck": {
+		"name": "Truck drone",
+		"size_m": [2.5, 3.0, 7.0],
+		"structure": 100
+	}
+}
