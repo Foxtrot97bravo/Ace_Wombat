@@ -57,27 +57,37 @@ const DRIVE_ON_M: float = 50.0
 
 
 ## Bases send waves: both bases' commands on the Front Line map, the war
-## watched 31 minutes. Each sent a battalion down each of its roads at 0, 10,
-## 20 and 30 minutes, from its own end, in marching order, bunched at the
-## road's start and facing along it, on its side; the first two waves came as
-## rookies, the third as veterans and the fourth as aces, each crew spotting
-## and seeing as its level says, every gun manned and every battalion with
-## its hope. Control: a base whose troops never get better is caught.
+## watched 31 minutes, the clock alone moving. With nothing lost, each sent a
+## battalion down each of its roads at 0 and 10 minutes and held back the
+## next two, having its two on each road. With each road's first battalion
+## knocked out at 15 minutes and its second at 25, it sent at 0, 10, 20 and
+## 30 minutes. Every battalion came from its base's own end of its road, in
+## marching order, bunched at the road's start and facing along it, on its
+## side; the first two waves came as rookies, the third as veterans and the
+## fourth as aces, each crew spotting and seeing as its level says, every gun
+## manned and every battalion with its hope. Control: a base whose troops
+## never get better is caught.
 func test_bases_send_waves() -> Dictionary:
-	var r: Dictionary = _send(BaseCommand)
-	var flat: Dictionary = _send(LevellessCommand)
+	var held: Dictionary = _send(BaseCommand, false)
+	var r: Dictionary = _send(BaseCommand, true)
+	var flat: Dictionary = _send(LevellessCommand, true)
+	var most: int = int(DataFiles.load_json(WAVES_FILE).most_on_road)
 	return {
 		"name": "Bases send waves",
-		"passed": r.ok and not flat.ok and flat.wrong_levels > 0,
-		"detail": "%d battalions in %d minutes (each base %s waves), %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, levels by wave %s, %d with the wrong level, %d crews spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
-			r.battalions, WAR_MINUTES, r.waves, r.misplaced, r.worst_lead, r.worst_off, r.worst_facing, r.misordered,
-			r.unmanned, r.levels, r.wrong_levels, r.wrong_crews, flat.wrong_levels],
+		"passed": held.ok and held.per_road == [most, most, most, most] and r.ok and r.per_road == [4, 4, 4, 4]
+				and not flat.ok and flat.wrong_levels > 0,
+		"detail": "with nothing lost, each base sent %s battalions down each road (at most %d on a road), %d out of place; with roads cleared by knockouts, %s, %d battalions in %d minutes, %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, levels by wave %s, %d with the wrong level, %d crews spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
+			held.per_road, most, held.misplaced, r.per_road, r.battalions, WAR_MINUTES, r.misplaced, r.worst_lead,
+			r.worst_off, r.worst_facing, r.misordered, r.unmanned, r.levels, r.wrong_levels, r.wrong_crews,
+			flat.wrong_levels],
 	}
 
 
 ## Runs both bases' commands (from a script) through the war's first minutes,
-## the clock alone moving, and checks what they sent.
-static func _send(script: GDScript) -> Dictionary:
+## the clock alone moving, knocking out each road's first battalion at 15
+## minutes and its second at 25 if `knockouts`, and checks what they sent:
+## per_road, the battalions down each road, base by base.
+static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 	var world: RefCounted = TestWorlds.front_line()
 	var waves: Dictionary = DataFiles.load_json(WAVES_FILE)
 	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
@@ -89,6 +99,18 @@ static func _send(script: GDScript) -> Dictionary:
 		bases.append(script.new().configure(name, waves, map, march, sights, hope))
 	for tick in WAR_MINUTES * 60 * 120:
 		world.tick = tick
+		if knockouts and (tick == 15 * 60 * 120 or tick == 25 * 60 * 120):
+			var nth: int = 0 if tick == 15 * 60 * 120 else 1
+			for base in bases:
+				for road in base.routes.size():
+					var seen: int = 0
+					for c in base.columns.size():
+						if base.route_of[c] != road:
+							continue
+						if seen == nth:
+							for vehicle in base.columns[c].vehicles:
+								vehicle.take_hit(1.0e9)
+						seen += 1
 		for base in bases:
 			base.update(world)
 	var every: int = roundi(float(waves.every_s) * 120.0)
@@ -97,21 +119,26 @@ static func _send(script: GDScript) -> Dictionary:
 	while t < WAR_MINUTES * 60 * 120:
 		due.append(t)
 		t += every
-	var r: Dictionary = {"battalions": 0, "waves": [], "misplaced": 0, "worst_lead": 0.0, "worst_off": 0.0,
+	var r: Dictionary = {"battalions": 0, "per_road": [], "misplaced": 0, "worst_lead": 0.0, "worst_off": 0.0,
 		"worst_facing": 0.0, "misordered": 0, "unmanned": 0, "levels": [], "wrong_levels": 0, "wrong_crews": 0}
 	var b: int = 0
 	for name in ["airbase", "carrier"]:
 		var base: RefCounted = bases[b]
 		var orders: Dictionary = waves.bases[name]
-		r.waves.append(base.waves)
+		var routes: int = orders.routes.size()
+		var nth_on_road: Array = []
+		nth_on_road.resize(routes)
+		nth_on_road.fill(0)
 		var levels: Array = []
 		for c in base.columns.size():
 			r.battalions += 1
 			var column: RefCounted = base.columns[c]
-			var wave: int = c / orders.routes.size()
-			var route: Dictionary = orders.routes[c % orders.routes.size()]
+			var road: int = base.route_of[c]
+			var wave: int = nth_on_road[road]
+			nth_on_road[road] += 1
+			var route: Dictionary = orders.routes[road]
 			var want_level: int = mini(due[mini(wave, due.size() - 1)] / roundi(float(waves.level_s) * 120.0), waves.levels.size() - 1)
-			if c % orders.routes.size() == 0:
+			if road == 0:
 				levels.append(base.level_of[c])
 			if base.level_of[c] != want_level:
 				r.wrong_levels += 1
@@ -152,13 +179,9 @@ static func _send(script: GDScript) -> Dictionary:
 			if not ordered:
 				r.misordered += 1
 		r.levels.append(levels)
+		r.per_road.append_array(nth_on_road)
 		b += 1
-	var all_waves: bool = true
-	for count in r.waves:
-		if count != due.size():
-			all_waves = false
-	r["ok"] = all_waves and r.battalions == 2 * 2 * due.size() and r.misplaced == 0 and r.misordered == 0 \
-			and r.unmanned == 0 and r.wrong_levels == 0 and r.wrong_crews == 0
+	r["ok"] = r.misplaced == 0 and r.misordered == 0 and r.unmanned == 0 and r.wrong_levels == 0 and r.wrong_crews == 0
 	return r
 
 
