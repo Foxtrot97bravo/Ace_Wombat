@@ -10,8 +10,19 @@ const DataFiles = preload("res://sim/data_files.gd")
 
 const TEST_RANGE_TERRAIN: String = "res://data/terrain/test_range.terrain"
 const TEST_RANGE_MAP: String = "res://data/maps/test_range.json"
+const FRONT_LINE_TERRAIN: String = "res://data/terrain/front_line.terrain"
+const FRONT_LINE_MAP: String = "res://data/maps/front_line.json"
 
 static var _test_range_terrain: RefCounted
+static var _front_line_terrain: RefCounted
+
+
+## The Front Line map's terrain, loaded once and shared.
+static func front_line_terrain() -> RefCounted:
+	if _front_line_terrain == null:
+		_front_line_terrain = Terrain.new()
+		_front_line_terrain.load_file(FRONT_LINE_TERRAIN)
+	return _front_line_terrain
 
 
 ## The test range's terrain, loaded once and shared: terrain never changes.

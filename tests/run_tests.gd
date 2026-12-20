@@ -30,6 +30,7 @@ const SUITES: Array = [
 	preload("res://tests/stage13_killcam_test.gd"),
 	preload("res://tests/stage14_sound_test.gd"),
 	preload("res://tests/model_light_fighter_test.gd"),
+	preload("res://tests/front_line_map_test.gd"),
 ]
 
 
