@@ -558,6 +558,9 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 		gun_owed -= rounds_to_fire
 	else:
 		gun_owed = 0.0
+	if buttons & BUTTON_DROP_FLARE and not previous_buttons & BUTTON_DROP_FLARE:
+		if _world != null:
+			_world.drop_flare(self)
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
