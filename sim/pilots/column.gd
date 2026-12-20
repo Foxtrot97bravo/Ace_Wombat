@@ -63,8 +63,9 @@ var contact: float = INF
 var bounding: bool = false
 ## Whether it has dug in, spent, where its fight ended.
 var dug_in: bool = false
-## Whether it has had the enemy close since it set up, and when last.
-var _fought: bool = false
+## Whether its own crews have seen the enemy since it last moved off, and
+## when last they had a live one close (or it set up, if later).
+var _sighted: bool = false
 var _last_engaged: int = 0
 ## The tank pairs, in order: {"front": index, "rear": index, "phase", "from":
 ## where along the route the front began its bound}.
@@ -174,11 +175,11 @@ func look(world: RefCounted) -> void:
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
+					_sighted = true
 					if seen.in_sight and vehicles[i].position.distance_to(seen.at) <= float(numbers.contact_m):
 						engaged = true
 		ticks = sights[i].now
-	if engaged and bounding:
-		_fought = true
+	if engaged:
 		_last_engaged = ticks
 	if hope != null and not broken and hope.update(ticks, vehicles, sights, looked):
 		_run_home()
@@ -288,6 +289,7 @@ func _first_alive(role: int) -> int:
 
 func _start_bounding() -> void:
 	bounding = true
+	_last_engaged = maxi(_last_engaged, ticks)
 	for pair in pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.from = drivers[pair.front].along
@@ -366,10 +368,11 @@ func _run() -> Array:
 	return drives
 
 
-## Whether the fight it set up for is over: it has had the enemy close, and
-## for clear_s none of its crews has.
+## Whether the fight it set up for is over: it is set up against an enemy
+## its own crews saw, and for clear_s since it set up none of them has had a
+## live one close.
 func _fight_over() -> bool:
-	if dug_in or not _fought or not numbers.has("clear_s"):
+	if dug_in or not bounding or not _sighted or not numbers.has("clear_s"):
 		return false
 	return ticks - _last_engaged >= roundi(float(numbers.clear_s) * SimConstants.TICK_RATE)
 
@@ -391,7 +394,7 @@ func _spent() -> bool:
 func _drive_on() -> void:
 	contact = INF
 	bounding = false
-	_fought = false
+	_sighted = false
 	for i in vehicles.size():
 		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
 			drivers[i].follow(route, vehicles[i])
