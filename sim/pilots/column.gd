@@ -18,6 +18,14 @@
 ## spotted is reported where it lies along the route. Nothing else in the
 ## column, or its drivers, reaches the world.
 ##
+## Tanks bounding near contact are a wave set up for its fight. Once none of
+## its crews has had a live enemy in sight within the contact distance for a
+## while (the enemy broke and ran, or is gone), the fight in front is over: a
+## wave that is spent, having lost a share of its strength or with its hope
+## fallen that far, digs in where it is, every vehicle holding its place
+## ready for the counterattack; a fresher one drives on into the gap, its
+## scouts back out in front.
+##
 ## Given hope (hope.gd, from its crews' sights), the column breaks when its
 ## hope is gone or it has lost 30 to 40 percent, and the break is when the
 ## dying starts: its crews leave their places and run, every living vehicle
@@ -31,6 +39,7 @@
 extends RefCounted
 
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const Gunner = preload("res://sim/pilots/gunner.gd")
@@ -52,6 +61,11 @@ var numbers: Dictionary = {}
 var contact: float = INF
 ## Whether the tanks are bounding.
 var bounding: bool = false
+## Whether it has dug in, spent, where its fight ended.
+var dug_in: bool = false
+## Whether it has had the enemy close since it set up, and when last.
+var _fought: bool = false
+var _last_engaged: int = 0
 ## The tank pairs, in order: {"front": index, "rear": index, "phase", "from":
 ## where along the route the front began its bound}.
 var pairs: Array = []
@@ -151,6 +165,7 @@ func report_contact(along: float) -> void:
 ## the world; call it every tick.
 func look(world: RefCounted) -> void:
 	var looked: bool = false
+	var engaged: bool = false
 	for i in vehicles.size():
 		if vehicles[i].wrecked:
 			continue
@@ -159,7 +174,12 @@ func look(world: RefCounted) -> void:
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
+					if seen.in_sight and vehicles[i].position.distance_to(seen.at) <= float(numbers.contact_m):
+						engaged = true
 		ticks = sights[i].now
+	if engaged and bounding:
+		_fought = true
+		_last_engaged = ticks
 	if hope != null and not broken and hope.update(ticks, vehicles, sights, looked):
 		_run_home()
 
@@ -196,8 +216,15 @@ func _lay_guns(drives: Array) -> void:
 			drives[i].buttons &= ~DriveInput.FIRE
 
 
-## The drivers' controls on the march.
+## The drivers' controls on the march, and once dug in.
 func _march() -> Array:
+	if _fight_over():
+		if _spent():
+			dug_in = true
+		else:
+			_drive_on()
+	if dug_in:
+		return _hold()
 	var lost: bool = scouts_lost()
 	var march: float = float(numbers.feeling_kmh if lost else numbers.march_kmh) / 3.6
 	# The scouts pull off once they know where the enemy is.
@@ -336,4 +363,51 @@ func _run() -> Array:
 	var drives: Array = []
 	for i in vehicles.size():
 		drives.append(drivers[i].drive if vehicles[i].wrecked else drivers[i].control(vehicles[i]))
+	return drives
+
+
+## Whether the fight it set up for is over: it has had the enemy close, and
+## for clear_s none of its crews has.
+func _fight_over() -> bool:
+	if dug_in or not _fought or not numbers.has("clear_s"):
+		return false
+	return ticks - _last_engaged >= roundi(float(numbers.clear_s) * SimConstants.TICK_RATE)
+
+
+## Spent: it has lost spent_share of its strength, or its hope has fallen to
+## spent_hope.
+func _spent() -> bool:
+	var gone: int = 0
+	for vehicle in vehicles:
+		if vehicle.wrecked:
+			gone += 1
+	if float(gone) >= float(numbers.spent_share) * vehicles.size():
+		return true
+	return hope != null and hope.hope <= float(numbers.spent_hope)
+
+
+## Into the gap: the contact cleared and the bounding over, the scouts back on
+## the road to lead it again.
+func _drive_on() -> void:
+	contact = INF
+	bounding = false
+	_fought = false
+	for i in vehicles.size():
+		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
+			drivers[i].follow(route, vehicles[i])
+			drivers[i].pulled_off = false
+
+
+## Dug in: every living vehicle holds where it is.
+func _hold() -> Array:
+	var drives: Array = []
+	for i in vehicles.size():
+		var driver: RefCounted = drivers[i]
+		if vehicles[i].wrecked:
+			drives.append(driver.drive)
+			continue
+		driver.leader = null
+		driver.leader_driver = null
+		driver.stop_at = driver.along + vehicles[i].half.z
+		drives.append(driver.control(vehicles[i]))
 	return drives
