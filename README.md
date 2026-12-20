@@ -90,6 +90,20 @@ many hit, your average speed while a jet was within 5 km of you, the most G
 you pulled and the closest any missile came to you without fusing. Every
 number on the card is counted from the sim, tick by tick.
 
+Everything you hear and see comes from the sim's state, tick by tick. The wind
+roars louder the faster you go and the harder the air pushes, and shudders as
+you near the stall; the engine whines and the afterburner roars; the gun
+buzzes; under G the pilot strains and the G-suit creaks and hisses; other jets
+roar past, their pitch shifted as they come and go. A jet faster than sound is
+silent until its Mach cone sweeps over you, and then you hear the boom. A
+missile that passes within 10 m without its fuse firing cracks past you; a
+round that hits you clangs; a fuse's blast reaches you at the speed of sound.
+A missile's smoke trail starts when its motor lights and stops on the tick it
+burns out, so a coasting missile is hard to spot; the smoke drifts with the
+wind and thins as it spreads. A hit wing streams fuel, and smoke once it's
+badly hit; a hit engine trails smoke. None of it runs on a timer of its own,
+so a replay sounds and looks exactly like the flight.
+
 ## Layout
 
 | Folder | What lives there |

@@ -26,7 +26,8 @@ const DronePilot = preload("res://sim/pilots/drone_pilot.gd")
 const Missile = preload("res://sim/bodies/missile.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
-const GSound = preload("res://game/test_range/g_sound.gd")
+const SoundMixer = preload("res://game/test_range/sound_mixer.gd")
+const Feedback = preload("res://game/feedback/feedback.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
 const TracerPaths = preload("res://game/test_range/tracer_paths.gd")
 const Gunsight = preload("res://sim/bodies/gunsight.gd")
@@ -39,6 +40,8 @@ const DRONE_NAMES: Array[String] = ["the turning drone", "the jinking drone", "t
 ## Tracers: how long an ended round's tracer stays drawn, in ticks, and how
 ## many of its last points make the streak.
 const TRACER_FADE_TICKS: int = 12
+## How long a spark shows where a round hit, ticks.
+const SPARK_TICKS: int = 10
 const TRACER_STREAK: int = 4
 
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
@@ -128,12 +131,17 @@ var _vignette_layer: CanvasLayer
 var _missile_prev: Dictionary = {}
 var _missile_cur: Dictionary = {}
 var _missile_nose: Dictionary = {}
-var _trails: Dictionary = {}  # id -> {"points": PackedVector3Array, "until": tick}
 var _missile_marks: Array = []  # {"at": Vector3, "fused": bool, "until": tick}
 var _missile_lines: ImmediateMesh
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
-var _g_sound: AudioStreamPlayer
+var _sound: AudioStreamPlayer
+## What the sim's state sounds and looks like, tick by tick.
+var _feedback: RefCounted = Feedback.new().configure()
+var _smoke_lines: ImmediateMesh
+var _smoke_material: StandardMaterial3D
+## Sparks where rounds hit: {"at", "tick"}.
+var _sparks: Array = []
 ## Your sortie's telemetry, kept every tick; the tick you went down, and the
 ## killcam playing it back.
 var _telemetry := Telemetry.new()
@@ -175,6 +183,7 @@ func _ready() -> void:
 		world.add_jet(drone)
 		_drone_pilots.append(DronePilot.new())
 	_place_drones()
+	_feedback.observe(world)
 	_telemetry.start(world)
 	driver = FixedStepDriver.new(world)
 	history = TickHistory.new(600)
@@ -208,6 +217,15 @@ func _ready() -> void:
 	killcam_instance.mesh = _killcam_lines
 	killcam_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(killcam_instance)
+	_smoke_lines = ImmediateMesh.new()
+	var smoke_instance := MeshInstance3D.new()
+	smoke_instance.mesh = _smoke_lines
+	smoke_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(smoke_instance)
+	_smoke_material = StandardMaterial3D.new()
+	_smoke_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_smoke_material.vertex_color_use_as_albedo = true
+	_smoke_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_tracer_material = StandardMaterial3D.new()
 	_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_tracer_material.vertex_color_use_as_albedo = true
@@ -221,8 +239,8 @@ func _ready() -> void:
 	_camera.current = true
 	_build_vignette()
 	_build_hud()
-	_g_sound = GSound.new()
-	add_child(_g_sound)
+	_sound = SoundMixer.new()
+	add_child(_sound)
 
 	_cur_position = jet.position
 	_prev_position = jet.position
@@ -258,6 +276,7 @@ func _process(delta: float) -> void:
 	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_draw_missiles(alpha)
+	_draw_smoke()
 	_draw_tracers()
 	_update_camera(position_now, rotation_now, delta)
 	_update_pipper()
@@ -287,6 +306,12 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
 	_track_missiles(sim_world)
+	_feedback.step(sim_world)
+	_sound.hear(_feedback, sim_world.tick)
+	for event in _feedback.events:
+		if event.kind == Feedback.Kind.CLANG:
+			_sparks.append({"at": event.at, "tick": sim_world.tick})
+	_sparks = _sparks.filter(func(spark: Dictionary) -> bool: return sim_world.tick - spark.tick < SPARK_TICKS)
 	_tracers.update(sim_world)
 	_tracers.forget_before(sim_world.tick - TRACER_FADE_TICKS)
 	_telemetry.record(sim_world)
@@ -295,33 +320,83 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 	history.record(sim_world.snapshot(), inputs)
 
 
-## Each tick: where each missile is, the smoke its motor lays down, and where
-## any ended.
+## Each tick: where each missile is, and where any ended.
 func _track_missiles(sim_world: RefCounted) -> void:
 	for missile in sim_world.missiles:
 		_missile_prev[missile.id] = _missile_cur.get(missile.id, missile.position)
 		_missile_cur[missile.id] = missile.position
 		_missile_nose[missile.id] = missile.direction()
-		if missile.burning():
-			var trail: Dictionary = _trails.get(missile.id, {"points": PackedVector3Array(), "until": 0})
-			if sim_world.tick % 3 == 0:
-				trail.points.append(missile.position)
-			trail.until = sim_world.tick + 4 * SimConstants.TICK_RATE
-			_trails[missile.id] = trail
 	for end in sim_world.missile_ends:
 		_missile_prev.erase(end.id)
 		_missile_cur.erase(end.id)
 		_missile_nose.erase(end.id)
 		_missile_marks.append({"at": end.at, "fused": end.how == Missile.End.FUSE,
 			"until": sim_world.tick + 2 * SimConstants.TICK_RATE})
-	for id in _trails.keys():
-		if _trails[id].until < sim_world.tick:
-			_trails.erase(id)
 	_missile_marks = _missile_marks.filter(func(mark: Dictionary) -> bool: return mark.until >= sim_world.tick)
 
 
-## Missiles as short white darts, their smoke as grey trails, and a star
-## where one ended: orange if its fuse fired.
+## Missiles as short white darts, a plume behind each while its motor burns,
+## and a star where one ended: orange if its fuse fired.
+## Smoke from the feedback, where it has drifted to by this tick, thinning as
+## it spreads: each missile's motor trail grey, a hit wing's fuel streaming
+## pale, a burning part's smoke dark. Sparks where rounds hit.
+func _draw_smoke() -> void:
+	_smoke_lines.clear_surfaces()
+	if _killcam != null:
+		return
+	var tick: int = world.tick
+	var any: bool = false
+	for id in _feedback.smoke.trails:
+		if _feedback.smoke.trails[id].size() > 1:
+			any = true
+	if not any and _feedback.damage.streams.is_empty() and _sparks.is_empty():
+		return
+	_smoke_lines.surface_begin(Mesh.PRIMITIVE_LINES, _smoke_material)
+	for id in _feedback.smoke.trails:
+		_draw_puffs(_feedback.smoke.trails[id], tick, Color(0.78, 0.78, 0.78))
+	for stream in _feedback.damage.streams:
+		var colour := Color(0.85, 0.9, 1.0) if stream.kind == Feedback.DamageTrails.Kind.FUEL else Color(0.18, 0.18, 0.2)
+		_draw_puffs(stream.puffs, tick, colour)
+	for spark in _sparks:
+		var fade: float = 1.0 - float(tick - spark.tick) / SPARK_TICKS
+		_smoke_lines.surface_set_color(Color(1.0, 0.75, 0.3, fade))
+		for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+			_smoke_lines.surface_add_vertex(spark.at - axis * 0.8)
+			_smoke_lines.surface_add_vertex(spark.at + axis * 0.8)
+	_smoke_lines.surface_add_vertex(Vector3.ZERO)
+	_smoke_lines.surface_add_vertex(Vector3.ZERO)
+	_smoke_lines.surface_end()
+
+
+## A line of puffs as a ribbon facing the camera: its middle line, and its
+## two edges as wide as the puffs have spread, each segment as solid as its
+## puff.
+func _draw_puffs(puffs: RefCounted, tick: int, colour: Color) -> void:
+	var count: int = puffs.size()
+	if count < 2:
+		return
+	var eye: Vector3 = _camera.global_position
+	var last: Vector3 = puffs.position_at(0, tick)
+	var last_side := Vector3.ZERO
+	for i in range(1, count):
+		var here: Vector3 = puffs.position_at(i, tick)
+		var along: Vector3 = here - last
+		var side: Vector3 = along.cross(here - eye)
+		side = side.normalized() * puffs.radius_at(i, tick) if side.length_squared() > 1e-12 else last_side
+		if i == 1:
+			last_side = side
+		var opacity: float = puffs.opacity_at(i, tick)
+		_smoke_lines.surface_set_color(Color(colour, 0.9 * opacity))
+		_smoke_lines.surface_add_vertex(last)
+		_smoke_lines.surface_add_vertex(here)
+		_smoke_lines.surface_set_color(Color(colour, 0.45 * opacity))
+		for edge in [1.0, -1.0]:
+			_smoke_lines.surface_add_vertex(last + last_side * edge)
+			_smoke_lines.surface_add_vertex(here + side * edge)
+		last = here
+		last_side = side
+
+
 ## Each round's tracer: a short streak through its last few points on its
 ## true path, ending where it hit.
 func _draw_tracers() -> void:
@@ -361,7 +436,7 @@ func _draw_pipper() -> void:
 
 func _draw_missiles(alpha: float) -> void:
 	_missile_lines.clear_surfaces()
-	if _missile_cur.is_empty() and _trails.is_empty() and _missile_marks.is_empty():
+	if _missile_cur.is_empty() and _missile_marks.is_empty():
 		return
 	_missile_lines.surface_begin(Mesh.PRIMITIVE_LINES, _missile_material)
 	for id in _missile_cur:
@@ -370,12 +445,11 @@ func _draw_missiles(alpha: float) -> void:
 		_missile_lines.surface_set_color(Color(1.0, 1.0, 1.0))
 		_missile_lines.surface_add_vertex(at - nose * 1.5)
 		_missile_lines.surface_add_vertex(at + nose * 1.5)
-	for id in _trails:
-		var points: PackedVector3Array = _trails[id].points
-		_missile_lines.surface_set_color(Color(0.75, 0.75, 0.75))
-		for i in range(1, points.size()):
-			_missile_lines.surface_add_vertex(points[i - 1])
-			_missile_lines.surface_add_vertex(points[i])
+		# The motor's plume, while it burns.
+		if _feedback.smoke.burned_now(id, world.tick):
+			_missile_lines.surface_set_color(Color(1.0, 0.7, 0.3))
+			_missile_lines.surface_add_vertex(at - nose * 1.5)
+			_missile_lines.surface_add_vertex(at - nose * 7.0)
 	for mark in _missile_marks:
 		_missile_lines.surface_set_color(Color(1.0, 0.55, 0.1) if mark.fused else Color(0.6, 0.6, 0.6))
 		for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
@@ -494,6 +568,11 @@ func _fly_again(start: int) -> void:
 	history = TickHistory.new(600)
 	history.record(world.snapshot(), PackedFloat32Array())
 	_telemetry.restart(world, 0)
+	_feedback.reset()
+	_feedback.observe(world)
+	_sound.clear()
+	_sound.muted = false
+	_sparks.clear()
 	_death_tick = -1
 	_killcam = null
 	_killcam_lines.clear_surfaces()
@@ -511,6 +590,8 @@ func _run_killcam(delta: float) -> void:
 		_killcam = Killcam.new().build(history, _make_replay_world, 0, _death_tick)
 		_killcam_ticks = 0.0
 		frozen = true
+		_sound.muted = true
+		_smoke_lines.clear_surfaces()
 	_killcam_ticks = minf(_killcam_ticks + delta / SimConstants.DT, _killcam.frames.size() - 1)
 	var k: int = int(_killcam_ticks)
 	var frame: Dictionary = _killcam.frames[k]
@@ -918,8 +999,6 @@ func _update_pilot() -> void:
 	var depth: float = 0.0 if jet.crashed else jet.pilot.vignette()
 	_vignette.visible = depth > 0.0
 	(_vignette.material as ShaderMaterial).set_shader_parameter("depth", depth)
-	_g_sound.strain = 0.0 if jet.crashed else jet.pilot.strain()
-	_g_sound.g = jet.load_factor
 
 
 ## A rigid chase camera: always the same distance behind the jet, at any speed.
