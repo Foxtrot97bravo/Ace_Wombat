@@ -9,6 +9,8 @@ const TestWorlds = preload("res://tests/test_worlds.gd")
 const SimInput = preload("res://sim/sim_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Missile = preload("res://sim/bodies/missile.gd")
+const Jet = preload("res://sim/bodies/jet.gd")
+const DataFiles = preload("res://sim/data_files.gd")
 
 const STAGE: String = "Stage 8: Guidance and seekers"
 const TESTS: Array[String] = [
@@ -23,13 +25,21 @@ const TESTS: Array[String] = [
 const DT: float = 1.0 / 120.0
 
 
+## Builds a second light fighter the same way the first was built.
+static func _make_light_fighter() -> RefCounted:
+	var jet: RefCounted = Jet.new()
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	jet.configure(data, stores)
+	return jet
+
+
 ## A simple two-jet world, missile already in flight and locked on jet 1.
 static func _locked_pair() -> Array:
 	var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
 	var shooter: RefCounted = world.jets[0]
-	var target: RefCounted = world.jets[0].duplicate() if world.jets.size() == 1 else world.jets[1]
-	if world.jets.size() == 1:
-		world.add_jet(target)
+	var target: RefCounted = _make_light_fighter()
+	world.add_jet(target)
 	target.place(Vector3(0.0, 1000.0, -800.0), Vector3(0.0, 0.0, -150.0), Quaternion.IDENTITY)
 	var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
 			Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -300.0), Vector3.FORWARD)
@@ -109,7 +119,7 @@ func test_cone_is_respected() -> Dictionary:
 func test_prefers_higher_heat() -> Dictionary:
 	var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
 	var a: RefCounted = world.jets[0]
-	var b: RefCounted = a.duplicate()
+	var b: RefCounted = _make_light_fighter()
 	world.add_jet(b)
 	a.place(Vector3(-200.0, 1000.0, -500.0), Vector3.ZERO, Quaternion.IDENTITY)
 	b.place(Vector3(200.0, 1000.0, -500.0), Vector3.ZERO, Quaternion.IDENTITY)
@@ -139,9 +149,9 @@ func test_lock_replays_exactly() -> Dictionary:
 	var snap: PackedFloat64Array = world.snapshot()
 	world.step([])
 	world.restore(snap)
-	var restored: bool = world.missiles[0].target == 1 and not world.missiles[0].lock_lost
+	var restored: bool = world.missiles.size() > 0 and world.missiles[0].target == 1 and not world.missiles[0].lock_lost
 	return {
 		"name": "Lock replays exactly",
 		"passed": restored,
-		"detail": "after restore, target=%d lock_lost=%s" % [world.missiles[0].target, world.missiles[0].lock_lost],
+		"detail": "after restore, target=%d lock_lost=%s" % [world.missiles[0].target if world.missiles.size() > 0 else -999, world.missiles[0].lock_lost if world.missiles.size() > 0 else true],
 	}
