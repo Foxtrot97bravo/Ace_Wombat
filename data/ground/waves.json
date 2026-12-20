@@ -1,8 +1,9 @@
 {
-	"note": "How each base sends its troops out in waves (Prototype missions: Front Line, sim/pilots/base_command.gd). Game numbers, all drafts, as the True Star has none yet: each base's side and its routes, a road of the Front Line map driven from one of its ends (start or end of its points); a battalion down every route every every_s, the first first_s into the war; its vehicles starting bunched_m apart at the road's start, in marching order; and the level its battalions come at, one higher every level_s of the war, up to the last. A level is its crews': how soon they spot (the True Star's AI pilots: rookie about 0.6 s, veteran about 0.35, ace about 0.2) and how much farther they see. Until the navy's landing craft bring them ashore, the carrier's battalions form up at the beach exit, where both roads start.",
+	"note": "How each base sends its troops out in waves (Prototype missions: Front Line, sim/pilots/base_command.gd). Game numbers, all drafts, as the True Star has none yet: each base's side and its routes, a road of the Front Line map driven from one of its ends (start or end of its points); a battalion down every route every every_s, the first first_s into the war, unless most_on_road of its battalions are still on that road with anyone alive (so the battalions in a match stay few enough for the server's tick); its vehicles starting bunched_m apart at the road's start, in marching order; and the level its battalions come at, one higher every level_s of the war, up to the last. A level is its crews': how soon they spot (the True Star's AI pilots: rookie about 0.6 s, veteran about 0.35, ace about 0.2) and how much farther they see. Until the navy's landing craft bring them ashore, the carrier's battalions form up at the beach exit, where both roads start.",
 	"every_s": 600.0,
 	"first_s": 0.0,
 	"bunched_m": 25.0,
+	"most_on_road": 2,
 	"level_s": 900.0,
 	"levels": [
 		{"name": "rookie", "reaction_s": 0.6, "optics": 1.0},
