@@ -18,7 +18,16 @@
 ## They see their friends the same way: each look, which of their own side's
 ## vehicles and jets outside their own unit are in sight (their own unit they
 ## know of without looking).
+##
+## Given a hearing distance, they listen every tick: every shell, bomb or
+## rocket that bursts and every gun round that strikes the ground that near
+## them is fire landing on them, and they know whose it is only if they have
+## its shooter in sight. Their own side's fire they don't count, but they see
+## their own jets' bursts and rounds land on the enemy in front of them: near
+## an enemy they've spotted and have in sight.
 extends RefCounted
+
+const Rounds = preload("res://sim/bodies/rounds.gd")
 
 ## Looks five times a second (the True Star's decisions re-checked).
 const LOOK_TICKS: int = 24
@@ -44,6 +53,19 @@ var unit: Array = []
 ## Friends in sight at the last look, outside their own unit: key ->
 ## {"kind": "vehicle" or "jet", "at"}.
 var friends: Dictionary = {}
+## How near, m, fire landing counts as landing on them (0: they don't
+## listen), and how near an enemy in sight an own jet's burst or round must
+## land to count as hitting it.
+var hear_m: float = 0.0
+var strike_m: float = 0.0
+## Fire heard landing on them since their unit last took it: {"key": the
+## burst's or round's own, "kind": "burst" or "round", "at", "d": how far
+## from them, "by": its shooter's key ("vehicle k" or "jet j", as contacts
+## are keyed) or "", "by_kind": "vehicle", "jet" or ""}.
+var heard: Array = []
+## Own jets' bursts and rounds seen landing on the enemy in front of them
+## since their unit last took them: {"key", "kind"}.
+var cheered: Array = []
 
 
 ## The crew's eyes, on top of their vehicle.
@@ -75,7 +97,11 @@ func configure(kind: String, numbers: Dictionary) -> RefCounted:
 ## Looks out from a vehicle of a side, if it's time to (every LOOK_TICKS).
 ## Returns whether it looked.
 func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
-	if world.tick % LOOK_TICKS != 0 or vehicle.wrecked:
+	if vehicle.wrecked:
+		return false
+	if hear_m > 0.0 or strike_m > 0.0:
+		_listen(world, vehicle, side)
+	if world.tick % LOOK_TICKS != 0:
 		return false
 	var eyes: Vector3 = eyes_of(vehicle)
 	var visibility: float = world.wind.visibility_at(eyes, world.tick)
@@ -95,6 +121,48 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 				world.tick)
 	_look_for_friends(world, vehicle, side, eyes, visibility)
 	return true
+
+
+## Everything that burst or struck the ground last tick, as the crew hear it
+## and see it land.
+func _listen(world: RefCounted, vehicle: RefCounted, side: int) -> void:
+	var here: Vector3 = vehicle.centre()
+	for end in world.bomb_ends:
+		_landed(world, "bomb %d" % int(end.id), "burst", end.at, int(end.launcher), here, side)
+	for end in world.rocket_ends:
+		_landed(world, "rocket %d" % int(end.id), "burst", end.at, int(end.launcher), here, side)
+	for end in world.rounds.ends:
+		if int(end.how) == Rounds.End.GROUND:
+			_landed(world, "round %d" % int(end.id), "round", end.at, int(end.shooter), here, side)
+
+
+func _landed(world: RefCounted, key: String, kind: String, at: Vector3, launcher: int, here: Vector3, side: int) -> void:
+	var by: Array = shooter(world, launcher)
+	if by[2] == side:
+		if by[1] == "jet" and strike_m > 0.0:
+			for seen in contacts.values():
+				if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) \
+						and seen.at.distance_to(at) <= strike_m:
+					cheered.append({"key": key, "kind": kind})
+					break
+		return
+	var d: float = here.distance_to(at)
+	if d <= hear_m:
+		var known: bool = contacts.has(by[0]) and contacts[by[0]].in_sight and contacts[by[0]].get("spotted", false)
+		heard.append({"key": key, "kind": kind, "at": at, "d": d, "by": by[0] if known else "",
+			"by_kind": by[1] if known else ""})
+
+
+## Who fired something, by its launcher or shooter number (a jet's index, or
+## a vehicle's from SimWorld.vehicle_launcher): [key, "vehicle" or "jet",
+## side], or ["", "", -1] if no one in the world.
+static func shooter(world: RefCounted, launcher: int) -> Array:
+	if launcher >= 0 and launcher < world.jets.size():
+		return ["jet %d" % launcher, "jet", world.jet_sides[launcher] if launcher < world.jet_sides.size() else -1]
+	var k: int = -2 - launcher
+	if launcher <= -2 and k < world.vehicles.size():
+		return ["vehicle %d" % k, "vehicle", world.vehicle_sides[k]]
+	return ["", "", -1]
 
 
 ## Which of their own side's vehicles and jets outside their unit are in sight.
