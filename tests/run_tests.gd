@@ -7,7 +7,7 @@ extends SceneTree
 
 const VISUAL_RUNNER: String = "res://tests/run_visual_tests.gd"
 const VISUAL_REPORT: String = "res://reports/visual.json"
-const VISUAL_STAGES: Array[String] = ["Stage 5: Pilot G"]
+const VISUAL_STAGES: Array[String] = ["Stage 5: Pilot G", "Test range"]
 
 const SUITES: Array = [
 	preload("res://tests/stage0_foundation_test.gd"),

@@ -4,13 +4,22 @@
 ##
 ## Gamepad: left stick flies, triggers set the throttle, bumpers yaw (and
 ## steer the nose wheel on the ground), X holds the brakes, D-pad up and down
-## work the gear and the hook, Back starts somewhere else.
+## work the gear and the hook, Back starts somewhere else. B fires a missile,
+## Y the gun, A ripples rockets, a click of the right stick lets go of the
+## bomb, D-pad left drops a flare and D-pad right chaff.
 ## Keyboard and mouse: click to fly with the mouse (it moves the stick and
 ## springs back to centre), W/S and A/D also fly, Q/E yaw and steer,
 ## Shift/Ctrl throttle, B brakes, G gear, K hook, Esc frees the mouse.
+## Space fires a missile; F or the left mouse button the gun; T or the right
+## mouse button ripples rockets; V lets go of the bomb; X drops a flare and C
+## chaff.
 ## H switches Hardcore (assists off) on and off. 1 to 4 start in the air,
 ## on the runway, on final to the runway, or on final to the carrier. R, or A
 ## or Start on a gamepad, flies again after a crash.
+##
+## Your jet carries a rocket pod under each wing and a heavy bomb on the
+## centreline, put back every time you start. Truck drones to hit are parked
+## on the flat ground past the runway's north end.
 extends Node3D
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -34,6 +43,7 @@ const TracerPaths = preload("res://game/test_range/tracer_paths.gd")
 const Gunsight = preload("res://sim/bodies/gunsight.gd")
 const Hitboxes = preload("res://sim/world/hitboxes.gd")
 const Killcam = preload("res://game/killcam.gd")
+const OrdnanceView = preload("res://game/test_range/ordnance_view.gd")
 const Telemetry = preload("res://sim/telemetry.gd")
 ## After you go down, the sim runs on this long before the killcam plays.
 const KILLCAM_DELAY_TICKS: int = 60
@@ -84,6 +94,10 @@ const KEYBOARD: Dictionary = {
 	"hook": KEY_K,
 	"fire_missile": KEY_SPACE,
 	"fire_gun": KEY_F,
+	"fire_rockets": KEY_T,
+	"release_store": KEY_V,
+	"drop_flare": KEY_X,
+	"drop_chaff": KEY_C,
 	"start_air": KEY_1,
 	"start_runway": KEY_2,
 	"start_final": KEY_3,
@@ -91,6 +105,14 @@ const KEYBOARD: Dictionary = {
 }
 
 enum Start { AIR, RUNWAY, FINAL, CARRIER }
+
+## Truck drones to bomb and rocket, on the flat ground 1 to 1.4 km past the
+## runway's north end: a convoy of four on the road heading east, and four
+## parked in two rows facing north. Each is [x, z, heading in degrees].
+const TRUCKS: Array = [
+	[-120.0, -2400.0, 90.0], [-60.0, -2400.0, 90.0], [0.0, -2400.0, 90.0], [60.0, -2400.0, 90.0],
+	[-20.0, -2250.0, 0.0], [20.0, -2250.0, 0.0], [-20.0, -2215.0, 0.0], [20.0, -2215.0, 0.0],
+]
 
 ## Target drones in the test range: a steady turn round the airfield, a
 ## jinking target to the north and a straight runner to the east.
@@ -136,6 +158,8 @@ var _missile_cur: Dictionary = {}
 var _missile_nose: Dictionary = {}
 var _missile_marks: Array = []  # {"at": Vector3, "fused": bool, "until": tick}
 var _missile_lines: ImmediateMesh
+## Bombs, rockets, flares, chaff, the stores on your pylons and the trucks.
+var _ordnance: MeshInstance3D
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _sound: AudioStreamPlayer
@@ -178,6 +202,7 @@ func _ready() -> void:
 		world.terrain = terrain
 	world.structures.configure(DataFiles.load_json(MAP_FILE))
 	world.wind.configure_weather(DataFiles.load_json(WEATHER_FILE))
+	_park_trucks(world)
 	var jet: RefCounted = JetFactory.create()
 	world.add_jet(jet)
 	_place(jet, Start.AIR)
@@ -203,6 +228,8 @@ func _ready() -> void:
 		var visual: Node3D = _make_jet_visual(world.jets[k + 1], Color(1.0, 0.35, 0.3))
 		add_child(visual)
 		_drone_visuals.append(visual)
+	_ordnance = OrdnanceView.new()
+	add_child(_ordnance)
 	_missile_lines = ImmediateMesh.new()
 	var missile_instance := MeshInstance3D.new()
 	missile_instance.mesh = _missile_lines
@@ -281,6 +308,7 @@ func _process(delta: float) -> void:
 		_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 		_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_draw_missiles(alpha)
+	_ordnance.draw(world, alpha, world.jets[0], Transform3D(Basis(rotation_now), position_now), _killcam == null)
 	_draw_smoke()
 	_draw_tracers()
 	_update_camera(position_now, rotation_now, delta)
@@ -311,6 +339,7 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
 	_track_missiles(sim_world)
+	_ordnance.track(sim_world)
 	for k in sim_world.jets.size():
 		var visual: Node3D = _jet_visual if k == 0 else _drone_visuals[k - 1]
 		if visual is JetModel:
@@ -493,13 +522,10 @@ func _place_drones() -> void:
 		_drone_cur.append(pose)
 
 
+## R, or a fresh press of Start or A (A also fires rockets, so holding it
+## through being shot down doesn't skip the killcam).
 func _fly_again_pressed() -> bool:
-	if Input.is_action_just_pressed("fly_again"):
-		return true
-	for pad in Input.get_connected_joypads():
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_START) or Input.is_joy_button_pressed(pad, JOY_BUTTON_A):
-			return true
-	return false
+	return Input.is_action_just_pressed("fly_again") or _pad_pressed(JOY_BUTTON_START) or _pad_pressed(JOY_BUTTON_A)
 
 
 ## A gamepad button pressed this frame.
@@ -518,7 +544,7 @@ func _pad_held(button: int) -> bool:
 
 
 func _remember_pad() -> void:
-	for button in [JOY_BUTTON_BACK, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+	for button in [JOY_BUTTON_BACK, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_START, JOY_BUTTON_A]:
 		_pad_buttons[button] = _pad_held(button)
 
 
@@ -527,6 +553,7 @@ func _remember_pad() -> void:
 ## down. The test range only: in a match, spawns go through the sim like
 ## everything else.
 func _place(jet: RefCounted, start: int) -> void:
+	_arm(jet)
 	var structures: RefCounted = world.structures
 	match start:
 		Start.AIR:
@@ -564,12 +591,35 @@ static func _approach_speed(jet: RefCounted, altitude: float) -> float:
 	return sqrt(2.0 * jet.mass * 9.80665 / (Atmosphere.density(altitude) * jet.wing_area * normal))
 
 
+## The test range's loadout: a rocket pod on each wing pylon and a heavy bomb
+## on the centreline. The test range only: in a match, loadouts go through the
+## sim like everything else.
+func _arm(jet: RefCounted) -> void:
+	for pylon in jet.pylons.size():
+		jet.load_store(pylon, "heavy_bomb" if jet.pylons[pylon].name == "centreline" else "rocket_pod")
+
+
+## Parks the truck drones, whole, in a world: the test range's own, and the
+## killcam's replays, which must hold the same trucks to restore its state.
+static func _park_trucks(into: RefCounted) -> void:
+	for spot in TRUCKS:
+		into.add_truck("truck", spot[0], spot[1], deg_to_rad(spot[2]))
+
+
 ## Starts again. The test range only: in a match, respawns go through the sim
 ## like everything else.
 func _fly_again(start: int) -> void:
 	var jet: RefCounted = world.jets[0]
 	_place(jet, start)
 	_place_drones()
+	# The trucks stand again, whole, and nothing is left in the air.
+	for truck in world.trucks:
+		truck.park(truck.position, truck.heading)
+	world.bombs = []
+	world.rockets = []
+	world.flares = []
+	world.chaff = []
+	_ordnance.reset()
 	_cur_position = jet.position
 	_prev_position = jet.position
 	_cur_rotation = jet.orientation
@@ -654,6 +704,7 @@ func _make_replay_world() -> RefCounted:
 	replay.wind = world.wind
 	for jet in world.jets:
 		replay.add_jet(JetFactory.create(jet.airframe_id))
+	_park_trucks(replay)
 	return replay
 
 
@@ -742,6 +793,15 @@ func _read_controls(delta: float) -> void:
 	var mouse_gun: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if Input.is_action_pressed("fire_gun") or _pad_held(JOY_BUTTON_Y) or mouse_gun:
 		player.buttons |= jet.BUTTON_FIRE_GUN
+	var mouse_rockets: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if Input.is_action_pressed("fire_rockets") or _pad_held(JOY_BUTTON_A) or mouse_rockets:
+		player.buttons |= jet.BUTTON_FIRE_ROCKETS
+	if Input.is_action_pressed("release_store") or _pad_held(JOY_BUTTON_RIGHT_STICK):
+		player.buttons |= jet.BUTTON_RELEASE_STORE
+	if Input.is_action_pressed("drop_flare") or _pad_held(JOY_BUTTON_DPAD_LEFT):
+		player.buttons |= jet.BUTTON_DROP_FLARE
+	if Input.is_action_pressed("drop_chaff") or _pad_held(JOY_BUTTON_DPAD_RIGHT):
+		player.buttons |= jet.BUTTON_DROP_CHAFF
 	player.clamp_ranges()
 
 
@@ -1062,6 +1122,21 @@ func _update_hud() -> void:
 		lines.append("Trapped on wire %d" % (jet.wire + 1))
 	if jet.gun_type >= 0:
 		lines.append("Gun: %s   (F, left mouse or Y fires)" % world.gun_types[jet.gun_type].display_name)
+	var rockets: int = 0
+	var bombs: int = 0
+	for pylon in jet.loads.size():
+		var store: String = jet.store_on(pylon)
+		if store != "" and jet.store_types[store].rockets > 0:
+			rockets += jet.pod_rockets[pylon]
+		elif store != "":
+			bombs += 1
+	lines.append("Rockets %d   (T, right mouse or A)   Bombs %d   (V or right stick click)" % [rockets, bombs])
+	lines.append("Flare: X or D-pad left   Chaff: C or D-pad right")
+	var wrecked: int = 0
+	for truck in world.trucks:
+		if truck.wrecked:
+			wrecked += 1
+	lines.append("Trucks past the runway's north end: %d of %d wrecked" % [wrecked, world.trucks.size()])
 	var damage := PackedStringArray()
 	for part in 4:
 		if jet.structure[part] <= 0.0:

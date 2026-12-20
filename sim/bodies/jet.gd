@@ -1187,11 +1187,18 @@ func reload_left() -> float:
 	return reload_ticks * SimConstants.DT
 
 
+## The release button: lets go of the next store that isn't a rocket pod. A
+## pod stays on its pylon: its rockets go with the rocket button.
 func _release_next_store() -> void:
 	for i in loads.size():
-		if loads[i] >= 0:
+		if loads[i] >= 0 and store_types[_store_names[loads[i]]].rockets <= 0:
 			release_store(i)
 			return
+
+
+## The store on a pylon, by its name in the stores data, or "" if it's empty.
+func store_on(pylon: int) -> String:
+	return _store_names[loads[pylon]] if loads[pylon] >= 0 else ""
 
 
 ## Drops the store on a pylon. The centre of mass moves, so the jet's

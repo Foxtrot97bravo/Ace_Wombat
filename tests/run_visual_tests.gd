@@ -6,6 +6,7 @@ extends SceneTree
 
 const SUITES: Array = [
 	preload("res://tests/stage5_visual_test.gd"),
+	preload("res://tests/test_range_weapons_test.gd"),
 ]
 const REPORT: String = "res://reports/visual.json"
 const LIMIT_S: float = 240.0

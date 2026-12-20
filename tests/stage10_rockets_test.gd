@@ -15,6 +15,7 @@ const FlightPushedRocket = preload("res://tests/controls/flight_pushed_rocket.gd
 const JetFactory = preload("res://sim/jet_factory.gd")
 const Jet = preload("res://sim/bodies/jet.gd")
 const HitboxCheck = preload("res://tests/hitbox_check.gd")
+const PodDroppingJet = preload("res://tests/controls/pod_dropping_jet.gd")
 
 const STAGE: String = "Stage 10: Collision, fuses and damage"
 const TESTS: Array[String] = [
@@ -22,6 +23,7 @@ const TESTS: Array[String] = [
 	"test_rocket_pods_ripple",
 	"test_rockets_throw_their_blast_forward",
 	"test_rocket_blasts_reach_jets_thrown_forward",
+	"test_release_button_skips_rocket_pods",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -667,4 +669,59 @@ func test_rocket_blasts_reach_jets_thrown_forward() -> Dictionary:
 		"detail": "in %d rocket bursts by jets passing 2.5 to 7 m up and up to 7 m out on any side (light fighter and heavy interceptor, 150 to 250 m/s), %d jet parts each took the damage of their distance from the burst, counted up to %.0f times as far the more squarely the jet lay back behind the way the rocket was flying (%d bursts wrong, to %.0f mm): the full blast (%.0f) on %d parts, a share on %d, nothing on %d; %d took less than they would have ahead; the farthest part hurt was %.1f m from the burst on a jet in front of it (under 90° off the way the rocket flew), %.1f m on a jet well behind it (over 120° off); control: a blast thrown evenly all round was caught in %d of %d bursts (%s)" % [
 			JET_BURSTS, parts, 1.0 / back_share, wrong, AGREE_GAP_M * 1000.0, float(blast.full), kinds.full, kinds.falling,
 			kinds.none, spared, reach_ahead, reach_behind, control_caught, JET_BURSTS, "caught" if caught else "NOT caught"],
+	}
+
+
+## A light fighter with a rocket pod under each wing and a heavy bomb on the
+## centreline (built from `script`, the jet's own or a control's), flying
+## level at 1,500 m. Presses the release button on tick 2 and again on tick
+## 20, and holds nothing else. Returns what was let go, in order, as [tick,
+## pylon, store], and the rockets left in each pod at the end.
+static func _release_with_pods(script: GDScript) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain.make_flat(0.0)
+	var jet: RefCounted = script.new()
+	jet.configure(JetFactory.airframe_data("light_fighter"), DataFiles.load_json(JetFactory.STORES_FILE))
+	jet.load_store(0, "rocket_pod")
+	jet.load_store(1, "rocket_pod")
+	jet.load_store(2, "heavy_bomb")
+	jet.place(Vector3(0.0, 1500.0, 0.0), Vector3(0.0, 0.0, -222.0), Quaternion(Vector3.RIGHT, 0.04))
+	jet.core_spool = 1.0
+	world.add_jet(jet)
+	jet.measure(world)
+	var input := SimInput.new()
+	input.throttle = 1.0
+	var out: Dictionary = {"let_go": [], "left": []}
+	for tick in 40:
+		input.buttons = Jet.BUTTON_RELEASE_STORE if tick == 2 or tick == 20 else 0
+		var loaded: Array = []
+		for pylon in jet.loads.size():
+			loaded.append(jet.store_on(pylon))
+		world.step([input])
+		for pylon in jet.loads.size():
+			if loaded[pylon] != "" and jet.store_on(pylon) == "":
+				out.let_go.append([tick, pylon, loaded[pylon]])
+	out.left = Array(jet.pod_rockets)
+	return out
+
+
+## The release button skips rocket pods (not in the gate): with a rocket pod
+## under each wing and a heavy bomb on the centreline, the first press lets go
+## of the bomb and the second of nothing, as only pods are left; both pods keep
+## all 7 rockets, for the rocket button. Control: a release button that lets go
+## of the next store whatever it is drops a full pod first, and is caught.
+func test_release_button_skips_rocket_pods() -> Dictionary:
+	var pod: Dictionary = DataFiles.load_json(STORES_FILE)["rocket_pod"]
+	var full: int = int(pod.rockets)
+	var ours: Dictionary = _release_with_pods(Jet)
+	var wanted: Array = [[2, 2, "heavy_bomb"]]
+	var right: bool = ours.let_go == wanted and ours.left[0] == full and ours.left[1] == full
+	var control: Dictionary = _release_with_pods(PodDroppingJet)
+	var caught: bool = control.let_go != wanted
+	return {
+		"name": "The release button skips rocket pods",
+		"passed": right and caught,
+		"detail": "a light fighter with a rocket pod under each wing and a heavy bomb on the centreline pressed the release button twice: it let go of %s (wanted only the centreline bomb, on the first press: %s), and its pods kept %s rockets (wanted %d each); control: a release button that lets go of whatever is next let go of %s, and was %s" % [
+			str(ours.let_go), "right" if ours.let_go == wanted else "WRONG", str(ours.left.slice(0, 2)), full,
+			str(control.let_go), "caught" if caught else "NOT caught"],
 	}
