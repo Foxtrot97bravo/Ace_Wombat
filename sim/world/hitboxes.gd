@@ -94,6 +94,31 @@ func part_distances(p: Vector3) -> PackedFloat64Array:
 	return out
 
 
+## The point of the hitboxes nearest a body-axes point (the point itself if
+## it's inside one).
+func nearest_point(p: Vector3) -> Vector3:
+	var axis: Vector3 = fuselage_to - fuselage_from
+	var u: float = clampf((p - fuselage_from).dot(axis) / axis.length_squared(), 0.0, 1.0) if axis.length_squared() > 0.0 else 0.0
+	var on_axis: Vector3 = fuselage_from + axis * u
+	var off: Vector3 = p - on_axis
+	var gap: float = off.length() - radius
+	if gap <= 0.0:
+		return p
+	var best: Vector3 = on_axis + off * (radius / off.length())
+	var least: float = gap
+	for i in wing_centres.size():
+		var low: Vector3 = wing_centres[i] - wing_halves[i]
+		var high: Vector3 = wing_centres[i] + wing_halves[i]
+		var q := Vector3(clampf(p.x, low.x, high.x), clampf(p.y, low.y, high.y), clampf(p.z, low.z, high.z))
+		var d: float = p.distance_to(q)
+		if d <= 0.0:
+			return p
+		if d < least:
+			least = d
+			best = q
+	return best
+
+
 ## Where the capsule's axis passes from the centre to the engine.
 func engine_split() -> Vector3:
 	var axis: Vector3 = fuselage_to - fuselage_from

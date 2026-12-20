@@ -13,6 +13,7 @@
 		"ejection_m_s": 3.0,
 		"arming_distance_m": 300,
 		"fuse_outer_edge_m": 6,
+		"fuse_cone_deg": 120,
 		"seeker": "heat",
 "seeker_cone_deg": 45
 	},
@@ -30,6 +31,7 @@
 		"ejection_m_s": 4.0,
 		"arming_distance_m": 300,
 		"fuse_outer_edge_m": 6,
+		"fuse_cone_deg": 120,
 		"seeker": "radar",
 "seeker_cone_deg": 40
 	}

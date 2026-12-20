@@ -3,8 +3,10 @@
 ## edge: where the missile stops closing on the jet's hitboxes and its course
 ## would bring it no closer. A point where it stops closing on one part while
 ## its course still runs closer to another (a wingtip on the way to the
-## fuselage, say) isn't the closest point, and the fuse waits. A missile that
-## touches a hitbox goes off where it touches.
+## fuselage, say) isn't the closest point, and the fuse waits. The fuse looks
+## forward: it's blind to a jet behind the missile, outside its forward cone,
+## so a missile that has flown past its target never goes off on it. A missile
+## that touches a hitbox goes off where it touches.
 ##
 ## The jet moved and turned during the same tick, so in the jet's own frame the
 ## missile's path is a gentle curve: it's cut into straight pieces that stray
@@ -23,14 +25,17 @@ const CLOSER: float = 0.01
 ## The missile went from p0 to p1 this tick while the jet went from
 ## (from_position, from_orientation) to where it is now. `closing_in`: the
 ## missile was still closing on the jet, inside `reach`, at the end of the last
-## tick. Returns {} if nothing happens inside `reach` (m); otherwise
+## tick. `nose`: the way the missile points, in world axes; `cone_cos`: the
+## cosine of its fuse's forward cone (-1 sees all round). Returns {} if
+## nothing happens inside `reach` (m); otherwise
 ## {"contact": fraction of the tick where it first touches a hitbox, or -1;
 ## "contact_part"; "burst": fraction of the tick where it first stops closing
 ## inside reach (before any contact), or -1; "miss": its distance from the
 ## hitboxes there (m); "part": the nearest part there; "watch": still closing
 ## inside reach at the end of the tick}.
 static func pass_on(jet: RefCounted, p0: Vector3, p1: Vector3, from_position: Vector3,
-		from_orientation: Quaternion, reach: float, closing_in: bool) -> Dictionary:
+		from_orientation: Quaternion, reach: float, closing_in: bool, nose: Vector3 = Vector3.ZERO,
+		cone_cos: float = -1.0) -> Dictionary:
 	var com: Vector3 = jet.center_of_mass
 	var limit: float = jet.hitboxes.bound + com.length() + reach + BEND
 	# Quick check: does the path ever come within reach of the jet's centre?
@@ -61,7 +66,9 @@ static func pass_on(jet: RefCounted, p0: Vector3, p1: Vector3, from_position: Ve
 		var parts: Array[Vector2] = hb.part_path_closest(before, after)
 		var end_d: PackedFloat64Array = hb.part_distances(after)
 		if burst.x < 0.0:
-			var low: Vector3 = _first_low(hb, parts, start_d, before, after, falling, reach, limit)
+			# The way the missile points, in the jet's axes over this piece.
+			var sight: Vector3 = turned.inverse() * nose
+			var low: Vector3 = _first_low(hb, parts, start_d, before, after, falling, reach, limit, sight, cone_cos)
 			if low.x >= 0.0 and (hit.x < 0.0 or low.x <= hit.x):
 				burst = Vector3((k - 1 + low.x) / pieces, low.y, low.z)
 		if hit.x >= 0.0:
@@ -79,17 +86,19 @@ static func pass_on(jet: RefCounted, p0: Vector3, p1: Vector3, from_position: Ve
 
 
 ## The first point on one straight piece where the distance to the nearest
-## part stops falling, inside reach, with nothing closer ahead on its course:
-## Vector3(fraction of the piece, distance, part), or x = -1. `falling_in`:
-## the distance was falling into the piece's start. `limit`: the radius round
-## the jet's body origin beyond which nothing is near.
+## part stops falling, inside reach, with nothing closer ahead on its course,
+## and with the jet inside the fuse's forward cone: Vector3(fraction of the
+## piece, distance, part), or x = -1. `falling_in`: the distance was falling
+## into the piece's start. `limit`: the radius round the jet's body origin
+## beyond which nothing is near. `sight`: the way the missile points (body
+## axes).
 static func _first_low(hb: RefCounted, parts: Array[Vector2], start_d: PackedFloat64Array, a: Vector3, b: Vector3,
-		falling_in: bool, reach: float, limit: float) -> Vector3:
+		falling_in: bool, reach: float, limit: float, sight: Vector3, cone_cos: float) -> Vector3:
 	var course: Vector3 = b - a
 	var nearest: int = _nearest(start_d)
 	var found := Vector3(-1.0, 0.0, -1.0)
 	if falling_in and parts[nearest].y <= 0.0 and start_d[nearest] <= reach \
-			and not _closer_ahead(hb, a, course, start_d[nearest], limit):
+			and not _closer_ahead(hb, a, course, start_d[nearest], limit) and _in_sight(hb, a, sight, cone_cos):
 		return Vector3(0.0, start_d[nearest], nearest)
 	var stops: Array = []
 	for p in parts.size():
@@ -101,9 +110,22 @@ static func _first_low(hb: RefCounted, parts: Array[Vector2], start_d: PackedFlo
 			stops.append(Vector3(s, parts[p].x, p))
 	stops.sort_custom(func(x: Vector3, y: Vector3) -> bool: return x.x < y.x)
 	for stop in stops:
-		if not _closer_ahead(hb, a.lerp(b, stop.x), course, stop.y, limit):
+		var at: Vector3 = a.lerp(b, stop.x)
+		if not _closer_ahead(hb, at, course, stop.y, limit) and _in_sight(hb, at, sight, cone_cos):
 			return stop
 	return found
+
+
+## Whether the fuse sees the jet from a body-axes point: the jet's nearest
+## point is inside its forward cone round `sight`, the way the missile points.
+static func _in_sight(hb: RefCounted, from: Vector3, sight: Vector3, cone_cos: float) -> bool:
+	if cone_cos <= -1.0 or sight == Vector3.ZERO:
+		return true
+	var to: Vector3 = hb.nearest_point(from) - from
+	var gap: float = to.length()
+	if gap <= 0.0:
+		return true
+	return to.dot(sight) >= gap * sight.length() * cone_cos
 
 
 ## Whether the missile's course, run on straight from a body-axes point until

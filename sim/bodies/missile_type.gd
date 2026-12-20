@@ -34,6 +34,10 @@ var ejection_speed: float = 3.0
 var arming_distance: float = 300.0
 ## m: the proximity fuse's outer edge.
 var fuse_radius: float = 6.0
+## The fuse's forward cone: it sees a jet within this many degrees of the
+## nose, and is blind behind the missile outside it.
+var fuse_cone_deg: float = 180.0
+var fuse_cone_cos: float = -1.0
 var seeker: String = "heat"
 var seeker_cone_deg: float = 40.0
 var seeker_cone_cos: float = 0.766
@@ -58,6 +62,8 @@ func configure(type_id: String, data: Dictionary) -> RefCounted:
 	ejection_speed = float(data["ejection_m_s"])
 	arming_distance = float(data["arming_distance_m"])
 	fuse_radius = float(data["fuse_outer_edge_m"])
+	fuse_cone_deg = float(data.get("fuse_cone_deg", 180.0))
+	fuse_cone_cos = cos(deg_to_rad(fuse_cone_deg))
 	seeker = String(data.get("seeker", "heat"))
 	seeker_cone_deg = float(data.get("seeker_cone_deg", 40.0))
 	seeker_cone_cos = cos(deg_to_rad(seeker_cone_deg))

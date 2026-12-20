@@ -20,6 +20,7 @@ const STAGE: String = "Stage 10: Collision, fuses and damage"
 const TESTS: Array[String] = [
 	"test_fuse_finds_the_closest_point",
 	"test_fuse_zones",
+	"test_forward_cone",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -50,6 +51,14 @@ const SAME_DEPTH_M: float = 0.05
 ## Passes this close to the fuse's outer edge are left out of the in-or-out
 ## count: the two methods round differently there.
 const EDGE_BAND_M: float = 0.01
+## Passes whose closest point has the jet this close (degrees) to the edge of
+## the fuse's forward cone are too close to call: the sim points the missile
+## the way it flies at the end of the tick, the slow check the way it flew
+## through the tick.
+const CONE_BAND_DEG: float = 0.5
+## How many passes that came closest with the jet behind the missile the
+## Forward cone control flies again with a fuse that sees all round.
+const CONE_CONTROLS: int = 50
 ## A path this close to a hitbox touches it: the sim's swept checks grow the
 ## hitboxes by this much (rounds.gd, fuse.gd), so a graze can't slip between
 ## the straight pieces they cut a turning jet's path into. A pass that comes
@@ -75,7 +84,7 @@ const ROUNDING_M: float = 0.00002
 ## for the slow check, then together in `world_script`'s world for the sim's
 ## own answer, with `tune` applied to its missile type. Returns the slow
 ## check's verdict on the fuse (_judge) and on the blast (_zones).
-static func _pass(index: int, world_script: GDScript = SimWorld, tune: Callable = Callable()) -> Dictionary:
+static func _pass(index: int, world_script: GDScript = SimWorld, tune: Callable = Callable(), keep: bool = false) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([SEED, index])
 	var airframe: String = "light_fighter" if rng.randf() < 0.5 else "heavy_interceptor"
@@ -126,18 +135,29 @@ static func _pass(index: int, world_script: GDScript = SimWorld, tune: Callable 
 		ticks += 1
 		for e in world.missile_ends:
 			end = e
-	var result: Dictionary = {"truth": truth, "end": end, "edge": edge,
-		"distance_at": func(t: float) -> float: return _distance_at(target[2], missile_path, target[0], target[1], t)}
+	var result: Dictionary = {"truth": truth, "end": end, "edge": edge, "cone": _cone_of(type_id),
+		"distance_at": func(t: float) -> float: return _distance_at(target[2], missile_path, target[0], target[1], t),
+		"angle_at": func(t: float) -> float: return _angle_at(target[2], missile_path, target[0], target[1], t)}
 	var lost := PackedFloat64Array()
 	for p in jet.structure.size():
 		lost.append(jet.part_strength[p] - jet.structure[p])
-	return {"fuse": _judge(result), "zones": _zones(result, type_id, jet, lost, target[0], target[1])}
+	var out: Dictionary = {"fuse": _judge(result), "zones": _zones(result, type_id, jet, lost, target[0], target[1])}
+	if keep:
+		# For looking into one pass by hand: the slow check and the sim's answer.
+		out["result"] = result
+	return out
 
 
 ## A missile type's fuse outer edge, from its data.
 static func _edge_of(type_id: String) -> float:
 	var world: RefCounted = SimWorld.new()
 	return world.missile_types[world.missile_type_index(type_id)].fuse_radius
+
+
+## A missile type's fuse forward cone (degrees from the nose), from its data.
+static func _cone_of(type_id: String) -> float:
+	var world: RefCounted = SimWorld.new()
+	return world.missile_types[world.missile_type_index(type_id)].fuse_cone_deg
 
 
 ## Turns a missile's seeker off, so it holds its line whatever it passes:
@@ -313,6 +333,21 @@ static func _touch_between(jet: RefCounted, path: PackedVector3Array, places: Pa
 	return _touch_between(jet, path, places, turns, mid, dm, b, db, speed)
 
 
+## How far round from the missile's nose the jet is at time t (degrees): the
+## angle between the way the missile flew through that tick (its seeker off,
+## in calm air) and the way to the jet's nearest hitbox point.
+static func _angle_at(jet: RefCounted, path: PackedVector3Array, places: PackedVector3Array, turns: Array, t: float) -> float:
+	var k: int = mini(int(t), path.size() - 2)
+	var u: float = t - k
+	var offset: Vector3 = (path[k] - places[k]).lerp(path[k + 1] - places[k + 1], u)
+	var turn: Quaternion = (turns[k] as Quaternion).slerp(turns[k + 1], u)
+	var to_jet: Vector3 = HitboxCheck.nearest_from(jet, offset, turn) - offset
+	var nose: Vector3 = (path[k + 1] - path[k]).normalized()
+	if to_jet.length() <= 0.0:
+		return 0.0
+	return rad_to_deg(acos(clampf(to_jet.normalized().dot(nose), -1.0, 1.0)))
+
+
 ## The missile's distance from the jet's hitboxes at time t (ticks from launch).
 static func _distance_at(jet: RefCounted, path: PackedVector3Array, places: PackedVector3Array, turns: Array, t: float) -> float:
 	var k: int = mini(int(t), path.size() - 2)
@@ -326,12 +361,17 @@ static func _distance_at(jet: RefCounted, path: PackedVector3Array, places: Pack
 
 ## How one pass came out, against the slow check: "contact" (it touches the
 ## jet: the sim must go off at the first touch, at 0 m), "inside" (its closest
-## point is inside the outer edge: the sim must go off at a point the slow
-## check also puts within 2 cm of that closest distance, and say how far it
-## was), "outside" (the sim must not go off), or "edge" (too close to the outer
-## edge to call). Returns [kind, agreed, the sim's distance or -1, the slow
-## check's distance, how far the sim's moment was from the closest point's,
-## in ticks].
+## point is inside the outer edge with the jet inside the fuse's forward cone:
+## the sim must go off at a point the slow check also puts within 2 cm of that
+## closest distance, and say how far it was), "behind" (its closest point is
+## inside the outer edge but with the jet behind the missile, outside the
+## cone: the sim must not go off there; if it goes off on another dip, a later
+## one or an earlier one within 5 cm of the closest, the jet must be in the
+## cone then), "outside" (the sim must not go
+## off), or "edge" (too close to the outer edge, or to the cone's edge, to
+## call). Returns [kind, agreed, the sim's distance or -1, the slow check's
+## distance, how far the sim's moment was from the closest point's, in
+## ticks].
 static func _judge(result: Dictionary) -> Array:
 	var truth: Dictionary = result.truth
 	var end: Dictionary = result.end
@@ -345,6 +385,19 @@ static func _judge(result: Dictionary) -> Array:
 	if absf(truth.closest - edge) < EDGE_BAND_M or truth.closest <= 2.0 * TOUCH_M:
 		return ["edge", true, miss, truth.closest, 0.0]
 	if truth.closest < edge:
+		var angle: float = result.angle_at.call(truth.at)
+		if absf(angle - result.cone) < CONE_BAND_DEG:
+			return ["edge", true, miss, truth.closest, 0.0]
+		if angle > result.cone:
+			if not went_off:
+				return ["behind", true, miss, truth.closest, 0.0]
+			# It may go off on another dip, with the jet in the cone there: a
+			# later one, or an earlier one within SAME_DEPTH_M of the closest
+			# (two dips that near count as the closest point).
+			var there: float = result.distance_at.call(when)
+			var seen: bool = result.angle_at.call(when) < result.cone - CONE_BAND_DEG
+			var dip: bool = when > truth.at or there - truth.closest <= SAME_DEPTH_M
+			return ["behind", seen and dip and absf(miss - there) <= AGREE_M, miss, there, when - truth.at]
 		if not went_off:
 			return ["inside", false, miss, truth.closest, INF]
 		var there: float = result.distance_at.call(when)
@@ -431,8 +484,8 @@ func _passes() -> Array:
 ## centre and went off at the end of the first tick it found the jet inside the
 ## edge, is caught.
 func test_fuse_finds_the_closest_point() -> Dictionary:
-	var counts: Dictionary = {"contact": 0, "inside": 0, "outside": 0, "edge": 0}
-	var wrong: Dictionary = {"contact": 0, "inside": 0, "outside": 0, "edge": 0}
+	var counts: Dictionary = {"contact": 0, "inside": 0, "behind": 0, "outside": 0, "edge": 0}
+	var wrong: Dictionary = {"contact": 0, "inside": 0, "behind": 0, "outside": 0, "edge": 0}
 	var worst_m: float = 0.0
 	var worst_ticks: float = 0.0
 	for result in _passes():
@@ -452,10 +505,10 @@ func test_fuse_finds_the_closest_point() -> Dictionary:
 	return {
 		"name": "Fuse finds the closest point",
 		"passed": all_wrong == 0 and counts.contact > 100 and counts.inside > 100 and counts.outside > 100 and caught,
-		"detail": "in %d passes from every direction at targets flying straight, turning and jinking: %d touched the jet and %d of them went off at the first touch, at 0 m; %d came closest inside the outer edge and %d went off at that closest point (saying how far to within %.4f m of the slow check, limit %.2f m; moments up to %.3f ticks apart where two dips run within 5 cm of each other); %d stayed outside it and %d went off; %d were within %.2f m of the edge or grazed a hitbox within 2 mm, too close to call; control: the old fuse, measuring to the jet's centre and going off at the end of the first tick inside the edge, got %d of %d passes wrong (%s)" % [
+		"detail": "in %d passes from every direction at targets flying straight, turning and jinking: %d touched the jet and %d of them went off at the first touch, at 0 m; %d came closest inside the outer edge with the jet in the fuse's forward cone and %d went off at that closest point (saying how far to within %.4f m of the slow check, limit %.2f m; moments up to %.3f ticks apart where two dips run within 5 cm of each other); %d came closest with the jet behind the missile (the Forward cone test's); %d stayed outside the edge and %d went off; %d were within %.2f m of the edge, %.1f° of the cone's edge, or grazed a hitbox within 2 mm, too close to call; control: the old fuse, measuring to the jet's centre and going off at the end of the first tick inside the edge, got %d of %d passes wrong (%s)" % [
 			PASSES, counts.contact, counts.contact - wrong.contact, counts.inside, counts.inside - wrong.inside,
-			worst_m, AGREE_M, worst_ticks, counts.outside, wrong.outside, counts.edge, EDGE_BAND_M,
-			control_wrong, CONTROL_PASSES, "caught" if caught else "NOT caught"],
+			worst_m, AGREE_M, worst_ticks, counts.behind, counts.outside, wrong.outside, counts.edge, EDGE_BAND_M,
+			CONE_BAND_DEG, control_wrong, CONTROL_PASSES, "caught" if caught else "NOT caught"],
 	}
 
 
@@ -494,4 +547,45 @@ func test_fuse_zones() -> Dictionary:
 			float(z0.heavy_within_m), float(z0.heavy), totals.glancing, float(z0.glancing), totals.none,
 			totals.boundary, ZONE_BAND_M, totals.clean + totals.dirty, totals.dirty, PITY_REACH_M, pity_dirty,
 			blind_wrong, "both caught" if caught else "NOT caught"],
+	}
+
+
+## Forward cone (gate): a missile that has flown past its target never fuses.
+## The fuse is blind behind the missile, outside its forward cone (120° from
+## the nose: blind within 60° of straight back). In the same 10,000 passes,
+## every pass that came closest inside the outer edge with the jet behind the
+## missile didn't go off there; any that went off did so on another dip, with
+## the jet in the cone there. Control: the same passes flown with a fuse that
+## sees all round are caught going off on the jet behind them.
+func test_forward_cone() -> Dictionary:
+	var behind: int = 0
+	var wrong: int = 0
+	var elsewhere: int = 0
+	var behind_passes: Array[int] = []
+	var passes: Array = _passes()
+	for i in passes.size():
+		var verdict: Array = passes[i].fuse
+		if verdict[0] != "behind":
+			continue
+		behind += 1
+		behind_passes.append(i)
+		if not verdict[1]:
+			wrong += 1
+		elif verdict[2] >= 0.0:
+			elsewhere += 1
+	var cone: float = _cone_of("light_fighter_base")
+	var blind_tune := func(t: RefCounted) -> void: t.fuse_cone_cos = -1.0
+	var control_caught: int = 0
+	var control_tried: int = 0
+	for i in behind_passes.slice(0, CONE_CONTROLS):
+		control_tried += 1
+		if not _pass(i, SimWorld, blind_tune).fuse[1]:
+			control_caught += 1
+	var caught: bool = control_caught > 0
+	return {
+		"name": "Forward cone",
+		"passed": wrong == 0 and behind >= 30 and caught,
+		"detail": "in the same %d passes, %d came closest inside the outer edge with the jet behind the missile, more than %.0f° from its nose (the fuse is blind within %.0f° of straight back): %d went off on the jet behind it; %d went off on another dip with the jet in the cone there (a later dip, or one within 5 cm of the closest), and the rest flew on as clean misses; control: flown again with a fuse that sees all round, %d of %d went off on the jet behind them (%s)" % [
+			PASSES, behind, cone, 180.0 - cone, wrong, elsewhere, control_caught, control_tried,
+			"caught" if caught else "NOT caught"],
 	}

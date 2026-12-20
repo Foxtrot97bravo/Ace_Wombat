@@ -460,8 +460,9 @@ func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top
 ## strikes, or the first jet its armed proximity fuse goes off on. A strike sets
 ## off an armed warhead; unarmed, the missile is a dud. The fuse, armed since
 ## before this tick, goes off at the closest point of the pass, if that's
-## inside the outer edge (fuse.gd): never before that point and never after
-## it. A jet it is still closing on at the end of the tick is watched, so a
+## inside the outer edge and the jet is inside its forward cone (fuse.gd):
+## never before that point, never after it, and never on a jet it has flown
+## past. A jet it is still closing on at the end of the tick is watched, so a
 ## closest point right on the turn of the tick is caught next tick.
 ## Returns {} or {"at": fraction of the tick, "jet", "miss": metres from the
 ## jet's hitboxes, "part": the nearest part, "dud": an unarmed strike}.
@@ -474,7 +475,7 @@ func _fuse_decision(missile: RefCounted, from: Vector3, to: Vector3, was_armed: 
 		if j == missile.launcher or jet.crashed:
 			continue
 		var near_pass: Dictionary = Fuse.pass_on(jet, from, to, _jet_from[j], _jet_from_orientation[j], edge,
-			was_armed and missile.watching(j))
+			was_armed and missile.watching(j), missile.direction(), missile.type.fuse_cone_cos)
 		if near_pass.is_empty():
 			continue
 		var event: Dictionary = {}

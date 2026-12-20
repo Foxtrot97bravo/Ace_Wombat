@@ -38,3 +38,32 @@ static func part_distances_from(jet: RefCounted, offset: Vector3, orientation: Q
 		var q: Vector3 = (p - hb.wing_centres[i]).abs() - hb.wing_halves[i]
 		out.append(Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length())
 	return out
+
+
+## The point of the jet's hitboxes nearest a point, given where that point is
+## from the jet's centre in world axes: returned the same way, from the jet's
+## centre in world axes. A point inside a hitbox is its own nearest point.
+static func nearest_from(jet: RefCounted, offset: Vector3, orientation: Quaternion) -> Vector3:
+	var hb: RefCounted = jet.hitboxes
+	var p: Vector3 = orientation.inverse() * offset + jet.center_of_mass
+	var best: Vector3 = p
+	var least: float = INF
+	var axis: Vector3 = hb.fuselage_to - hb.fuselage_from
+	var u: float = clampf((p - hb.fuselage_from).dot(axis) / axis.length_squared(), 0.0, 1.0)
+	var on_axis: Vector3 = hb.fuselage_from + axis * u
+	var gap: float = p.distance_to(on_axis) - hb.radius
+	if gap <= 0.0:
+		return offset
+	least = gap
+	best = on_axis + (p - on_axis).normalized() * hb.radius
+	for i in hb.wing_centres.size():
+		var c: Vector3 = hb.wing_centres[i]
+		var h: Vector3 = hb.wing_halves[i]
+		var q := Vector3(clampf(p.x, c.x - h.x, c.x + h.x), clampf(p.y, c.y - h.y, c.y + h.y), clampf(p.z, c.z - h.z, c.z + h.z))
+		var d: float = p.distance_to(q)
+		if d <= 0.0:
+			return offset
+		if d < least:
+			least = d
+			best = q
+	return orientation * (best - jet.center_of_mass)
