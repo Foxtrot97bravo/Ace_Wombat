@@ -234,6 +234,7 @@ func _step_missiles() -> void:
 	var solid_top: float = maxf(terrain.max_height, structures.top())
 	for jet in jets:
 		jet.lock_warning = false
+		jet.launch_warning = false
 	for missile in missiles:
 		var from: Vector3 = missile.position
 		var from_velocity: Vector3 = missile.velocity
