@@ -50,6 +50,7 @@ const BUTTON_HOOK: int = 8
 const BUTTON_FIRE_MISSILE: int = 16
 ## SimInput.buttons: fire the gun, held.
 const BUTTON_FIRE_GUN: int = 32
+const BUTTON_DROP_FLARE: int = 64
 const BASE_STATE_SIZE: int = 47
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
