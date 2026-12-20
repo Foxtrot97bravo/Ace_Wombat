@@ -52,19 +52,7 @@ func kind_of(jet: RefCounted, part: int) -> int:
 ## its trailing edge, outboard; the engine's from the tail; the centre's from
 ## the top of the fuselage, ahead of the engine bay.
 static func source(jet: RefCounted, part: int) -> Vector3:
-	var boxes: RefCounted = jet.hitboxes
-	match part:
-		Hitboxes.Part.ENGINE:
-			return boxes.fuselage_to
-		Hitboxes.Part.CENTRE:
-			var z: float = 0.5 * (boxes.fuselage_from.z + boxes.engine_from_z)
-			return Vector3(0.0, boxes.radius * 0.7, z)
-	var wing: int = part - Hitboxes.Part.LEFT_WING
-	if wing < boxes.wing_centres.size():
-		var centre: Vector3 = boxes.wing_centres[wing]
-		var half: Vector3 = boxes.wing_halves[wing]
-		return centre + Vector3(signf(centre.x) * half.x * 0.6, 0.0, half.z)
-	return Vector3.ZERO
+	return jet.hitboxes.source(part)
 
 
 ## After each tick.

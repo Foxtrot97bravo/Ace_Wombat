@@ -1,0 +1,152 @@
+{
+  "status": "passed",
+  "file": "light_fighter.glb",
+  "triangle_count": 39680,
+  "materials": 2,
+  "required_named_objects": 28,
+  "animations_seconds": {
+    "gear_down": 4.0,
+    "hook_down": 1.5
+  },
+  "fully_deployed_bounds_godot_m": {
+    "min": [
+      -5.5,
+      -2.451351761817932,
+      -7.599999904632568
+    ],
+    "max": [
+      5.5,
+      2.9965016841888428,
+      6.5
+    ]
+  },
+  "mandatory_point_errors_m": {
+    "nose_tip": 0.062933,
+    "wingtip_left": 0.009,
+    "wingtip_right": 0.009,
+    "fin_tip": 0.03221,
+    "hook_tip": 0.061931,
+    "gear_nose_wheel_contact": 0.0,
+    "gear_main_left_wheel_contact": 0.0,
+    "gear_main_right_wheel_contact": 0.0
+  },
+  "embedded_images": [
+    "light_fighter_normal",
+    "light_fighter_orm",
+    "light_fighter_basecolor"
+  ],
+  "file_size_bytes": 9324208,
+  "engine_integration": "Not yet tested in the friend's Godot project.",
+  "configuration": "swept-back with continuous aft fuselage",
+  "wing_planform_area_m2": 30.01,
+  "engine_detail": {
+    "rotor_node": "engine_turbine",
+    "blade_count": 24,
+    "exhaust_liner_node": "engine_exhaust_liner",
+    "spin_axis_local_godot": [
+      0,
+      0,
+      1
+    ]
+  },
+  "connections": {
+    "wing_left": {
+      "fuselage_surface_intersections": 217
+    },
+    "wing_right": {
+      "fuselage_surface_intersections": 215
+    },
+    "elevator_left": {
+      "fuselage_surface_intersections": 104
+    },
+    "elevator_right": {
+      "fuselage_surface_intersections": 104
+    },
+    "fin": {
+      "fuselage_surface_intersections": 105
+    },
+    "aft_fuselage_skin": {
+      "radial_checks": 432,
+      "missing_coverage": [],
+      "stations": [
+        {
+          "godot_z_m": 2.1,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.540905182427053
+        },
+        {
+          "godot_z_m": 2.4,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.5963487148284912
+        },
+        {
+          "godot_z_m": 2.8,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7
+        },
+        {
+          "godot_z_m": 3.2,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7526783466339111
+        },
+        {
+          "godot_z_m": 3.6,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7799999237060546
+        },
+        {
+          "godot_z_m": 4.0,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7812499523162841
+        },
+        {
+          "godot_z_m": 4.4,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7600001811981201
+        },
+        {
+          "godot_z_m": 4.8,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.7139288902282714
+        },
+        {
+          "godot_z_m": 5.2,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.6600000381469726
+        },
+        {
+          "godot_z_m": 5.6,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.6158310890197753
+        },
+        {
+          "godot_z_m": 6.0,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.6015681743621826
+        },
+        {
+          "godot_z_m": 6.1,
+          "rays": 36,
+          "minimum_outer_radius_m": 0.6052341135826388
+        }
+      ],
+      "shell_end_godot_z_m": 6.14,
+      "nozzle_exit_godot_z_m": 6.5
+    },
+    "engine_turbine": {
+      "blade_count": 24,
+      "max_radius_m": 0.4050000223702245,
+      "liner_inner_radius_m": 0.433,
+      "radial_clearance_m": 0.02799997762977552,
+      "rear_exit_godot_z_m": 6.5,
+      "rotor_pivot_godot_z_m": 6.150000095367432
+    }
+  },
+  "aft_fuselage_repair": {
+    "shell_start_godot_z_m": 1.85,
+    "shell_end_godot_z_m": 6.14,
+    "skin_thickness_m": 0.035,
+    "closed_shell_preassembly": true,
+    "circumference_checks": 432
+  }
+}

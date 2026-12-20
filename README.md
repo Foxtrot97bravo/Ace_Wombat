@@ -64,10 +64,22 @@ about 20% of your peak afterburner thrust, and a wing, engine or centre shot
 through ends the jet. A steady stream of 20 mm hits kills a fighter in about
 2 s.
 
-Three target drones (red) fly over the airfield: a steady turn, a jinking
-target to the north and a straight runner to the east. Each is flown by a
-drone pilot through the same controls you use, so it can only do what your
-jet can.
+Three target drones fly over the airfield: a steady turn, a jinking target
+to the north and a straight runner to the east. Each is flown by a drone
+pilot through the same controls you use, so it can only do what your jet can.
+
+The light fighter is drawn with its model (`art/light_fighter`), and the sim
+poses it every frame. The ailerons, elevators and rudder move as far as the
+sim moves them; the gear and hook swing down in the sim's 4 s and 1.5 s; each
+leg squeezes into its strut as far as the sim's does, so the wheels sit on the
+runway; the wheels roll as far as the jet goes, the nose wheel steers as the
+sim steers it, and the turbine spins with the engine. The heavy interceptor is
+a red wireframe until its model comes. The light fighter's hitboxes are fitted
+to the model: a chain of capsules along the fuselage with boxes round the
+intakes, and a swept prism over each wing. They hold 99% of its skin within
+5 cm and reach 4.5 cm past it on average. Its fin and tailplanes aren't
+hitboxes yet, as the damage model has no tail part, so rounds pass through
+them. Its Vulcan fires from the right side of its nose.
 
 The test range has weather. A light westerly blows, stronger with height, and
 your jet drifts with it. A bank of cloud fills the valley west of the airfield:
@@ -113,6 +125,7 @@ so a replay sounds and looks exactly like the flight.
 | `tests/` | Gate tests and the headless runner. |
 | `reports/` | The latest gate report, with every number. |
 | `game/` | Everything the player sees and hears. It reads sim state and feeds input, never the reverse. |
+| `art/` | The jets' models and textures as the modeller hands them over. Godot doesn't import this folder; the game reads each model at run time. |
 
 ## Branches
 

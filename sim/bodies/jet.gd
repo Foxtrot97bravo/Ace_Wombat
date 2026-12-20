@@ -1120,6 +1120,12 @@ func part_hit(part: int) -> bool:
 	return structure[part] <= part_strength[part] * (1.0 - hit_fraction)
 
 
+## How far the nose wheel is turned (rad, positive to the right), as the last
+## tick steered it.
+func nose_steering() -> float:
+	return _steering
+
+
 ## Sea-level static thrust at full afterburner, less what an engine hit costs.
 func afterburner_peak() -> float:
 	if part_hit(Hitboxes.Part.ENGINE):

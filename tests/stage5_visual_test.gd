@@ -10,6 +10,9 @@ const KMH: float = 1.0 / 3.6
 ## Text contrast against what's behind it, by the web's accessibility
 ## standard (WCAG 2): 4.5 to 1 for ordinary text.
 const READABLE: float = 4.5
+## The longest the 9 G turn is flown, in sim seconds, waiting for the deepest
+## vignette.
+const MAX_TURN_S: float = 60.0
 
 
 func run(tree: SceneTree) -> Array:
@@ -95,9 +98,14 @@ func test_hud_readable(tree: SceneTree) -> Dictionary:
 		s.player.roll = inputs.roll
 		s.player.yaw = inputs.yaw
 		s.player.throttle = inputs.throttle
-	var started: int = Time.get_ticks_msec()
-	while jet.pilot.vignette() < 1.0 and Time.get_ticks_msec() - started < 90000:
-		await tree.process_frame
+	# Fly the turn in sim time, not wall time, so a slow renderer can't cut it
+	# short: run the range's own frame a tenth of a second at a time (its
+	# inputs, its ticks, its drawing updated) until the vignette is at its
+	# deepest, or a minute of flight has passed.
+	var flown: float = 0.0
+	while jet.pilot.vignette() < 1.0 and flown < MAX_TURN_S:
+		scene._process(0.1)
+		flown += 0.1
 	var deepest: float = jet.pilot.vignette()
 	var g: float = jet.load_factor
 	scene.frozen = true

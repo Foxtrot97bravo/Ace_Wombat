@@ -1,0 +1,93 @@
+{
+  "wing_left": {
+    "fuselage_surface_intersections": 217
+  },
+  "wing_right": {
+    "fuselage_surface_intersections": 215
+  },
+  "elevator_left": {
+    "fuselage_surface_intersections": 104
+  },
+  "elevator_right": {
+    "fuselage_surface_intersections": 104
+  },
+  "fin": {
+    "fuselage_surface_intersections": 105
+  },
+  "aft_fuselage_skin": {
+    "radial_checks": 432,
+    "missing_coverage": [],
+    "stations": [
+      {
+        "godot_z_m": 2.1,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.540905182427053
+      },
+      {
+        "godot_z_m": 2.4,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.5963487148284912
+      },
+      {
+        "godot_z_m": 2.8,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7
+      },
+      {
+        "godot_z_m": 3.2,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7526783466339111
+      },
+      {
+        "godot_z_m": 3.6,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7799999237060546
+      },
+      {
+        "godot_z_m": 4.0,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7812499523162841
+      },
+      {
+        "godot_z_m": 4.4,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7600001811981201
+      },
+      {
+        "godot_z_m": 4.8,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.7139288902282714
+      },
+      {
+        "godot_z_m": 5.2,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.6600000381469726
+      },
+      {
+        "godot_z_m": 5.6,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.6158310890197753
+      },
+      {
+        "godot_z_m": 6.0,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.6015681743621826
+      },
+      {
+        "godot_z_m": 6.1,
+        "rays": 36,
+        "minimum_outer_radius_m": 0.6052341135826388
+      }
+    ],
+    "shell_end_godot_z_m": 6.14,
+    "nozzle_exit_godot_z_m": 6.5
+  },
+  "engine_turbine": {
+    "blade_count": 24,
+    "max_radius_m": 0.4050000223702245,
+    "liner_inner_radius_m": 0.433,
+    "radial_clearance_m": 0.02799997762977552,
+    "rear_exit_godot_z_m": 6.5,
+    "rotor_pivot_godot_z_m": 6.150000095367432
+  }
+}

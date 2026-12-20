@@ -28,6 +28,7 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
 const SoundMixer = preload("res://game/test_range/sound_mixer.gd")
 const Feedback = preload("res://game/feedback/feedback.gd")
+const JetModel = preload("res://game/models/jet_model.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
 const TracerPaths = preload("res://game/test_range/tracer_paths.gd")
 const Gunsight = preload("res://sim/bodies/gunsight.gd")
@@ -113,7 +114,9 @@ var _prev_rotation: Quaternion
 var _cur_position: Vector3
 var _cur_rotation: Quaternion
 
-var _jet_visual: MeshInstance3D
+## The player's jet as drawn: its 3D model if its airframe has one, else a
+## wireframe with the gear and hook drawn in.
+var _jet_visual: Node3D
 var _gear_visual: MeshInstance3D
 var _hook_visual: MeshInstance3D
 var _camera: Camera3D
@@ -121,7 +124,7 @@ var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
 var _drone_pilots: Array = []
-var _drone_visuals: Array[MeshInstance3D] = []
+var _drone_visuals: Array[Node3D] = []
 var _drone_prev: Array[Transform3D] = []
 var _drone_cur: Array[Transform3D] = []
 var _vignette: ColorRect
@@ -194,10 +197,10 @@ func _ready() -> void:
 	_build_clouds()
 	add_child(_make_terrain_mesh(world.terrain))
 	add_child(_make_structures_mesh(world.structures))
-	_jet_visual = _make_jet_wireframe()
+	_jet_visual = _make_jet_visual(jet, Color(1.0, 0.85, 0.3))
 	add_child(_jet_visual)
 	for k in DRONES.size():
-		var visual: MeshInstance3D = _make_jet_wireframe(Color(1.0, 0.35, 0.3))
+		var visual: Node3D = _make_jet_visual(world.jets[k + 1], Color(1.0, 0.35, 0.3))
 		add_child(visual)
 		_drone_visuals.append(visual)
 	_missile_lines = ImmediateMesh.new()
@@ -229,10 +232,11 @@ func _ready() -> void:
 	_tracer_material = StandardMaterial3D.new()
 	_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_tracer_material.vertex_color_use_as_albedo = true
-	_gear_visual = _make_gear_wireframe(jet)
-	_jet_visual.add_child(_gear_visual)
-	_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
-	_jet_visual.add_child(_hook_visual)
+	if not _jet_visual is JetModel:
+		_gear_visual = _make_gear_wireframe(jet)
+		_jet_visual.add_child(_gear_visual)
+		_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
+		_jet_visual.add_child(_hook_visual)
 	_camera = Camera3D.new()
 	_camera.far = 60000.0
 	add_child(_camera)
@@ -269,12 +273,13 @@ func _process(delta: float) -> void:
 	var alpha: float = driver.interpolation_alpha()
 	var position_now: Vector3 = _prev_position.lerp(_cur_position, alpha)
 	var rotation_now: Quaternion = _prev_rotation.slerp(_cur_rotation, alpha)
-	_jet_visual.transform = Transform3D(Basis(rotation_now), position_now)
+	_place_visual(_jet_visual, world.jets[0], Transform3D(Basis(rotation_now), position_now))
 	for k in _drone_visuals.size():
-		_drone_visuals[k].transform = _drone_prev[k].interpolate_with(_drone_cur[k], alpha)
-	_gear_visual.visible = world.jets[0].gear_position > 0.0
-	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
-	_hook_visual.visible = world.jets[0].hook_position > 0.5
+		_place_visual(_drone_visuals[k], world.jets[k + 1], _drone_prev[k].interpolate_with(_drone_cur[k], alpha))
+	if _gear_visual != null:
+		_gear_visual.visible = world.jets[0].gear_position > 0.0
+		_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
+		_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_draw_missiles(alpha)
 	_draw_smoke()
 	_draw_tracers()
@@ -306,6 +311,10 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
 	_track_missiles(sim_world)
+	for k in sim_world.jets.size():
+		var visual: Node3D = _jet_visual if k == 0 else _drone_visuals[k - 1]
+		if visual is JetModel:
+			visual.advance(sim_world.jets[k], sim_world)
 	_feedback.step(sim_world)
 	_sound.hear(_feedback, sim_world.tick)
 	for event in _feedback.events:
@@ -595,9 +604,9 @@ func _run_killcam(delta: float) -> void:
 	_killcam_ticks = minf(_killcam_ticks + delta / SimConstants.DT, _killcam.frames.size() - 1)
 	var k: int = int(_killcam_ticks)
 	var frame: Dictionary = _killcam.frames[k]
-	_jet_visual.transform = frame.jets[0]
+	_place_visual(_jet_visual, world.jets[0], frame.jets[0])
 	for d in _drone_visuals.size():
-		_drone_visuals[d].transform = frame.jets[d + 1]
+		_place_visual(_drone_visuals[d], world.jets[d + 1], frame.jets[d + 1])
 	_camera.position = _killcam.camera[k][0]
 	_camera.look_at(_killcam.camera[k][1], Vector3.UP)
 	_tracer_lines.clear_surfaces()
@@ -757,6 +766,8 @@ func _build_environment() -> void:
 	add_child(world_environment)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 400.0
 	add_child(sun)
 
 
@@ -902,6 +913,26 @@ func _make_jet_wireframe(color: Color = Color(1.0, 0.85, 0.3)) -> MeshInstance3D
 		Vector3(0, 0.8, -4), Vector3(0, 0.6, -1),
 	])
 	return _make_line_mesh(p, color)
+
+
+## A jet as drawn: its airframe's 3D model if it has one that reads, else a
+## wireframe in the given colour.
+func _make_jet_visual(jet: RefCounted, colour: Color) -> Node3D:
+	if JetModel.has_model(jet.airframe_id):
+		var model: Node3D = JetModel.new()
+		if model.build(jet.airframe_id):
+			return model
+		model.free()
+	return _make_jet_wireframe(colour)
+
+
+## Puts a jet's drawing where the jet is (`at`: its centre of mass and
+## attitude), posing a model's moving parts from the sim.
+func _place_visual(visual: Node3D, jet: RefCounted, at: Transform3D) -> void:
+	if visual is JetModel:
+		visual.pose(jet, at)
+	else:
+		visual.transform = at
 
 
 ## The runway and the carrier, drawn from the same numbers the sim uses.

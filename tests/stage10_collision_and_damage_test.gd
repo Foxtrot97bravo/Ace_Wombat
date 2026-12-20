@@ -124,11 +124,26 @@ static func _brute_force(jet: RefCounted, p0: Vector3, p1: Vector3, from_pos: Ve
 static func _near_hitbox(boxes: RefCounted, rng: RandomNumberGenerator) -> Vector3:
 	var spread := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 	if rng.randf() < 0.5:
-		var along: Vector3 = boxes.fuselage_from.lerp(boxes.fuselage_to, rng.randf())
-		return along + _random_direction(rng) * (boxes.radius * sqrt(rng.randf())) + spread
-	var wing: int = rng.randi_range(0, boxes.wing_centres.size() - 1)
-	var h: Vector3 = boxes.wing_halves[wing]
-	return boxes.wing_centres[wing] + Vector3(rng.randf_range(-h.x, h.x), rng.randf_range(-h.y, h.y), rng.randf_range(-h.z, h.z)) + spread
+		var k: int = rng.randi_range(0, boxes.capsules.size() + boxes.blocks.size() - 1)
+		if k < boxes.capsules.size():
+			var c: Dictionary = boxes.capsules[k]
+			var along: Vector3 = c.from.lerp(c.to, rng.randf())
+			return along + _random_direction(rng) * (c.radius * sqrt(rng.randf())) + spread
+		var b: Dictionary = boxes.blocks[k - boxes.capsules.size()]
+		var h: Vector3 = b.half
+		return b.centre + Vector3(rng.randf_range(-h.x, h.x), rng.randf_range(-h.y, h.y), rng.randf_range(-h.z, h.z)) + spread
+	# Inside a wing: its corners blended, root to tip, leading to trailing
+	# edge, top to bottom.
+	var corners: PackedVector3Array = boxes.wings[rng.randi_range(0, boxes.wings.size() - 1)].corners
+	var s: float = rng.randf()
+	var u: float = rng.randf()
+	var v: float = rng.randf()
+	var p := Vector3.ZERO
+	for end in 2:
+		for zi in 2:
+			for yi in 2:
+				p += corners[end * 4 + zi * 2 + yi] * ((s if end == 1 else 1.0 - s) * (u if zi == 1 else 1.0 - u) * (v if yi == 1 else 1.0 - v))
+	return p + spread
 
 
 static func _random_direction(rng: RandomNumberGenerator) -> Vector3:
