@@ -112,13 +112,18 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		var other: RefCounted = world.vehicles[k]
 		if world.vehicle_sides[k] == side or world.vehicle_sides[k] < 0:
 			continue
-		var at: Vector3 = other.centre()
 		var key: String = "vehicle %d" % k
+		# A wreck is no enemy: one they never knew of they pay no mind, and one
+		# they see go up they stop tracking. One that dies out of their sight
+		# they remember as it was.
+		if other.wrecked and not contacts.has(key):
+			continue
+		var at: Vector3 = other.centre()
 		var seen: bool = sees(world, eyes, at, 2.0 * other.half.z, visibility)
+		if seen and other.wrecked:
+			contacts.erase(key)
+			continue
 		_update(key, "vehicle", seen, at, other.velocity(), world.tick)
-		# A vehicle they see go up they know for a wreck.
-		if seen:
-			contacts[key]["wrecked"] = other.wrecked
 	for j in world.jets.size():
 		if world.jet_sides.size() <= j or world.jet_sides[j] == side or world.jet_sides[j] < 0:
 			continue
