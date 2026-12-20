@@ -1,12 +1,16 @@
-## A bomb's blast: what it hands each truck and each part of every jet near
-## where it burst, by distance, in its type's game numbers
+## A bomb's or rocket's blast: what it hands each truck and each part of
+## every jet near where it burst, by distance, in its type's game numbers
 ## (res://data/stores/blasts.json). The truck it struck takes the direct hit.
 ## Everything within full_within m takes the full blast; past that the damage
-## falls off in a straight line to nothing at the edge. The blast spreads up
-## and out from where it burst: anything above the burst counts its height as
-## 1 / up_share times as far, so up into the air the blast reaches up_share as
-## far as it does along the ground. Damage goes through take_hit, like a
-## round's. The jet that dropped the bomb is never hurt by it.
+## falls off in a straight line to nothing at the edge. The blast has a shape.
+## A bomb's spreads up and out from where it burst: anything above the burst
+## counts its height as 1 / up_share times as far, so up into the air the
+## blast reaches up_share as far as it does along the ground. A rocket's is
+## thrown forward along its path: anything behind the burst counts its
+## distance back as 1 / back_share times as far, so behind the way the rocket
+## was flying the blast reaches back_share as far as ahead. Damage goes
+## through take_hit, like a round's. The jet that dropped the bomb or fired
+## the rocket is never hurt by it.
 extends RefCounted
 
 
@@ -36,6 +40,20 @@ static func truck_distance(truck: RefCounted, burst: Vector3, up_share: float) -
 	return Vector3(across, up, along).length()
 
 
+## How much farther a target counts, by the blast's measure, for lying
+## behind the way the rocket was flying (`way`, a unit vector): `toward` is
+## the way from the burst to the target (a truck's nearest point, a jet's
+## centre).
+static func back_stretch(toward: Vector3, way: Vector3, back_share: float) -> float:
+	var length: float = toward.length()
+	if back_share >= 1.0 or length <= 0.0:
+		return 1.0
+	var back: float = toward.dot(way) / length
+	if back >= 0.0:
+		return 1.0
+	return sqrt(1.0 - back * back + (back / back_share) * (back / back_share))
+
+
 ## How a jet part's distance from a burst counts, by the blast's measure: a
 ## jet above the burst counts as farther, by how steeply it's above it.
 static func jet_stretch(rise: Vector3, up_share: float) -> float:
@@ -59,7 +77,12 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 	var trucks: Dictionary = {}
 	for k in world.trucks.size():
 		var truck: RefCounted = world.trucks[k]
-		var amount: float = type.direct_hit if k == end.truck else at_distance(type, truck_distance(truck, at, type.up_share))
+		var amount: float = type.direct_hit
+		if k != end.truck:
+			var gap: float = truck_distance(truck, at, type.up_share)
+			if type.back_share < 1.0:
+				gap *= back_stretch(truck.nearest_point(at) - at, end.way, type.back_share)
+			amount = at_distance(type, gap)
 		if amount > 0.0:
 			truck.take_hit(amount)
 			trucks[k] = amount
@@ -75,7 +98,7 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 			continue
 		var turn: Quaternion = (from_orientations[j] as Quaternion).slerp(jet.orientation, end.share)
 		var d: PackedFloat64Array = jet.hitboxes.part_distances(turn.inverse() * (at - place) + jet.center_of_mass)
-		var stretch: float = jet_stretch(place - at, type.up_share)
+		var stretch: float = jet_stretch(place - at, type.up_share) * back_stretch(place - at, end.way, type.back_share)
 		var given := PackedFloat64Array()
 		var any: bool = false
 		for part in d.size():

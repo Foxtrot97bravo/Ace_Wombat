@@ -1,8 +1,9 @@
 ## Stage 10, the rocket parts: rockets fly from their pods along the line the
 ## jet's nose pointed, pushed by their motors and then coasting under gravity
-## and drag through the air, until they strike the ground or a truck; and they
-## replay and rewind exactly. Every shot is checked against a slow check of
-## the same flight worked out here.
+## and drag through the air, until they strike the ground or a truck; they
+## replay and rewind exactly; and their blast is thrown forward along their
+## path, at trucks and jets alike. Every shot is checked against a slow check
+## of the same flight worked out here.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -13,11 +14,14 @@ const DataFiles = preload("res://sim/data_files.gd")
 const FlightPushedRocket = preload("res://tests/controls/flight_pushed_rocket.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
 const Jet = preload("res://sim/bodies/jet.gd")
+const HitboxCheck = preload("res://tests/hitbox_check.gd")
 
 const STAGE: String = "Stage 10: Collision, fuses and damage"
 const TESTS: Array[String] = [
 	"test_rockets_fly_true",
 	"test_rocket_pods_ripple",
+	"test_rockets_throw_their_blast_forward",
+	"test_rocket_blasts_reach_jets_thrown_forward",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -34,6 +38,21 @@ const FINE: int = 4
 const AGREE_M: float = 0.1
 const AGREE_S: float = 0.002
 const STORES_FILE: String = "res://data/stores/stores.json"
+const BLASTS_FILE: String = "res://data/stores/blasts.json"
+const TRUCKS_FILE: String = "res://data/ground/trucks.json"
+## Shots onto a ring of trucks, and each truck's nominal gap (m) from where
+## the rocket lands to its box.
+const BLAST_SHOTS: int = 40
+const BLAST_CONTROLS: int = 10
+const RING: Array[float] = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 9.0, 11.0]
+## How closely each truck's damage must match its distance's: within what
+## AGREE_GAP_M of distance makes, since the sim keeps positions in 32-bit
+## numbers, good to about a millimetre 10 km out. And how closely the way of
+## flight each burst reports must match the slow check's (degrees).
+const AGREE_GAP_M: float = 0.002
+const WAY_AGREE_DEG: float = 0.5
+## Rocket bursts by passing jets.
+const JET_BURSTS: int = 40
 ## The ripple flights: 3 s, the button held for the first 1.5 s, or tapped
 ## (one tick pressed, two let go) for that long; saved and rewound at 0.5 s.
 const RIPPLE_TICKS: int = 3 * 120
@@ -52,7 +71,8 @@ const RIPPLE_MIDDLE: int = 60
 ## and with `rewind_at` > 0 the world is saved that many ticks in, restored
 ## into a new world, and flown on from there. Returns how it was fired and
 ## how it ended ({} if it didn't).
-static func _shot(index: int, world_script: GDScript = SimWorld, tune: Callable = Callable(), rewind_at: int = 0) -> Dictionary:
+static func _shot(index: int, world_script: GDScript = SimWorld, tune: Callable = Callable(), rewind_at: int = 0,
+		park: Callable = Callable()) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([SEED, index])
 	var altitude: float = rng.randf_range(150.0, 2500.0)
@@ -74,8 +94,11 @@ static func _shot(index: int, world_script: GDScript = SimWorld, tune: Callable 
 	var type_index: int = world.rocket_type_index("rocket")
 	if tune.is_valid():
 		tune.call(world.rocket_types[type_index])
+	if park.is_valid():
+		var rocket: Dictionary = DataFiles.load_json(ROCKETS_FILE)["rocket"]
+		park.call(world, _slow_flight(rocket, start, velocity, axis, wind))
 	world.fire_rocket(type_index, -1, start, velocity, axis)
-	var out: Dictionary = {"at": start, "velocity": velocity, "axis": axis, "wind": wind, "end": {}}
+	var out: Dictionary = {"at": start, "velocity": velocity, "axis": axis, "wind": wind, "end": {}, "world": world}
 	var ticks: int = 0
 	while ticks < 120 * 120 and out.end.is_empty():
 		if rewind_at > 0 and ticks == rewind_at:
@@ -89,6 +112,7 @@ static func _shot(index: int, world_script: GDScript = SimWorld, tune: Callable 
 		ticks += 1
 		if not world.rocket_ends.is_empty():
 			out.end = world.rocket_ends[0]
+	out.world = world
 	return out
 
 
@@ -109,7 +133,8 @@ static func _world(world_script: GDScript, wind: Vector3) -> RefCounted:
 ## all along gravity and drag worked out here from the rocket's data (its drag
 ## factor read off its points by straight lines), against the air the steady
 ## wind moves. Returns where it reaches the ground {"x", "z"} and when {"t",
-## seconds after it was fired}, or {}.
+## seconds after it was fired} and how fast it's going there {"velocity"},
+## or {}.
 static func _slow_flight(rocket: Dictionary, at: Vector3, velocity: Vector3, axis: Vector3, wind: Vector3) -> Dictionary:
 	var burn_s: float = float(rocket.motor_s)
 	var push: float = float(rocket.motor_adds_m_s) / burn_s
@@ -122,7 +147,8 @@ static func _slow_flight(rocket: Dictionary, at: Vector3, velocity: Vector3, axi
 		var next: PackedFloat64Array = _rk4(s, rocket, wind, thrust, h)
 		if next[1] <= 0.0:
 			var f: float = s[1] / (s[1] - next[1])
-			return {"x": lerpf(s[0], next[0], f), "z": lerpf(s[2], next[2], f), "t": (n + f) * h}
+			return {"x": lerpf(s[0], next[0], f), "z": lerpf(s[2], next[2], f), "t": (n + f) * h,
+				"velocity": Vector3(lerpf(s[3], next[3], f), lerpf(s[4], next[4], f), lerpf(s[5], next[5], f))}
 		s = next
 		n += 1
 	return {}
@@ -358,4 +384,286 @@ func test_rocket_pods_ripple() -> Dictionary:
 			full_mass - held.mass, lighter, "identical to the bit" if same else "DIFFERENT", held.falling_at_middle,
 			"exactly" if rewind_same else "DIFFERENTLY", str(fast.shots.map(func(x: Array) -> int: return x[0])),
 			"and was caught" if caught else "and was NOT caught"],
+	}
+
+
+
+## Parks trucks where the slow check lands the rocket: one at each of the RING
+## gaps, on bearings spread all round, each at any heading, and on every
+## other shot one more right over the landing point. Each is noted in
+## `parked` as [base, heading], in the order parked.
+static func _ring_park(index: int, half: Vector3, parked: Array) -> Callable:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([SEED, "ring", index])
+	return func(world: RefCounted, slow: Dictionary) -> void:
+		var landing := Vector3(slow.x, 0.0, slow.z)
+		var first_bearing: float = rng.randf_range(-PI, PI)
+		for n in RING.size():
+			var bearing: float = first_bearing + TAU * n / RING.size()
+			var toward := Vector3(sin(bearing), 0.0, -cos(bearing))
+			var heading: float = rng.randf_range(-PI, PI)
+			var right := Vector3(cos(heading), 0.0, sin(heading))
+			var forward := Vector3(sin(heading), 0.0, -cos(heading))
+			var reach: float = half.x * absf(right.dot(toward)) + half.z * absf(forward.dot(toward))
+			var base: Vector3 = landing + toward * (RING[n] + reach)
+			world.add_truck("truck", base.x, base.z, heading)
+			parked.append([Vector3(base.x, 0.0, base.z), heading])
+		if index % 2 == 0:
+			var heading: float = rng.randf_range(-PI, PI)
+			var right := Vector3(cos(heading), 0.0, sin(heading))
+			var forward := Vector3(sin(heading), 0.0, -cos(heading))
+			var base: Vector3 = landing - right * (rng.randf_range(-0.8, 0.8) * half.x) - forward * (rng.randf_range(-0.8, 0.8) * half.z)
+			world.add_truck("truck", base.x, base.z, heading)
+			parked.append([Vector3(base.x, 0.0, base.z), heading])
+
+
+## The point of a parked truck's box nearest a point, worked out here from
+## how it was parked.
+static func _box_nearest(base: Vector3, heading: float, half: Vector3, point: Vector3) -> Vector3:
+	var right := Vector3(cos(heading), 0.0, sin(heading))
+	var forward := Vector3(sin(heading), 0.0, -cos(heading))
+	var centre: Vector3 = base + Vector3(0.0, half.y, 0.0)
+	var d: Vector3 = point - centre
+	var across: float = clampf(d.dot(right), -half.x, half.x)
+	var up: float = clampf(d.y, -half.y, half.y)
+	var along: float = clampf(d.dot(forward), -half.z, half.z)
+	return centre + right * across + Vector3.UP * up + forward * along
+
+
+## The damage at a blast distance, from the blast's data.
+static func _falloff(blast: Dictionary, distance: float) -> float:
+	var full_within: float = float(blast.full_within_m)
+	var edge: float = float(blast.edge_m)
+	if distance <= full_within:
+		return float(blast.full)
+	if distance >= edge:
+		return 0.0
+	return float(blast.full) * (edge - distance) / (edge - full_within)
+
+
+## How far a target counts, by the rocket blast's rule worked out here: its
+## gap from the burst, counted 1 / back_share times as far the more squarely
+## it lies back behind the way the rocket was flying.
+static func _thrown(toward: Vector3, way: Vector3, back_share: float) -> float:
+	var gap: float = toward.length()
+	if gap <= 0.0:
+		return 0.0
+	var back: float = toward.dot(way) / (gap * way.length())
+	if back >= 0.0:
+		return gap
+	return gap * sqrt(1.0 - back * back + (back / back_share) * (back / back_share))
+
+
+## Whether a truck's damage is what the rocket blast's rule gives it, worked
+## out here: the direct hit if the rocket struck it, else the damage of its
+## distance (counted by _thrown), to within what AGREE_GAP_M makes.
+static func _blast_right(got: float, struck: bool, toward: Vector3, way: Vector3, blast: Dictionary,
+		back_share: float) -> bool:
+	if struck:
+		return got == float(blast.direct_hit)
+	var stretch: float = _thrown(toward, way, back_share) / toward.length() if toward.length() > 0.0 else 1.0
+	return _damage_right(got, toward.length(), stretch, blast)
+
+
+## Whether `got` is the damage of a distance stretched by `stretch`, to within
+## what AGREE_GAP_M of distance makes.
+static func _damage_right(got: float, distance: float, stretch: float, blast: Dictionary) -> bool:
+	return got >= _falloff(blast, (distance + AGREE_GAP_M) * stretch) - 1e-9 \
+			and got <= _falloff(blast, maxf(distance - AGREE_GAP_M, 0.0) * stretch) + 1e-9
+
+
+## Rockets throw their blast forward (not in the gate): in 40 shots onto a ring
+## of trucks parked 0.5 to 11 m from where the rocket lands, every truck takes
+## the direct hit if the rocket strikes it, and otherwise the damage of its
+## distance from the burst, where a distance back behind the way the rocket
+## was flying counts twice as far (back_share 0.5): so the blast reaches 8 m
+## ahead and to the sides, and 4 m straight back along its path. Each truck is
+## wrecked exactly when that's its whole structure. The way of flight each
+## burst reports is the slow check's, within 0.5°. Control: a blast thrown
+## evenly all round is caught.
+func test_rockets_throw_their_blast_forward() -> Dictionary:
+	var blast: Dictionary = DataFiles.load_json(BLASTS_FILE)["rocket"]
+	var rocket: Dictionary = DataFiles.load_json(ROCKETS_FILE)["rocket"]
+	var truck_data: Dictionary = DataFiles.load_json(TRUCKS_FILE)["truck"]
+	var size: Array = truck_data["size_m"]
+	var half := Vector3(float(size[0]), float(size[1]), float(size[2])) * 0.5
+	var strength: float = float(truck_data["structure"])
+	var back_share: float = float(blast.get("back_share", 1.0))
+	var counts: Dictionary = {"trucks": 0, "wrong": 0, "direct": 0, "full": 0, "falling": 0, "none": 0, "wrecked": 0}
+	var way_wrong: int = 0
+	var spared: int = 0
+	var reach_ahead: float = 0.0
+	var reach_behind: float = 0.0
+	for i in BLAST_SHOTS:
+		var parked: Array = []
+		var shot: Dictionary = _shot(i, SimWorld, Callable(), 0, _ring_park(i, half, parked))
+		if shot.end.is_empty():
+			counts.wrong += parked.size()
+			continue
+		var end: Dictionary = shot.end
+		var slow: Dictionary = _slow_flight(rocket, shot.at, shot.velocity, shot.axis, shot.wind)
+		if rad_to_deg(end.way.angle_to(slow.velocity)) > WAY_AGREE_DEG:
+			way_wrong += 1
+		for k in parked.size():
+			var toward: Vector3 = _box_nearest(parked[k][0], parked[k][1], half, end.at) - end.at
+			var got: float = end.damage.trucks.get(k, 0.0)
+			counts.trucks += 1
+			if not _blast_right(got, k == end.truck, toward, end.way, blast, back_share) \
+					or shot.world.trucks[k].wrecked != (got >= strength):
+				counts.wrong += 1
+			if got >= strength:
+				counts.wrecked += 1
+			if k == end.truck:
+				counts.direct += 1
+				continue
+			var d: float = _thrown(toward, end.way, back_share)
+			counts["full" if d <= float(blast.full_within_m) else ("falling" if d < float(blast.edge_m) else "none")] += 1
+			if _falloff(blast, d) < _falloff(blast, toward.length()):
+				spared += 1
+			# In front of the burst (under 90° off the way the rocket flew), or well behind it (over 120° off).
+			var off: float = rad_to_deg(toward.angle_to(end.way))
+			if got > 0.0 and off < 90.0:
+				reach_ahead = maxf(reach_ahead, toward.length())
+			if got > 0.0 and off > 120.0:
+				reach_behind = maxf(reach_behind, toward.length())
+	var control_caught: int = 0
+	for i in BLAST_CONTROLS:
+		var parked: Array = []
+		var shot: Dictionary = _shot(i, SimWorld, func(t: RefCounted) -> void: t.back_share = 1.0, 0, _ring_park(i, half, parked))
+		if shot.end.is_empty():
+			continue
+		for k in parked.size():
+			var toward: Vector3 = _box_nearest(parked[k][0], parked[k][1], half, shot.end.at) - shot.end.at
+			if not _blast_right(shot.end.damage.trucks.get(k, 0.0), k == shot.end.truck, toward, shot.end.way, blast, back_share):
+				control_caught += 1
+				break
+	var caught: bool = control_caught > 0
+	return {
+		"name": "Rockets throw their blast forward",
+		"passed": counts.wrong == 0 and way_wrong == 0 and counts.direct > 0 and counts.full > 0 and counts.falling > 0
+				and counts.none > 0 and counts.wrecked > 0 and spared > 0 and reach_behind < reach_ahead and caught,
+		"detail": "in %d rocket shots onto a ring of trucks parked 0.5 to 11 m from where each lands, %d trucks each took the damage of their distance from the burst, a distance back behind the way the rocket was flying counting up to %.0f times as far (%d wrong, to %.0f mm): %d took the direct hit (%.0f), %d the full blast (%.0f), %d a share falling off to nothing, %d nothing; %d wrecked, each exactly when the damage was its whole structure (%.0f); %d took less than they would have to the side or ahead; the blast hurt trucks up to %.1f m away in front of the burst (under 90° off the way the rocket flew) but only %.1f m well behind it (over 120° off); the way of flight every burst reported matched the slow check's within %.1f° (%d didn't); control: a blast thrown evenly all round was caught in %d of %d shots (%s)" % [
+			BLAST_SHOTS, counts.trucks, 1.0 / back_share, counts.wrong, AGREE_GAP_M * 1000.0, counts.direct,
+			float(blast.direct_hit), counts.full, float(blast.full), counts.falling, counts.none, counts.wrecked, strength,
+			spared, reach_ahead, reach_behind, WAY_AGREE_DEG, way_wrong, control_caught, BLAST_CONTROLS,
+			"caught" if caught else "NOT caught"],
+	}
+
+
+
+## A rocket bursting on flat ground by a passing jet: the rocket fired (by no
+## jet) a third of a metre up, diving 10 to 40° at 300 m/s on any heading, so
+## it bursts on its first tick; and the jet (a light fighter or heavy
+## interceptor at 150 to 250 m/s on any heading) passing 2.5 to 7 m above the
+## ground, up to 7 m out from the burst on any bearing round it. `tune`
+## changes the rocket type. Returns how the rocket ended and where the jet
+## was at the start and end of the tick it burst in.
+static func _burst_by(index: int, tune: Callable = Callable()) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([SEED, "jet", index])
+	var world: RefCounted = SimWorld.new()
+	world.terrain.make_flat(0.0)
+	var airframe: String = "light_fighter" if rng.randf() < 0.5 else "heavy_interceptor"
+	var rocket_heading: float = rng.randf_range(-PI, PI)
+	var dive: float = rng.randf_range(deg_to_rad(10.0), deg_to_rad(40.0))
+	var way: Vector3 = Vector3(sin(rocket_heading), 0.0, -cos(rocket_heading)) * cos(dive) + Vector3.DOWN * sin(dive)
+	var bearing: float = rng.randf_range(-PI, PI)
+	var out_m: float = rng.randf_range(0.0, 7.0)
+	var height: float = rng.randf_range(2.5, 7.0)
+	var heading: float = rng.randf_range(-PI, PI)
+	var speed: float = rng.randf_range(150.0, 250.0)
+	var forward := Vector3(sin(heading), 0.0, -cos(heading))
+	var jet: RefCounted = JetFactory.create(airframe)
+	var spot: Vector3 = Vector3(sin(bearing), 0.0, -cos(bearing)) * out_m + Vector3(0.0, height, 0.0)
+	jet.place(spot, forward * speed, Quaternion(Vector3.UP, -heading) * Quaternion(Vector3.RIGHT, 0.05))
+	jet.core_spool = 1.0
+	world.add_jet(jet)
+	jet.measure(world)
+	var type_index: int = world.rocket_type_index("rocket")
+	if tune.is_valid():
+		tune.call(world.rocket_types[type_index])
+	world.fire_rocket(type_index, -1, Vector3(0.0, 1.0 / 3.0, 0.0), way * 300.0, way)
+	var input := SimInput.new()
+	input.throttle = 1.0
+	var out: Dictionary = {"end": {}, "jet": jet}
+	for i in 4:
+		var from: Vector3 = jet.position
+		var from_turn: Quaternion = jet.orientation
+		world.step([input])
+		if not world.rocket_ends.is_empty():
+			out.end = world.rocket_ends[0]
+			out["from"] = from
+			out["from_turn"] = from_turn
+			out["to"] = jet.position
+			out["to_turn"] = jet.orientation
+			break
+	return out
+
+
+## Rocket blasts reach jets thrown forward too (not in the gate): in 40 rocket
+## bursts by jets passing 2.5 to 7 m up, up to 7 m out on any side, each part
+## of the jet takes the damage of its distance from the burst (worked out here
+## from the hitboxes), counted as far as the jet lies back behind the way the
+## rocket was flying makes it (back_share 0.5). Control: a blast thrown evenly
+## all round is caught.
+func test_rocket_blasts_reach_jets_thrown_forward() -> Dictionary:
+	var blast: Dictionary = DataFiles.load_json(BLASTS_FILE)["rocket"]
+	var back_share: float = float(blast.get("back_share", 1.0))
+	var parts: int = 0
+	var wrong: int = 0
+	var kinds: Dictionary = {"full": 0, "falling": 0, "none": 0}
+	var spared: int = 0
+	var reach_ahead: float = 0.0
+	var reach_behind: float = 0.0
+	var control_caught: int = 0
+	for i in JET_BURSTS:
+		for control in [false, true]:
+			var tune: Callable = (func(t: RefCounted) -> void: t.back_share = 1.0) if control else Callable()
+			var burst: Dictionary = _burst_by(i, tune)
+			if burst.end.is_empty():
+				wrong += 1
+				continue
+			var end: Dictionary = burst.end
+			var jet: RefCounted = burst.jet
+			var place: Vector3 = burst.from.lerp(burst.to, end.share)
+			var turn: Quaternion = (burst.from_turn as Quaternion).slerp(burst.to_turn, end.share)
+			var d: PackedFloat64Array = HitboxCheck.part_distances_from(jet, end.at - place, turn)
+			var toward: Vector3 = place - end.at
+			var stretch: float = _thrown(toward, end.way, back_share) / toward.length()
+			var nothing := PackedFloat64Array()
+			nothing.resize(d.size())
+			var handed: PackedFloat64Array = end.damage.jets.get(0, nothing)
+			var case_wrong: bool = handed.size() != d.size()
+			var farthest_hurt: float = 0.0
+			for part in mini(d.size(), handed.size()):
+				if not _damage_right(handed[part], d[part], stretch, blast):
+					case_wrong = true
+				if control:
+					continue
+				parts += 1
+				var expected: float = _falloff(blast, d[part] * stretch)
+				kinds["full" if expected >= float(blast.full) else ("falling" if expected > 0.0 else "none")] += 1
+				if expected < _falloff(blast, d[part]):
+					spared += 1
+				if handed[part] > 0.0:
+					farthest_hurt = maxf(farthest_hurt, d[part])
+			if control:
+				if case_wrong:
+					control_caught += 1
+				continue
+			if case_wrong:
+				wrong += 1
+			# In front of the burst (under 90° off the way the rocket flew), or well behind it (over 120° off).
+			var off: float = rad_to_deg(toward.angle_to(end.way))
+			if off < 90.0:
+				reach_ahead = maxf(reach_ahead, farthest_hurt)
+			if off > 120.0:
+				reach_behind = maxf(reach_behind, farthest_hurt)
+	var caught: bool = control_caught > 0
+	return {
+		"name": "Rocket blasts reach jets thrown forward too",
+		"passed": wrong == 0 and kinds.full > 0 and kinds.falling > 0 and kinds.none > 0 and spared > 0 and caught,
+		"detail": "in %d rocket bursts by jets passing 2.5 to 7 m up and up to 7 m out on any side (light fighter and heavy interceptor, 150 to 250 m/s), %d jet parts each took the damage of their distance from the burst, counted up to %.0f times as far the more squarely the jet lay back behind the way the rocket was flying (%d bursts wrong, to %.0f mm): the full blast (%.0f) on %d parts, a share on %d, nothing on %d; %d took less than they would have ahead; the farthest part hurt was %.1f m from the burst on a jet in front of it (under 90° off the way the rocket flew), %.1f m on a jet well behind it (over 120° off); control: a blast thrown evenly all round was caught in %d of %d bursts (%s)" % [
+			JET_BURSTS, parts, 1.0 / back_share, wrong, AGREE_GAP_M * 1000.0, float(blast.full), kinds.full, kinds.falling,
+			kinds.none, spared, reach_ahead, reach_behind, control_caught, JET_BURSTS, "caught" if caught else "NOT caught"],
 	}

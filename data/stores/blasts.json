@@ -1,10 +1,17 @@
 {
-	"note": "What a bomb's blast hands out, by how far a truck or a jet part is from where the bomb burst: game numbers (drafts; the True Star has none yet). A truck or part the bomb strikes takes the direct hit. Within full_within_m of the burst everything takes the full blast; past that the damage falls off in a straight line to nothing at edge_m. The blast spreads up and out from where the bomb landed: up into the air it reaches up_share as far as it does along the ground. Truck strength is in data/ground/trucks.json; jet part strengths are in the airframe data.",
+	"note": "What a bomb's or rocket's blast hands out, by how far a truck or a jet part is from where it burst: game numbers (drafts; the True Star has none yet). A truck or part it strikes takes the direct hit. Within full_within_m of the burst everything takes the full blast; past that the damage falls off in a straight line to nothing at edge_m. A bomb's blast spreads up and out from where it landed: up into the air it reaches up_share as far as it does along the ground. A rocket's is thrown forward along its path: behind the way it was flying it reaches back_share as far as ahead. Truck strength is in data/ground/trucks.json; jet part strengths are in the airframe data.",
 	"heavy_bomb": {
 		"direct_hit": 1000,
 		"full_within_m": 12.0,
 		"full": 150,
 		"edge_m": 30.0,
 		"up_share": 0.5
+	},
+	"rocket": {
+		"direct_hit": 300,
+		"full_within_m": 3.0,
+		"full": 120,
+		"edge_m": 8.0,
+		"back_share": 0.5
 	}
 }
