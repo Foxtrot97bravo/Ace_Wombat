@@ -71,6 +71,10 @@ const RISE_M: float = 0.00001
 ## long (ticks), and allows this much (m) for the rounding of the distance.
 const TOUCH_TICKS: float = 0.000001
 const ROUNDING_M: float = 0.00002
+## The slow check skips a tick whose distance can't come within this far (m)
+## of the fuse's outer edge: a pass whose closest point lies there is a clean
+## miss by more than the edge band.
+const SKIP_M: float = 1.0
 
 
 # --- Passes ------------------------------------------------------------------
@@ -243,6 +247,13 @@ static func _slow_check(jet: RefCounted, path: PackedVector3Array, places: Packe
 		if path[k].distance_to(places[k]) > reach + 30.0 and path[k + 1].distance_to(places[k + 1]) > reach + 30.0:
 			continue
 		var speed: float = _fastest(path, places, turns, k)
+		# A tick the distance can't fall through to within SKIP_M of the
+		# outer edge, however fast it changes, holds nothing to call: no touch,
+		# and no closest point the fuse could go off at.
+		var d0: float = _distance_at(jet, path, places, turns, float(k))
+		var d1: float = _distance_at(jet, path, places, turns, float(k + 1))
+		if 0.5 * (d0 + d1 - speed) > edge + SKIP_M:
+			continue
 		for i in BRUTE_STEPS:
 			var t: float = k + float(i) / BRUTE_STEPS
 			times.append(t)
