@@ -370,6 +370,16 @@ func _step_missiles() -> void:
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
+		# Stage 8: lose lock if target leaves the seeker cone (even before rail drop).
+		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+			var tgt: RefCounted = jets[missile.target]
+			var to_tgt: Vector3 = tgt.position - missile.position
+			var dist: float = to_tgt.length()
+			if dist > 1.0:
+				var dir: Vector3 = to_tgt / dist
+				if missile.direction().dot(dir) < missile.type.seeker_cone_cos:
+					missile.lock_lost = true
+					missile.target = -1
 		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
 			jets[missile.target].lock_warning = true
 		# Stage 8 radar notching, hard turns, and chaff.
@@ -406,7 +416,7 @@ func _step_missiles() -> void:
 								missile.target = -1
 		# True Star: heat-seeker goes for the highest heat value in its cone
 		# (jets, flares, burning jets, and the sun). Flares only beat when hotter than the tailpipe.
-		if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
+		if missile.target < 0 and not missile.lock_lost:
 			var best: int = -1
 			var best_score: float = -1.0
 			var missile_dir: Vector3 = missile.direction()
