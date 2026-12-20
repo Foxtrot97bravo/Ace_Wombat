@@ -15,7 +15,7 @@
 	},
 	"rocket_pod": {
 		"name": "Rocket pod",
-		"mass_kg": 120,
+		"mass_kg": 106,
 		"empty_mass_kg": 36,
 		"drag_area_m2": 0.06,
 		"drag_mach": [

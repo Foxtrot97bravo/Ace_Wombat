@@ -348,8 +348,8 @@ static func _ripple(flats: Array, ripple: int = -1) -> Dictionary:
 ## holding the rocket button fires a pair at once and another every 0.1 s
 ## (the pods' ripple time) until both pods' 7 are gone, then nothing more;
 ## tapping it fires no faster. Each rocket leaves from its pod at the jet's
-## velocity there, pointing along the nose, and each pod gets lighter by a
-## rocket's share of its load. Replayed from its inputs the flight ends
+## velocity there, pointing along the nose, and the jet gets lighter by just
+## the mass of the rockets that left it. Replayed from its inputs the flight ends
 ## identical to the bit, and rewound with rockets in the air it re-simulates
 ## exactly. Control: pods that fire every tick the button is held are caught.
 func test_rocket_pods_ripple() -> Dictionary:
@@ -362,7 +362,8 @@ func test_rocket_pods_ripple() -> Dictionary:
 	var tapped: Dictionary = _ripple(_ripple_flats(true))
 	var world: RefCounted = _pod_jet()
 	var full_mass: float = world.jets[0].mass
-	var lighter: float = 2.0 * (float(pod.mass_kg) - float(pod.empty_mass_kg))
+	var rocket: Dictionary = DataFiles.load_json(ROCKETS_FILE)[pod.rocket]
+	var lighter: float = 2.0 * int(pod.rockets) * float(rocket.mass_kg)
 	var mass_right: bool = absf(held.mass - (full_mass - lighter)) < 0.01
 	var replay: Dictionary = _ripple(held_flats)
 	var same: bool = replay.end == held.end
@@ -377,7 +378,7 @@ func test_rocket_pods_ripple() -> Dictionary:
 		"name": "Rocket pods ripple",
 		"passed": held.shots == wanted and tapped.shots == wanted and held.placed and tapped.placed and mass_right
 				and same and rewind_same and held.falling_at_middle > 0 and caught,
-		"detail": "a light fighter with a rocket pod under each wing: holding the button fired pairs on ticks %s and tapping it on ticks %s (wanted a pair every %d ticks until both pods' %d were gone: %s), %s; the jet got %.0f kg lighter (wanted %.0f); replayed from its inputs it ended %s, and rewound at 0.5 s with %d rockets in the air it re-simulated %s; control: pods that fire every tick the button is held fired on ticks %s, %s" % [
+		"detail": "a light fighter with a rocket pod under each wing: holding the button fired pairs on ticks %s and tapping it on ticks %s (wanted a pair every %d ticks until both pods' %d were gone: %s), %s; the jet got %.0f kg lighter (wanted %.0f, the mass of the rockets that left it); replayed from its inputs it ended %s, and rewound at 0.5 s with %d rockets in the air it re-simulated %s; control: pods that fire every tick the button is held fired on ticks %s, %s" % [
 			str(held.shots.map(func(x: Array) -> int: return x[0])), str(tapped.shots.map(func(x: Array) -> int: return x[0])),
 			roundi(float(pod.ripple_s) * 120.0), int(pod.rockets), "right" if held.shots == wanted and tapped.shots == wanted else "WRONG",
 			"each from its pod at the jet's velocity there, pointing along the nose" if held.placed and tapped.placed else "NOT from the pods as they should",
