@@ -19,6 +19,14 @@
 ## wreck stops where it is. One that drives into the sea floods and is
 ## wrecked.
 ##
+## A vehicle with a gun (res://data/ground/gunnery.json) turns its turret
+## and lifts its gun through its controls too, each no faster than it can,
+## within the gun's limits. Fired, a gun that fires shells sends one from its
+## muzzle along the gun line at its muzzle velocity, plus the vehicle's own,
+## and then reloads; one that fires rounds fires them at its rate while the
+## button is held, from each barrel in turn. The world sends them on their
+## way once the tick's step is done.
+##
 ## Where it is on the map is kept in 64-bit numbers (ground_x, ground_z): a
 ## slow vehicle moves only a few centimetres a tick, and adding that to a
 ## 32-bit position kilometres from the middle of the map would round away
@@ -29,7 +37,7 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 
-const VEHICLE_STATE_SIZE: int = 12
+const VEHICLE_STATE_SIZE: int = 17
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
@@ -62,6 +70,33 @@ var ground_z: float = 0.0
 ## strikes it this tick meets its box as it moved.
 var was_position := Vector3.ZERO
 var was_orientation := Quaternion.IDENTITY
+
+## The gun, if it has one: its numbers, and whether it fires shells or rounds.
+var has_gun: bool = false
+var gun: Dictionary = {}
+var fires_shells: bool = false
+## Its shell's place in the world's bomb_types, or its rounds' in gun_types.
+var shell_type: int = -1
+var gun_type: int = -1
+var traverse_rate: float = 0.0
+var elevate_rate: float = 0.0
+var lowest: float = 0.0
+var highest: float = 0.0
+var pivot: float = 0.0
+var barrel: float = 0.0
+var reload_ticks: int = 0
+var round_rate: float = 0.0
+## The turret's turn from the hull's front (radians, clockwise from above),
+## the gun's lift (radians), ticks until the gun is loaded again, the rounds
+## its rate owes, and how many rounds it has fired.
+var turret: float = 0.0
+var gun_pitch: float = 0.0
+var reload_left: int = 0
+var round_debt: float = 0.0
+var rounds_fired: int = 0
+## Shots fired this tick, for the world to send out after its step.
+var shells_to_fire: int = 0
+var rounds_to_fire: int = 0
 ## The ground's upward normal under it.
 var up := Vector3.UP
 var controls := DriveInput.new()
@@ -84,6 +119,40 @@ func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
 	ground_table = data["ground"]
 	speed = 0.0
 	return self
+
+
+## Gives it its gun, from its kind's numbers in the gunnery data, and the
+## place of its shell type or gun type in the world's lists.
+func arm(numbers: Dictionary, type_index: int) -> void:
+	has_gun = true
+	gun = numbers
+	fires_shells = numbers.has("shell")
+	if fires_shells:
+		shell_type = type_index
+		reload_ticks = roundi(float(numbers.reload_s) * SimConstants.TICK_RATE)
+	else:
+		gun_type = type_index
+		round_rate = float(numbers.rounds.rounds_per_s)
+	traverse_rate = deg_to_rad(float(numbers.traverse_dps))
+	elevate_rate = deg_to_rad(float(numbers.elevate_dps))
+	lowest = deg_to_rad(float(numbers.lowest_deg))
+	highest = deg_to_rad(float(numbers.highest_deg))
+	pivot = float(numbers.pivot_m)
+	barrel = float(numbers.barrel_m)
+
+
+## The way the gun points, in the world.
+func gun_line() -> Vector3:
+	return orientation() * Vector3(sin(turret) * cos(gun_pitch), sin(gun_pitch), -cos(turret) * cos(gun_pitch))
+
+
+## The turret's pivot, and the gun's muzzle, in the world.
+func gun_pivot() -> Vector3:
+	return position + orientation() * Vector3(0.0, pivot, 0.0)
+
+
+func muzzle() -> Vector3:
+	return gun_pivot() + gun_line() * barrel
 
 
 ## Parks it whole and still, on the ground at a point, facing a heading.
@@ -161,6 +230,8 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 		return
 	controls.read_from(flat, offset)
 	controls.clamp_ranges()
+	if has_gun:
+		_work_gun(dt)
 	var under: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
 	if under[1] == "sea":
 		_flood()
@@ -240,6 +311,27 @@ func _normal(world: RefCounted, x: float, z: float, surface: String) -> Vector3:
 	return world.terrain.normal_at(x, z)
 
 
+## Turns the turret and lifts the gun as the controls ask, no faster than
+## they can, and fires as the fire button asks.
+func _work_gun(dt: float) -> void:
+	turret = wrapf(turret + controls.traverse * traverse_rate * dt, -PI, PI)
+	gun_pitch = clampf(gun_pitch + controls.elevate * elevate_rate * dt, lowest, highest)
+	var firing: bool = controls.buttons & DriveInput.FIRE != 0
+	if fires_shells:
+		if reload_left > 0:
+			reload_left -= 1
+		if reload_left == 0 and firing:
+			shells_to_fire = 1
+			reload_left = reload_ticks
+	else:
+		if firing:
+			round_debt += round_rate * dt
+			rounds_to_fire = int(floor(round_debt))
+			round_debt -= rounds_to_fire
+		else:
+			round_debt = 0.0
+
+
 func _flood() -> void:
 	speed = 0.0
 	structure = 0.0
@@ -248,7 +340,8 @@ func _flood() -> void:
 
 func write_state(out: PackedFloat64Array) -> void:
 	super.write_state(out)
-	for value in [speed, up.x, up.y, up.z, ground_x, ground_z]:
+	for value in [speed, up.x, up.y, up.z, ground_x, ground_z, turret, gun_pitch, float(reload_left), round_debt,
+			float(rounds_fired)]:
 		out.append(value)
 
 
@@ -258,4 +351,9 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	up = Vector3(src[offset + 1], src[offset + 2], src[offset + 3])
 	ground_x = src[offset + 4]
 	ground_z = src[offset + 5]
+	turret = src[offset + 6]
+	gun_pitch = src[offset + 7]
+	reload_left = int(src[offset + 8])
+	round_debt = src[offset + 9]
+	rounds_fired = int(src[offset + 10])
 	return offset + VEHICLE_STATE_SIZE - STATE_SIZE
