@@ -21,8 +21,9 @@
 ##
 ## Given a hearing distance, they listen every tick: every shell, bomb or
 ## rocket that bursts and every gun round that strikes the ground that near
-## them is fire landing on them, and they know whose it is only if they have
-## its shooter in sight. Their own side's fire they don't count, but they see
+## them is fire landing on them, noted with its shooter, which their unit
+## knows only if one of its crews has that shooter in sight (it sees it
+## fire). Their own side's fire they don't count, but they see
 ## their own jets' bursts and rounds land on the enemy in front of them: near
 ## an enemy they've spotted and have in sight.
 extends RefCounted
@@ -61,7 +62,9 @@ var strike_m: float = 0.0
 ## Fire heard landing on them since their unit last took it: {"key": the
 ## burst's or round's own, "kind": "burst" or "round", "at", "d": how far
 ## from them, "by": its shooter's key ("vehicle k" or "jet j", as contacts
-## are keyed) or "", "by_kind": "vehicle", "jet" or ""}.
+## are keyed) or "" for none in the world, "by_kind": "vehicle", "jet" or
+## ""}. Whether anyone saw the shooter is for their unit to find in its
+## crews' contacts.
 var heard: Array = []
 ## Own jets' bursts and rounds seen landing on the enemy in front of them
 ## since their unit last took them: {"key", "kind"}.
@@ -153,9 +156,7 @@ func _landed(world: RefCounted, key: String, kind: String, at: Vector3, launcher
 		return
 	var d: float = here.distance_to(at)
 	if d <= hear_m:
-		var known: bool = contacts.has(by[0]) and contacts[by[0]].in_sight and contacts[by[0]].get("spotted", false)
-		heard.append({"key": key, "kind": kind, "at": at, "d": d, "by": by[0] if known else "",
-			"by_kind": by[1] if known else ""})
+		heard.append({"key": key, "kind": kind, "at": at, "d": d, "by": by[0], "by_kind": by[1]})
 
 
 ## Who fired something, by its launcher or shooter number (a jet's index, or
