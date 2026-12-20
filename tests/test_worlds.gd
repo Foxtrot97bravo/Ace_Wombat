@@ -25,6 +25,15 @@ static func front_line_terrain() -> RefCounted:
 	return _front_line_terrain
 
 
+## An empty world on the Front Line map: its terrain, and its structures and
+## ground cover (the runway, the carrier, the roads and the sand).
+static func front_line() -> RefCounted:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = front_line_terrain()
+	world.structures.configure(DataFiles.load_json(FRONT_LINE_MAP))
+	return world
+
+
 ## The test range's terrain, loaded once and shared: terrain never changes.
 static func test_range_terrain() -> RefCounted:
 	if _test_range_terrain == null:

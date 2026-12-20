@@ -12,12 +12,15 @@ const DataFiles = preload("res://sim/data_files.gd")
 const Structures = preload("res://sim/world/structures.gd")
 const Stage1Test = preload("res://tests/stage1_air_and_terrain_test.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
+const RoadBlindCover = preload("res://tests/controls/road_blind_cover.gd")
+const SandBlindCover = preload("res://tests/controls/sand_blind_cover.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_nothing_passes_through_the_front_line_map",
 	"test_line_of_sight_on_the_front_line_map",
 	"test_front_line_map_layout",
+	"test_front_line_ground",
 ]
 
 const OBJECTS: int = 20000
@@ -78,12 +81,19 @@ static func _shot(terrain: RefCounted, steep: Array, rng: RandomNumberGenerator)
 		var direction := Vector3(cos(azimuth) * cos(elevation), sin(elevation), sin(azimuth) * cos(elevation))
 		var speed: float = TOP_SPEED if rng.randf() < 0.2 else rng.randf_range(100.0, TOP_SPEED)
 		var start: Vector3 = target - direction * rng.randf_range(0.0, 60.0)
-		# Inside the map: past its edges the sim holds the edge's height out
-		# for ever, which Stage 1's triangle check doesn't know about.
-		var inside: bool = absf(start.x) < MAP_HALF.x and absf(start.z) < MAP_HALF.y
+		var inside: bool = _on_grid(terrain, start.x, start.z) and _on_grid(terrain, target.x, target.z)
 		if inside and start.y - terrain.height_at(start.x, start.z) > 0.05:
 			return [start, direction * speed]
 	return []
+
+
+## Strictly inside the map's grid. Past its edges the sim holds the edge's
+## height out for ever, which Stage 1's check of every triangle doesn't know
+## about, so a shot must start and aim inside (it then hits the ground before
+## it can leave).
+static func _on_grid(terrain: RefCounted, x: float, z: float) -> bool:
+	return x > terrain.origin_x and x < terrain.origin_x + terrain.cells_x * terrain.cell_size \
+			and z > terrain.origin_z and z < terrain.origin_z + terrain.cells_z * terrain.cell_size
 
 
 ## Nothing passes through the Front Line map (the Stage 1 test on this map):
@@ -94,8 +104,7 @@ static func _shot(terrain: RefCounted, steep: Array, rng: RandomNumberGenerator)
 func test_nothing_passes_through_the_front_line_map() -> Dictionary:
 	var terrain: RefCounted = TestWorlds.front_line_terrain()
 	var stage1: RefCounted = Stage1Test.new()
-	var steep: Array = stage1._steep_points(terrain).filter(func(p: Vector2) -> bool:
-		return absf(p.x) < MAP_HALF.x and absf(p.y) < MAP_HALF.y)
+	var steep: Array = stage1._steep_points(terrain)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7001
 	var hits: int = 0
@@ -358,13 +367,13 @@ func test_front_line_map_layout() -> Dictionary:
 	notes.append("the sea is %.1f%% of the map, so the land side starts holding %.1f%%" % [sea * 100.0, land * 100.0])
 	# The roads.
 	var road_notes: PackedStringArray = []
-	for name in fl.roads:
-		var road: Dictionary = _drive(terrain, fl.roads[name].points)
+	for name in data.roads:
+		var road: Dictionary = _drive(terrain, data.roads[name].points)
 		right = right and road.grade <= ROAD_GRADE_MAX and road.cross <= ROAD_CROSS_MAX and road.lowest > 0.5
 		road_notes.append("%s %.1f km, steepest %.1f%%, tilting %.1f%% across" % [name.replace("_", " "), road.length / 1000.0, road.grade * 100.0, road.cross * 100.0])
 	notes.append("the roads drive: " + ", ".join(road_notes))
 	# The canyon.
-	var canyon: float = _canyon_stretch(terrain, fl.roads.canyon_road.points)
+	var canyon: float = _canyon_stretch(terrain, data.roads.canyon_road.points)
 	right = right and canyon >= CANYON_LONG_M
 	notes.append("the canyon road runs %.1f km between walls at least %.0f m above it %.0f m to both sides" % [canyon / 1000.0, CANYON_WALL_M, CANYON_OUT_M])
 	# The beach and the cliffs.
@@ -399,7 +408,7 @@ func test_front_line_map_layout() -> Dictionary:
 	var straight: Dictionary = _drive(terrain, [[exit_.x, exit_.y], [centre.x, centre.z]])
 	if straight.grade > ROAD_GRADE_MAX:
 		caught.append("a straight road from the beach to the airbase climbs %.0f%%" % (straight.grade * 100.0))
-	var coast_canyon: float = _canyon_stretch(terrain, fl.roads.coast_road.points)
+	var coast_canyon: float = _canyon_stretch(terrain, data.roads.coast_road.points)
 	if coast_canyon < CANYON_LONG_M:
 		caught.append("the coast road has only %.1f km of canyon" % (coast_canyon / 1000.0))
 	var cliffs: float = _gentle_coast(terrain, float(beach.to_z) + 1500.0, float(beach.to_z) + 3500.0)
@@ -416,4 +425,138 @@ func test_front_line_map_layout() -> Dictionary:
 		"name": "The Front Line map's layout",
 		"passed": right and all_caught,
 		"detail": "%s; controls: %s (%s)" % ["; ".join(notes), ", ".join(caught), "all caught" if all_caught else "NOT all caught"],
+	}
+
+
+## The distance from a point to the nearest segment of any road but one
+## (-1 for none excluded), level.
+static func _road_gap(roads: Dictionary, x: float, z: float, skip: String) -> float:
+	var best: float = INF
+	for name in roads:
+		if name == skip:
+			continue
+		var points: Array = roads[name].points
+		for i in points.size() - 1:
+			var a := Vector2(float(points[i][0]), float(points[i][1]))
+			var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
+			var p := Vector2(x, z)
+			var ab: Vector2 = b - a
+			var t: float = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+			best = minf(best, (a + ab * t).distance_to(p))
+	return best
+
+
+## Checks what the ground is all over the Front Line map. Returns counts:
+## {"road", "road_wrong", "edge", "edge_wrong", "sand", "sand_wrong", "past",
+## "past_wrong", "cliff", "cliff_wrong", "sea", "sea_wrong", "runway_ok",
+## "sand_heights": highest sand point, "sand_slope": steepest, "ok"}.
+static func _ground_checks(world: RefCounted, data: Dictionary) -> Dictionary:
+	var out: Dictionary = {"road": 0, "road_wrong": 0, "edge": 0, "edge_wrong": 0, "sand": 0, "sand_wrong": 0, "past": 0,
+		"past_wrong": 0, "cliff": 0, "cliff_wrong": 0, "sea": 0, "sea_wrong": 0, "sand_height": 0.0, "sand_slope": 0.0}
+	var terrain: RefCounted = world.terrain
+	var structures: RefCounted = world.structures
+	var roads: Dictionary = data.roads
+	# Every 10 m along every road's centre line, and 4 m to each side, is road.
+	# 6 m to each side is past its edge, and isn't, except where another road
+	# runs within 30 m.
+	for name in roads:
+		var points: Array = roads[name].points
+		var half: float = float(roads[name].width_m) * 0.5
+		for i in points.size() - 1:
+			var a := Vector2(float(points[i][0]), float(points[i][1]))
+			var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
+			var across: Vector2 = (b - a).normalized().orthogonal()
+			var steps: int = maxi(1, ceili(a.distance_to(b) / 10.0))
+			for k in steps:
+				var c: Vector2 = a.lerp(b, float(k) / steps)
+				for side in [0.0, half - 1.0, 1.0 - half]:
+					var p: Vector2 = c + across * side
+					out.road += 1
+					if structures.surface_at(p.x, p.y, terrain)[1] != "road":
+						out.road_wrong += 1
+			if i % 4 == 0:
+				var c: Vector2 = a.lerp(b, 0.5)
+				for side in [half + 1.0, -half - 1.0]:
+					var p: Vector2 = c + across * side
+					if _road_gap(roads, p.x, p.y, name) < 30.0:
+						continue
+					out.edge += 1
+					if structures.surface_at(p.x, p.y, terrain)[1] == "road":
+						out.edge_wrong += 1
+	# The sand: from a quarter of the way in from the water to three quarters
+	# of the way to the land, every row; and 60 m past its inland edge, open
+	# ground. Points within 30 m of a road are left out.
+	for strip in data.sand:
+		for r in strip.from_x.size():
+			var z: float = float(strip.z0) + r * float(strip.dz)
+			var west: float = float(strip.from_x[r])
+			var east: float = float(strip.to_x[r])
+			for share in [0.25, 0.5, 0.75]:
+				var x: float = lerpf(west, east, share)
+				if _road_gap(roads, x, z, "") < 30.0:
+					continue
+				var under: Array = structures.surface_at(x, z, terrain)
+				if under[1] == "sea":
+					continue
+				out.sand += 1
+				out.sand_height = maxf(out.sand_height, float(under[0]))
+				var n: Vector3 = terrain.normal_at(x, z)
+				out.sand_slope = maxf(out.sand_slope, sqrt(1.0 - n.y * n.y) / n.y)
+				if under[1] != "sand":
+					out.sand_wrong += 1
+			if east - west > 200.0 and _road_gap(roads, east + 60.0, z, "") >= 30.0:
+				out.past += 1
+				if structures.surface_at(east + 60.0, z, terrain)[1] != "ground":
+					out.past_wrong += 1
+	# Along the cliffs, every 500 m of coast well clear of the beach and the
+	# river's mouth: 2 km out to sea is sea, and 200 m inland of the water's
+	# edge is open ground.
+	for zi in range(-11000, 11001, 500):
+		var z: float = float(zi)
+		if absf(z - 1500.0) < 2000.0 or absf(z + 8500.0) < 900.0:
+			continue
+		var x: float = -18000.0
+		while x < -4000.0 and terrain.height_at(x, z) <= 0.5:
+			x += 5.0
+		out.sea += 1
+		if structures.surface_at(x - 2000.0, z, terrain)[1] != "sea":
+			out.sea_wrong += 1
+		if _road_gap(roads, x + 200.0, z, "") < 30.0:
+			continue
+		out.cliff += 1
+		if structures.surface_at(x + 200.0, z, terrain)[1] != "ground":
+			out.cliff_wrong += 1
+	var runway: Dictionary = data.runway
+	var middle: Vector3 = Vector3(runway.threshold[0], runway.threshold[1], runway.threshold[2]) \
+			+ Vector3(runway.heading[0], 0.0, runway.heading[2]).normalized() * float(runway.length_m) * 0.5
+	out["runway_ok"] = structures.surface_at(middle.x, middle.z, terrain)[1] == "runway"
+	out["ok"] = out.road > 0 and out.road_wrong == 0 and out.edge > 0 and out.edge_wrong == 0 and out.sand > 0 \
+			and out.sand_wrong == 0 and out.past > 0 and out.past_wrong == 0 and out.cliff > 0 and out.cliff_wrong == 0 \
+			and out.sea > 0 and out.sea_wrong == 0 and out.runway_ok
+	return out
+
+
+## The Front Line map's ground, as wheels and tracks feel it: every 10 m
+## along each road's centre line and 4 m to each side of it is road, and 6 m
+## out is past its edge; the landing beach and the river's mouth are sand from
+## near the water to near where the land takes over, and low, with open
+## ground past it; the cliffs' tops are open ground, the sea off them is
+## sea, and the runway is runway. Controls: ground cover blind to the roads,
+## and blind to the sand, are both caught.
+func test_front_line_ground() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	var world: RefCounted = TestWorlds.front_line()
+	var c: Dictionary = _ground_checks(world, data)
+	world.structures.cover = RoadBlindCover.new()
+	world.structures.cover.configure(data)
+	var road_blind: Dictionary = _ground_checks(world, data)
+	world.structures.cover = SandBlindCover.new()
+	world.structures.cover.configure(data)
+	var sand_blind: Dictionary = _ground_checks(world, data)
+	return {
+		"name": "The Front Line map's ground",
+		"passed": c.ok and not road_blind.ok and not sand_blind.ok,
+		"detail": "%d points along and across the roads were road (%d wrong), and %d just past their edges weren't (%d wrong); %d points on the landing beach and the river's mouth were sand (%d wrong), none higher than %.1f m (the steepest, %.1f%%, where the beach meets the cliffs at its ends), and %d past its inland edge open ground (%d wrong); %d cliff tops were open ground (%d wrong) and the sea off %d of them sea (%d wrong); the runway was runway; controls: ground cover blind to the roads got %d road points wrong, and blind to the sand %d sand points, and both were caught" % [
+			c.road, c.road_wrong, c.edge, c.edge_wrong, c.sand, c.sand_wrong, c.sand_height, 100.0 * c.sand_slope, c.past,
+			c.past_wrong, c.cliff, c.cliff_wrong, c.sea, c.sea_wrong, road_blind.road_wrong, sand_blind.sand_wrong],
 	}

@@ -18,6 +18,8 @@ const BombType = preload("res://sim/bodies/bomb_type.gd")
 const BombBlast = preload("res://sim/bodies/bomb_blast.gd")
 const Rocket = preload("res://sim/bodies/rocket.gd")
 const Truck = preload("res://sim/bodies/truck.gd")
+const Vehicle = preload("res://sim/bodies/vehicle.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const MISSILES_FILE: String = "res://data/missiles/missiles.json"
@@ -26,6 +28,7 @@ const STORES_FILE: String = "res://data/stores/stores.json"
 const BOMB_BLASTS_FILE: String = "res://data/stores/blasts.json"
 const ROCKETS_FILE: String = "res://data/stores/rockets.json"
 const TRUCKS_FILE: String = "res://data/ground/trucks.json"
+const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
 
 var tick: int = 0
 var jets: Array = []
@@ -61,6 +64,9 @@ var rocket_ends: Array = []
 var next_rocket_id: int = 1
 ## Truck drones: ground targets, in the order they were parked.
 var trucks: Array = []
+## Ground vehicles that drive (vehicle.gd), in the order they were added.
+## Each drives on its own DriveInput, packed after every jet's SimInput.
+var vehicles: Array = []
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -76,6 +82,7 @@ var _store_catalog: Dictionary = {}
 var _bomb_blast_catalog: Dictionary = {}
 var _rocket_catalog: Dictionary = {}
 var _truck_catalog: Dictionary = {}
+var _vehicle_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
 var flares: Array = []
@@ -91,7 +98,7 @@ func _init() -> void:
 
 func add_jet(jet: RefCounted) -> int:
 	jets.append(jet)
-	_flat_inputs.resize(jets.size() * SimInput.FIELDS)
+	_flat_inputs.resize(input_width())
 	_jet_from.resize(jets.size())
 	_jet_from_orientation.resize(jets.size())
 	if jet.base_missile != "":
@@ -178,6 +185,26 @@ func add_truck(truck_id: String, x: float, z: float, heading: float) -> int:
 	return trucks.size() - 1
 
 
+## Adds a ground vehicle of a kind (res://data/ground/vehicles.json), parked
+## still on the ground at (x, z), facing a heading (radians from north,
+## clockwise). It drives on the DriveInput at vehicle_input_offset(index).
+## Returns its index in vehicles.
+func add_vehicle(kind: String, x: float, z: float, heading: float) -> int:
+	if _vehicle_catalog.is_empty():
+		_vehicle_catalog = DataFiles.load_json(VEHICLES_FILE)
+	assert(_vehicle_catalog.has(kind), "No vehicle '%s' in %s" % [kind, VEHICLES_FILE])
+	var vehicle: RefCounted = Vehicle.new().configure(kind, _vehicle_catalog[kind])
+	vehicle.place(self, x, z, heading)
+	vehicles.append(vehicle)
+	_flat_inputs.resize(input_width())
+	return vehicles.size() - 1
+
+
+## Where a vehicle's DriveInput starts in the packed inputs.
+func vehicle_input_offset(index: int) -> int:
+	return jets.size() * SimInput.FIELDS + index * DriveInput.FIELDS
+
+
 ## Lets a bomb fall. Jets drop theirs through the store button; this is where
 ## every bomb enters the world.
 func drop_bomb(type_index: int, from_jet: int, at: Vector3, start_velocity: Vector3) -> RefCounted:
@@ -231,19 +258,27 @@ func drop_chaff(from_jet: int) -> void:
 
 
 func input_width() -> int:
-	return jets.size() * SimInput.FIELDS
+	return jets.size() * SimInput.FIELDS + vehicles.size() * DriveInput.FIELDS
 
 
-## Steps one tick from live inputs: an Array with one SimInput per jet.
-## Inputs are packed to 32-bit floats first, so a live flight and its replay
-## match exactly. Returns the packed inputs that were applied.
-func step(inputs: Array) -> PackedFloat32Array:
+## Steps one tick from live inputs: an Array with one SimInput per jet, and
+## one DriveInput per vehicle. Inputs are packed to 32-bit floats first, so a
+## live flight and its replay match exactly. Returns the packed inputs that
+## were applied.
+func step(inputs: Array, drives: Array = []) -> PackedFloat32Array:
 	for i in jets.size():
 		var offset: int = i * SimInput.FIELDS
 		if i < inputs.size() and inputs[i] != null:
 			inputs[i].write_to(_flat_inputs, offset)
 		else:
 			for f in SimInput.FIELDS:
+				_flat_inputs[offset + f] = 0.0
+	for k in vehicles.size():
+		var offset: int = vehicle_input_offset(k)
+		if k < drives.size() and drives[k] != null:
+			drives[k].write_to(_flat_inputs, offset)
+		else:
+			for f in DriveInput.FIELDS:
 				_flat_inputs[offset + f] = 0.0
 	step_flat(_flat_inputs)
 	return _flat_inputs.duplicate()
@@ -298,6 +333,8 @@ func step_flat(flat: PackedFloat32Array) -> void:
 				hit = 1.0
 		if hit >= 0.0:
 			jet.crash(from.lerp(jet.position, hit), from_orientation.slerp(jet.orientation, hit))
+	for k in vehicles.size():
+		vehicles[k].drive(flat, vehicle_input_offset(k), SimConstants.DT, self)
 	_step_missiles()
 	# Missiles fired this tick leave the rail where their jets ended the tick,
 	# and fly from the next.
@@ -640,9 +677,10 @@ func _step_falling(bodies: Array, ends: Array) -> Array:
 ## Whether a bomb or rocket that moved from `from` this tick struck
 ## something: null, or how it ended {"bomb": it, "id", "launcher", "tick",
 ## "share": how far through the tick, "at": where it burst, "way": the way it
-## was going, "truck": the truck it struck, or -1, "jet" and "part": the jet
-## and part it struck, or -1}. Whichever it touches first along the tick's
-## path counts: the ground or a structure, a truck, or a jet.
+## was going, "truck": the truck it struck, or -1, "vehicle": the vehicle it
+## struck, or -1, "jet" and "part": the jet and part it struck, or -1}.
+## Whichever it touches first along the tick's path counts: the ground or a
+## structure, a truck, a vehicle, or a jet.
 func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 	var to: Vector3 = bomb.position
 	var hit: float = -1.0
@@ -660,17 +698,29 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 		if t >= 0.0 and (hit < 0.0 or t <= hit):
 			hit = t
 			struck = k
+	var struck_vehicle: int = -1
+	for k in vehicles.size():
+		var vehicle: RefCounted = vehicles[k]
+		# Quick check, allowing for how far the vehicle moved this tick.
+		if from.distance_to(vehicle.centre()) > vehicle.half.length() + length + vehicle.was_position.distance_to(vehicle.position):
+			continue
+		var t: float = vehicle.first_hit(from, to)
+		if t >= 0.0 and (hit < 0.0 or t <= hit):
+			hit = t
+			struck = -1
+			struck_vehicle = k
 	var on_jet: Vector3 = _jet_strike(bomb, from, to)
 	if on_jet.x >= 0.0 and (hit < 0.0 or on_jet.x <= hit):
 		hit = on_jet.x
 		struck = -1
+		struck_vehicle = -1
 	else:
 		on_jet = Vector3(-1.0, -1.0, -1.0)
 	if hit < 0.0:
 		return null
 	var end: Dictionary = {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
-		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck, "jet": int(on_jet.y),
-		"part": int(on_jet.z)}
+		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck, "vehicle": struck_vehicle,
+		"jet": int(on_jet.y), "part": int(on_jet.z)}
 	end["damage"] = _bomb_blast(bomb, end)
 	return end
 
@@ -692,8 +742,9 @@ func _jet_strike(bomb: RefCounted, from: Vector3, to: Vector3) -> Vector3:
 	return best
 
 
-## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage}, "jets":
-## {index: damage per part}}. Tests swap in controls here.
+## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage},
+## "vehicles": {index: damage}, "jets": {index: damage per part}}. Tests swap
+## in controls here.
 func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
 	return BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
 
@@ -708,7 +759,7 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 
 ## The whole world's state as one array: the tick, every jet in order, every
 ## missile in flight, the rounds, the flares and chaff, every bomb falling,
-## every rocket flying, then every truck.
+## every rocket flying, then every truck, then every vehicle.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -746,6 +797,8 @@ func snapshot() -> PackedFloat64Array:
 		rocket.write_state(out)
 	for truck in trucks:
 		truck.write_state(out)
+	for vehicle in vehicles:
+		vehicle.write_state(out)
 	return out
 
 
@@ -813,3 +866,5 @@ func restore(state: PackedFloat64Array) -> void:
 	rocket_ends.clear()
 	for truck in trucks:
 		offset = truck.read_state(state, offset)
+	for vehicle in vehicles:
+		offset = vehicle.read_state(state, offset)

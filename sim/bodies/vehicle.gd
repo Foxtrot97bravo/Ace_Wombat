@@ -1,0 +1,261 @@
+## A ground vehicle that drives: a tank, an anti-air vehicle, a scout car or a
+## supply truck (res://data/ground/vehicles.json). It moves only through its
+## own controls (drive_input.gd), read from the sim's packed inputs.
+##
+## Its engine pushes it along the ground with the power that reaches its
+## tracks or wheels, never more than its gears or the grip allow. Rolling
+## resistance, which depends on the surface and grows with speed, the slope
+## and the air hold it back. So its speed on any road, slope or ground is
+## wherever those balance: nothing caps it. The brakes and rolling resistance
+## also hold it still, against anything up to their size: a parked vehicle
+## stays put on a slope its brakes can hold.
+##
+## It sits on the ground, tilted with it, and steers like its kind: tracked
+## vehicles pivot on the spot and wheeled ones turn their front wheels, both
+## only as tightly as the grip holds at speed.
+##
+## It's a truck drone's box (truck.gd), which bombs, rockets and blasts
+## already strike and wreck, now with an engine and a driver's controls. A
+## wreck stops where it is. One that drives into the sea floods and is
+## wrecked.
+##
+## Where it is on the map is kept in 64-bit numbers (ground_x, ground_z): a
+## slow vehicle moves only a few centimetres a tick, and adding that to a
+## 32-bit position kilometres from the middle of the map would round away
+## up to a percent of its travel. Its position follows them.
+extends "res://sim/bodies/truck.gd"
+
+const DriveInput = preload("res://sim/drive_input.gd")
+const Atmosphere = preload("res://sim/air/atmosphere.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
+
+const VEHICLE_STATE_SIZE: int = 12
+## Below this speed (m/s), the engine's push is worked out as if moving this
+## fast, so power over speed stays finite; the gears' limit takes over there
+## anyway.
+const CREEP: float = 0.01
+
+var mass: float = 1.0
+## Power reaching the tracks or wheels, W.
+var power: float = 0.0
+var tractive_share: float = 0.5
+var reverse_share: float = 0.3
+## Drag coefficient times frontal area, m².
+var drag_area: float = 1.0
+## Rolling resistance added per m/s of speed.
+var rolling_per_ms: float = 0.0
+var tracked: bool = true
+## Tracked: the fastest pivot, rad/s. Wheeled: the wheelbase, m, and the
+## front wheels' furthest turn, radians.
+var pivot_rate: float = 0.5
+var wheelbase: float = 3.0
+var steer_max: float = 0.5
+## Surface name -> {"rolling", "grip"}.
+var ground_table: Dictionary = {}
+
+## m/s along the way it faces: forward positive, reverse negative.
+var speed: float = 0.0
+## Where it is, in 64-bit numbers.
+var ground_x: float = 0.0
+var ground_z: float = 0.0
+## Where it was and how it was turned when this tick began, so whatever
+## strikes it this tick meets its box as it moved.
+var was_position := Vector3.ZERO
+var was_orientation := Quaternion.IDENTITY
+## The ground's upward normal under it.
+var up := Vector3.UP
+var controls := DriveInput.new()
+
+
+func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
+	super.configure(vehicle_id, data)
+	mass = float(data["mass_kg"])
+	power = float(data["engine_kw"]) * 1000.0 * float(data["drivetrain_efficiency"])
+	tractive_share = float(data["tractive_share"])
+	reverse_share = float(data["reverse_share"])
+	drag_area = float(data["drag_area_m2"])
+	rolling_per_ms = float(data["rolling_per_ms"])
+	tracked = bool(data["tracked"])
+	if tracked:
+		pivot_rate = deg_to_rad(float(data["pivot_turn_dps"]))
+	else:
+		wheelbase = float(data["wheelbase_m"])
+		steer_max = deg_to_rad(float(data["steer_max_deg"]))
+	ground_table = data["ground"]
+	speed = 0.0
+	return self
+
+
+## Parks it whole and still, on the ground at a point, facing a heading.
+func place(world: RefCounted, x: float, z: float, toward: float) -> void:
+	var under: Array = world.structures.surface_at(x, z, world.terrain)
+	park(Vector3(x, under[0], z), toward)
+	ground_x = x
+	ground_z = z
+	speed = 0.0
+	up = _normal(world, x, z, under[1])
+	was_position = position
+	was_orientation = orientation()
+
+
+## Its heading turned to lie on the ground under it.
+func orientation() -> Quaternion:
+	var ahead: Vector3 = _ahead(up)
+	var right: Vector3 = ahead.cross(up).normalized()
+	return Basis(right, up, -ahead).get_rotation_quaternion()
+
+
+## The middle of its box: half its height up from the ground, along its own
+## up.
+func centre() -> Vector3:
+	return position + orientation() * Vector3(0.0, half.y, 0.0)
+
+
+## Where a straight path from a to b this tick first enters its box, with the
+## box moving as it did this tick: a is measured from where the box began the
+## tick, b from where it ended it. The fraction of the way, or -1.
+func first_hit(a: Vector3, b: Vector3) -> float:
+	return enters(local_at(a, 0.0), local(b))
+
+
+## A world point in the box's own axes, from its middle, as the box stood
+## `share` of the way through this tick.
+func local_at(point: Vector3, share: float) -> Vector3:
+	var turn: Quaternion = was_orientation.slerp(orientation(), share)
+	var middle: Vector3 = was_position.lerp(position, share) + turn * Vector3(0.0, half.y, 0.0)
+	return turn.inverse() * (point - middle)
+
+
+## The point of its box nearest a world point, as the box stood `share` of
+## the way through this tick.
+func nearest_point_at(point: Vector3, share: float) -> Vector3:
+	var turn: Quaternion = was_orientation.slerp(orientation(), share)
+	var middle: Vector3 = was_position.lerp(position, share) + turn * Vector3(0.0, half.y, 0.0)
+	var p: Vector3 = turn.inverse() * (point - middle)
+	return middle + turn * Vector3(clampf(p.x, -half.x, half.x), clampf(p.y, -half.y, half.y), clampf(p.z, -half.z, half.z))
+
+
+## The way it faces, level (its heading is radians from north, -z,
+## clockwise from above).
+func level_ahead() -> Vector3:
+	return Vector3(sin(heading), 0.0, -cos(heading))
+
+
+## Its velocity, along the ground.
+func velocity() -> Vector3:
+	return _ahead(up) * speed
+
+
+## The rolling resistance and grip of a surface for this vehicle. Surfaces it
+## has no numbers for drive like open ground.
+func cover(surface: String) -> Dictionary:
+	return ground_table[surface] if ground_table.has(surface) else ground_table["ground"]
+
+
+## Drives one tick on the controls at `offset` in the packed inputs.
+func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) -> void:
+	was_position = position
+	was_orientation = orientation()
+	if wrecked:
+		speed = 0.0
+		return
+	controls.read_from(flat, offset)
+	controls.clamp_ranges()
+	var under: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
+	if under[1] == "sea":
+		_flood()
+		return
+	var on: Dictionary = cover(under[1])
+	var normal: Vector3 = _normal(world, ground_x, ground_z, under[1])
+	var ahead: Vector3 = _ahead(normal)
+	speed = next_speed(speed, controls, on, normal, ahead, under[0], dt)
+	heading = wrapf(heading + turn_rate(controls.steer, speed, on, normal) * dt, -PI, PI)
+	# It moves along the ground, and sits on it.
+	ground_x += ahead.x * speed * dt
+	ground_z += ahead.z * speed * dt
+	var after: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
+	position = Vector3(ground_x, after[0], ground_z)
+	up = _normal(world, ground_x, ground_z, after[1])
+	if after[1] == "sea":
+		_flood()
+
+
+## The forces along the ground, N, at a speed: [what pushes it either way
+## (the engine, the slope's pull and the air), what holds against motion
+## (rolling resistance and the brakes)].
+func forces(at_speed: float, input: RefCounted, on: Dictionary, normal: Vector3, ahead: Vector3, height: float) -> Vector2:
+	var weight: float = mass * SimConstants.GRAVITY
+	var pressing: float = weight * normal.y
+	var grip: float = float(on["grip"]) * pressing
+	var most: float = minf(tractive_share * weight, grip)
+	var push: float = 0.0
+	if input.throttle > 0.0:
+		push = input.throttle * minf(power / maxf(absf(at_speed), CREEP), most)
+	elif input.throttle < 0.0:
+		push = input.throttle * minf(reverse_share * power / maxf(absf(at_speed), CREEP), most)
+	var air: float = 0.5 * Atmosphere.density(height) * drag_area * at_speed * absf(at_speed)
+	var free: float = push - weight * ahead.y - air
+	var hold: float = (float(on["rolling"]) + rolling_per_ms * absf(at_speed)) * pressing + input.brake * grip
+	return Vector2(free, hold)
+
+
+## The speed a tick later. Rolling resistance and the brakes act against
+## motion. Standing still, they hold it against anything up to their size;
+## moving, they slow it to a stop and no further: whether it then moves off
+## the other way is the next tick's business.
+func next_speed(v: float, input: RefCounted, on: Dictionary, normal: Vector3, ahead: Vector3, height: float, dt: float) -> float:
+	var f: Vector2 = forces(v, input, on, normal, ahead, height)
+	if v == 0.0:
+		if absf(f.x) <= f.y:
+			return 0.0
+		return (f.x - signf(f.x) * f.y) / mass * dt
+	var next: float = v + (f.x - signf(v) * f.y) / mass * dt
+	if signf(next) != signf(v):
+		return 0.0
+	return next
+
+
+## How fast it turns, rad/s clockwise from above. Tracked vehicles turn at
+## the steering's share of their pivot rate, wheeled ones follow their front
+## wheels; either way no faster than the grip holds sideways at this speed.
+func turn_rate(steer: float, at_speed: float, on: Dictionary, normal: Vector3) -> float:
+	var sideways: float = float(on["grip"]) * SimConstants.GRAVITY * normal.y
+	if tracked:
+		return steer * minf(pivot_rate, sideways / maxf(absf(at_speed), CREEP))
+	var curve: float = tan(steer * steer_max) / wheelbase
+	if at_speed * at_speed * absf(curve) > sideways:
+		curve = signf(curve) * sideways / (at_speed * at_speed)
+	return at_speed * curve
+
+
+## The way it faces, laid along the ground under it.
+func _ahead(normal: Vector3) -> Vector3:
+	var level: Vector3 = level_ahead()
+	return (level - normal * level.dot(normal)).normalized()
+
+
+func _normal(world: RefCounted, x: float, z: float, surface: String) -> Vector3:
+	if surface == "deck":
+		return Vector3.UP
+	return world.terrain.normal_at(x, z)
+
+
+func _flood() -> void:
+	speed = 0.0
+	structure = 0.0
+	wrecked = true
+
+
+func write_state(out: PackedFloat64Array) -> void:
+	super.write_state(out)
+	for value in [speed, up.x, up.y, up.z, ground_x, ground_z]:
+		out.append(value)
+
+
+func read_state(src: PackedFloat64Array, offset: int) -> int:
+	offset = super.read_state(src, offset)
+	speed = src[offset]
+	up = Vector3(src[offset + 1], src[offset + 2], src[offset + 3])
+	ground_x = src[offset + 4]
+	ground_z = src[offset + 5]
+	return offset + VEHICLE_STATE_SIZE - STATE_SIZE

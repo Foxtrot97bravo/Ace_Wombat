@@ -1,9 +1,13 @@
 ## Structures on a map: the runway and its surface, and the carrier, with
-## its deck, hull and arresting wires. The landing gear reads the surface
-## under each wheel here; jets and everything else collide with the hull.
+## its deck, hull and arresting wires, and what covers the rest of the ground
+## (ground_cover.gd: roads and sand). The landing gear and every vehicle read
+## the surface under each wheel or track here; jets and everything else
+## collide with the hull.
 ##
 ## The carrier is anchored for now: its deck doesn't move.
 extends RefCounted
+
+const GroundCover = preload("res://sim/world/ground_cover.gd")
 
 var has_runway: bool = false
 var runway_threshold := Vector3.ZERO
@@ -16,6 +20,9 @@ var surfaces: Dictionary = {
 	"ground": {"rolling": 0.08, "braking": 0.3, "cornering": 0.5},
 	"deck": {"rolling": 0.02, "braking": 0.45, "cornering": 0.7},
 }
+
+## The map's roads and sand.
+var cover: RefCounted = GroundCover.new()
 
 var has_carrier: bool = false
 var deck_centre := Vector3.ZERO
@@ -39,6 +46,7 @@ var wire_hold: float = 0.0
 func configure(data: Dictionary) -> void:
 	if data.has("surfaces"):
 		surfaces = data["surfaces"]
+	cover.configure(data)
 	var runway: Dictionary = data.get("runway", {})
 	has_runway = not runway.is_empty()
 	if has_runway:
@@ -98,14 +106,21 @@ func on_runway(x: float, z: float) -> bool:
 
 
 ## The surface under a point: [height, surface name]. The deck when over it,
-## otherwise the terrain, runway or ground; "sea" for open water.
+## otherwise the terrain, under its runway, a road, sand or open ground;
+## "sea" for open water.
 func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 	if over_deck(x, z):
 		return [deck_centre.y, "deck"]
 	var h: float = terrain.height_at(x, z)
 	if h <= 0.5:
 		return [h, "sea"]
-	return [h, "runway" if on_runway(x, z) else "ground"]
+	if on_runway(x, z):
+		return [h, "runway"]
+	if cover.on_road(x, z):
+		return [h, "road"]
+	if cover.on_sand(x, z):
+		return [h, "sand"]
+	return [h, "ground"]
 
 
 ## The highest point of anything solid here (the carrier's deck), or -INF.

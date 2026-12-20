@@ -1,0 +1,89 @@
+{
+	"note": "Ground vehicles that drive (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the box in metres (width, height, length) and its structure, the damage that wrecks it; the mass; the engine's power and the share of it that reaches the tracks or wheels; the most the gears can push, as a share of the weight; the share of the power in reverse; the drag area (drag coefficient times frontal area, m²); how much rolling resistance grows per m/s; how it steers (tracked vehicles pivot on the spot, at most pivot_turn_dps; wheeled ones turn their front wheels at most steer_max_deg, on a wheelbase); and on each surface its rolling resistance and grip. No top speed is set anywhere: each vehicle's comes from its power against rolling, slope and drag. With these, on the level at sea level: the tank does about 72 km/h on a road, 50 on open ground and 30 on sand; the anti-air vehicle 61, 41 and 24; the scout car 117, 84 and 29; the supply truck 101, 60 and 21.",
+	"tank": {
+		"name": "Tank",
+		"size_m": [3.7, 2.4, 7.9],
+		"structure": 600,
+		"mass_kg": 58000,
+		"engine_kw": 1100,
+		"drivetrain_efficiency": 0.7,
+		"tractive_share": 0.65,
+		"reverse_share": 0.35,
+		"drag_area_m2": 9.0,
+		"rolling_per_ms": 0.0012,
+		"tracked": true,
+		"pivot_turn_dps": 36,
+		"ground": {
+			"road": {"rolling": 0.04, "grip": 0.7},
+			"runway": {"rolling": 0.04, "grip": 0.7},
+			"deck": {"rolling": 0.04, "grip": 0.6},
+			"ground": {"rolling": 0.08, "grip": 0.8},
+			"sand": {"rolling": 0.15, "grip": 0.6}
+		}
+	},
+	"anti_air_vehicle": {
+		"name": "Anti-air vehicle",
+		"size_m": [3.4, 3.0, 7.0],
+		"structure": 300,
+		"mass_kg": 40000,
+		"engine_kw": 600,
+		"drivetrain_efficiency": 0.7,
+		"tractive_share": 0.6,
+		"reverse_share": 0.35,
+		"drag_area_m2": 8.0,
+		"rolling_per_ms": 0.0012,
+		"tracked": true,
+		"pivot_turn_dps": 40,
+		"ground": {
+			"road": {"rolling": 0.04, "grip": 0.7},
+			"runway": {"rolling": 0.04, "grip": 0.7},
+			"deck": {"rolling": 0.04, "grip": 0.6},
+			"ground": {"rolling": 0.08, "grip": 0.8},
+			"sand": {"rolling": 0.15, "grip": 0.6}
+		}
+	},
+	"scout_car": {
+		"name": "Scout car",
+		"size_m": [2.5, 2.0, 5.5],
+		"structure": 150,
+		"mass_kg": 9000,
+		"engine_kw": 180,
+		"drivetrain_efficiency": 0.8,
+		"tractive_share": 0.5,
+		"reverse_share": 0.1,
+		"drag_area_m2": 4.5,
+		"rolling_per_ms": 0.00015,
+		"tracked": false,
+		"wheelbase_m": 3.2,
+		"steer_max_deg": 32,
+		"ground": {
+			"road": {"rolling": 0.012, "grip": 0.8},
+			"runway": {"rolling": 0.012, "grip": 0.8},
+			"deck": {"rolling": 0.012, "grip": 0.7},
+			"ground": {"rolling": 0.05, "grip": 0.6},
+			"sand": {"rolling": 0.2, "grip": 0.35}
+		}
+	},
+	"supply_truck": {
+		"name": "Supply truck",
+		"size_m": [2.5, 3.2, 8.0],
+		"structure": 100,
+		"mass_kg": 14000,
+		"engine_kw": 220,
+		"drivetrain_efficiency": 0.75,
+		"tractive_share": 0.45,
+		"reverse_share": 0.1,
+		"drag_area_m2": 7.5,
+		"rolling_per_ms": 0.00015,
+		"tracked": false,
+		"wheelbase_m": 4.6,
+		"steer_max_deg": 30,
+		"ground": {
+			"road": {"rolling": 0.012, "grip": 0.75},
+			"runway": {"rolling": 0.012, "grip": 0.75},
+			"deck": {"rolling": 0.012, "grip": 0.65},
+			"ground": {"rolling": 0.06, "grip": 0.55},
+			"sand": {"rolling": 0.2, "grip": 0.3}
+		}
+	}
+}

@@ -399,6 +399,29 @@ def carve_roads(h, roads):
     return h * (1.0 - w) + level * w, laid
 
 
+def sand_strips():
+    """Where the ground is sand, for the sim: strips along the coast, a row
+    every 25 m north to south, each from the water's edge to where the sand
+    gives way to the land (where it's less than half the ground's make-up, by
+    the same blend the terrain is shaped with)."""
+    strips = []
+    d = np.arange(0.0, 3000.0, 1.0)
+    for lo, hi in ((BEACH_Z - 1300.0, BEACH_Z + 1300.0), (-8500.0 - 300.0, -8500.0 + 300.0)):
+        rows = []
+        for z in np.arange(lo, hi + 0.1, 25.0):
+            beach = float(beachness(z))
+            shore = 45.0 * (1.0 - beach) + 760.0 * beach
+            share = beach * (1.0 - smoothstep(shore, shore + 600.0, d))
+            sandy = d[share > 0.5]
+            if sandy.size:
+                west = float(coast_x(z))
+                rows.append((float(z), round(west, 1), round(west + float(sandy.max()), 1)))
+        if len(rows) >= 2:
+            strips.append({"z0": rows[0][0], "dz": 25.0,
+                           "from_x": [r[1] for r in rows], "to_x": [r[2] for r in rows]})
+    return strips
+
+
 def map_data(laid):
     ax, ay, az = AIRBASE
     roads = {}
@@ -408,7 +431,7 @@ def map_data(laid):
             keep = np.vstack([keep, line[-1]])
         roads[name] = {"width_m": 2.0 * ROAD_HALF_WIDTH, "points": [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in keep]}
     return {
-        "note": "The Front Line map (tools/make_front_line_terrain.py writes this and its terrain). Godot axes: -Z is north. The land side's airbase is deep inland; the carrier side starts at sea and lands on the beach. Roads are centre lines, every 50 m, that drivers follow; the terrain is laid flat along them. The carrier's waters and the supply lane are where the navy sails.",
+        "note": "The Front Line map (tools/make_front_line_terrain.py writes this and its terrain). Godot axes: -Z is north. The land side's airbase is deep inland; the carrier side starts at sea and lands on the beach. Roads are centre lines, every 50 m, that drivers follow, and their width: the terrain is laid flat along them, and within half their width the ground is road. The sand is strips along the coast, a row every 25 m from the water's edge to where the land takes over. The carrier's waters and the supply lane are where the navy sails.",
         "terrain": "res://data/terrain/front_line.terrain",
         "runway": {"threshold": [ax, ay, az + RUNWAY_LENGTH / 2.0], "heading": [0.0, 0.0, -1.0],
                    "length_m": RUNWAY_LENGTH, "width_m": RUNWAY_WIDTH},
@@ -416,7 +439,11 @@ def map_data(laid):
             "runway": {"rolling": 0.02, "braking": 0.5, "cornering": 0.75},
             "ground": {"rolling": 0.08, "braking": 0.3, "cornering": 0.5},
             "deck": {"rolling": 0.02, "braking": 0.45, "cornering": 0.7},
+            "road": {"rolling": 0.02, "braking": 0.5, "cornering": 0.75},
+            "sand": {"rolling": 0.25, "braking": 0.3, "cornering": 0.35},
         },
+        "roads": roads,
+        "sand": sand_strips(),
         "carrier": {"deck_centre": [CARRIER_START[0], 20.0, CARRIER_START[1]], "heading": [0.0, 0.0, -1.0],
                     "length_m": 300.0, "width_m": 70.0, "hull_bottom_m": -10.0,
                     "wires_from_stern_m": [45.0, 57.0, 69.0, 81.0], "wire_span_m": 28.0, "wire_height_m": 0.12,
@@ -426,7 +453,6 @@ def map_data(laid):
             "sides": {"land": "the airbase", "sea": "the carrier"},
             "airbase": {"centre": [ax, ay, az]},
             "beach": {"from_z": BEACH_Z - 1000.0, "to_z": BEACH_Z + 1000.0, "exit": [round(beach_exit()[0], 1), BEACH_Z]},
-            "roads": roads,
             "carrier_waters": {"min": [-17500.0, -4000.0], "max": [-13500.0, 6000.0]},
             "supply_lane": [[-17500.0, 11500.0], [-14800.0, 8000.0], [-13200.0, 4500.0], [-11800.0, 2500.0]],
         },
@@ -479,7 +505,7 @@ def preview(heights, data, path):
 
     fl = data["front_line"]
     colours = {"canyon_road": (255, 214, 90), "coast_road": (255, 150, 70), "plain_road": (240, 240, 240)}
-    for name, road in fl["roads"].items():
+    for name, road in data["roads"].items():
         pts = [px(p[0], p[1]) for p in road["points"]]
         draw.line(pts, fill=(25, 25, 25), width=7)
         draw.line(pts, fill=colours[name], width=4)

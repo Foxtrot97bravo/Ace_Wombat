@@ -1,7 +1,8 @@
-## A bomb's or rocket's blast: what it hands each truck and each part of
-## every jet near where it burst, by distance, in its type's game numbers
-## (res://data/stores/blasts.json). The truck or jet part it struck takes the
-## direct hit.
+## A bomb's or rocket's blast: what it hands each truck, each vehicle and
+## each part of every jet near where it burst, by distance, in its type's
+## game numbers (res://data/stores/blasts.json). The truck, vehicle or jet
+## part it struck takes the direct hit. A vehicle's box counts like a
+## truck's, in its own axes, tilted with the ground under it.
 ## Everything within full_within m takes the full blast; past that the damage
 ## falls off in a straight line to nothing at the edge. The blast has a shape.
 ## A bomb's spreads up and out from where it burst: anything above the burst
@@ -24,10 +25,12 @@ static func at_distance(type: RefCounted, distance: float) -> float:
 	return type.full * (type.edge - distance) / (type.edge - type.full_within)
 
 
-## How far a truck's box is from a burst, by the blast's measure.
-static func truck_distance(truck: RefCounted, burst: Vector3, up_share: float) -> float:
-	# The burst in the truck's own axes (its up is the world's up).
-	var p: Vector3 = truck.local(burst)
+## How far a truck's or vehicle's box is from a burst, by the blast's
+## measure, with the box where it stood `share` of the way through the tick.
+static func truck_distance(truck: RefCounted, burst: Vector3, up_share: float, share: float = 1.0) -> float:
+	# The burst in the box's own axes (its up: the world's for a truck, the
+	# ground's for a vehicle).
+	var p: Vector3 = truck.local_at(burst, share)
 	var across: float = maxf(absf(p.x) - truck.half.x, 0.0)
 	var along: float = maxf(absf(p.z) - truck.half.z, 0.0)
 	var below: float = -truck.half.y - p.y
@@ -69,24 +72,14 @@ static func jet_stretch(rise: Vector3, up_share: float) -> float:
 ## way through it. Each jet stood, at that moment, part way from where it
 ## began the tick (from_positions, from_orientations) to where it is now.
 ## Hands out the damage and returns what it handed out: {"trucks": {truck
-## index: damage}, "jets": {jet index: PackedFloat64Array of damage per part
-## (Hitboxes.Part order)}}.
+## index: damage}, "vehicles": {vehicle index: damage}, "jets": {jet index:
+## PackedFloat64Array of damage per part (Hitboxes.Part order)}}.
 static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_positions: PackedVector3Array,
 		from_orientations: Array) -> Dictionary:
 	var type: RefCounted = bomb.type
 	var at: Vector3 = end.at
-	var trucks: Dictionary = {}
-	for k in world.trucks.size():
-		var truck: RefCounted = world.trucks[k]
-		var amount: float = type.direct_hit
-		if k != end.truck:
-			var gap: float = truck_distance(truck, at, type.up_share)
-			if type.back_share < 1.0:
-				gap *= back_stretch(truck.nearest_point(at) - at, end.way, type.back_share)
-			amount = at_distance(type, gap)
-		if amount > 0.0:
-			truck.take_hit(amount)
-			trucks[k] = amount
+	var trucks: Dictionary = _boxes(world.trucks, int(end.truck), type, at, end.way, end.share)
+	var vehicles: Dictionary = _boxes(world.vehicles, int(end.get("vehicle", -1)), type, at, end.way, end.share)
 	var jets: Dictionary = {}
 	var reach: float = type.edge * maxf(type.up_share, 1.0)
 	for j in world.jets.size():
@@ -111,4 +104,24 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 				any = true
 		if any:
 			jets[j] = given
-	return {"trucks": trucks, "jets": jets}
+	return {"trucks": trucks, "vehicles": vehicles, "jets": jets}
+
+
+## Hands each box (a truck's or a vehicle's) its damage from a burst at `at`,
+## `share` of the way through the tick, with each box where it stood then:
+## the direct hit for the one struck, its distance's share for the rest.
+## Returns {index: damage} for those it hurt.
+static func _boxes(boxes: Array, struck: int, type: RefCounted, at: Vector3, way: Vector3, share: float) -> Dictionary:
+	var given: Dictionary = {}
+	for k in boxes.size():
+		var box: RefCounted = boxes[k]
+		var amount: float = type.direct_hit
+		if k != struck:
+			var gap: float = truck_distance(box, at, type.up_share, share)
+			if type.back_share < 1.0:
+				gap *= back_stretch(box.nearest_point_at(at, share) - at, way, type.back_share)
+			amount = at_distance(type, gap)
+		if amount > 0.0:
+			box.take_hit(amount)
+			given[k] = amount
+	return given

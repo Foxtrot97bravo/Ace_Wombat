@@ -70,8 +70,25 @@ func nearest_point(point: Vector3) -> Vector3:
 ## the way from a to b, or -1 if it never does. A path that starts inside is
 ## in it at 0.
 func first_hit(a: Vector3, b: Vector3) -> float:
-	var start: Vector3 = local(a)
-	var step: Vector3 = local(b) - start
+	return enters(local(a), local(b))
+
+
+## A world point in the box's own axes, from its middle, as the box stood
+## `share` of the way through this tick. A parked truck stands still.
+func local_at(point: Vector3, share: float) -> Vector3:
+	return local(point)
+
+
+## The point of its box nearest a world point, as the box stood `share` of
+## the way through this tick.
+func nearest_point_at(point: Vector3, share: float) -> Vector3:
+	return nearest_point(point)
+
+
+## Where a straight path between two points in the box's own axes first
+## enters the box: the fraction of the way, or -1.
+func enters(start: Vector3, end: Vector3) -> float:
+	var step: Vector3 = end - start
 	var lo: float = 0.0
 	var hi: float = 1.0
 	for axis in 3:
