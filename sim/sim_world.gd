@@ -232,11 +232,15 @@ func _fire_round(index: int, jet: RefCounted) -> void:
 func _step_missiles() -> void:
 	var any_ended: bool = false
 	var solid_top: float = maxf(terrain.max_height, structures.top())
+	for jet in jets:
+		jet.lock_warning = false
 	for missile in missiles:
 		var from: Vector3 = missile.position
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
+		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+			jets[missile.target].lock_warning = true
 		# Stage 8 radar notching, hard turns, and chaff.
 		if missile.target >= 0 and missile.type.seeker == "radar" and not missile.lock_lost:
 			var tgt: RefCounted = jets[missile.target]
