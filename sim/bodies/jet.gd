@@ -170,6 +170,8 @@ var afterburner: float = 0.0  # 0 off to 1 full
 var loads := PackedInt32Array()  # store type index per pylon, -1 empty
 var previous_buttons: int = 0
 var crashed: bool = false
+var lock_warning: bool = false
+var launch_warning: bool = false
 ## Assists on: the fly-by-wire flies the surfaces. Off: Hardcore.
 var assists: bool = true
 var fbw_trim: float = 0.0  # the computer's G trim: a fraction on the load it asks for
