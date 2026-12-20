@@ -1,6 +1,6 @@
 ## A base's command (Prototype missions: Front Line): it sends its troops out
 ## in waves, battalion after battalion, one down each of its routes every so
-## often (res://data/ground/waves.json). Each battalion is formed at the
+## often while it has fewer than a few there (res://data/ground/waves.json). Each battalion is formed at the
 ## start of its road in marching order and becomes a column (column.gd) with
 ## its crews' sights, its hope and its gunners. Its side's troops get better
 ## as the war goes: every so often the battalions it sends come a level up,
@@ -64,15 +64,30 @@ func level_at(tick: int) -> int:
 	return mini(tick / maxi(every, 1), numbers.levels.size() - 1)
 
 
-## Sends a wave when one is due: a battalion down each route.
+## Sends a wave when one is due: a battalion down each route, unless it
+## already has most_on_road battalions there with anyone alive.
 func update(world: RefCounted) -> void:
 	if world.tick < next_tick:
 		return
 	var level: int = level_at(world.tick)
 	for r in routes.size():
-		_send(world, r, level)
+		if on_road(r) < int(numbers.get("most_on_road", 1 << 30)):
+			_send(world, r, level)
 	waves += 1
 	next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
+
+
+## How many of its battalions on route r still have anyone alive.
+func on_road(r: int) -> int:
+	var count: int = 0
+	for c in columns.size():
+		if route_of[c] != r:
+			continue
+		for vehicle in columns[c].vehicles:
+			if not vehicle.wrecked:
+				count += 1
+				break
+	return count
 
 
 ## A battalion down route r at a level: its vehicles bunched at the road's
