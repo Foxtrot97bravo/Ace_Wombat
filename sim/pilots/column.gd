@@ -18,12 +18,21 @@
 ## spotted is reported where it lies along the route. Nothing else in the
 ## column, or its drivers, reaches the world.
 ##
+## Given hope (hope.gd, from its crews' sights), the column breaks when its
+## hope is gone or it has lost 30 to 40 percent, and the break is when the
+## dying starts: its crews leave their places and run, every living vehicle
+## turning about and making for its own ground back along the route, as fast
+## as the run goes, each behind the one nearest ahead of it on the way home.
+## Its wrecks stay where they are, and it stops fighting: fighting() is false,
+## and whoever lays its guns leaves them be.
+##
 ## A column is an input source like a pilot: its drivers' controls are
 ## recorded in the tick history.
 extends RefCounted
 
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
+const Hope = preload("res://sim/pilots/hope.gd")
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its front tank moving up a bound, or its rear tank
@@ -49,6 +58,11 @@ var route: Array = []
 ## Its side, and each vehicle's crew's sight.
 var side: int = 0
 var sights: Array = []
+## Its hope (hope.gd), or null for a column that never breaks; whether it has
+## broken; and the ticks it has looked out for, its own count.
+var hope: RefCounted = null
+var broken: bool = false
+var ticks: int = 0
 var _line: RefCounted = RoadDriver.new()
 
 
@@ -71,6 +85,7 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 		var sight: RefCounted = Sight.new()
 		if not sight_numbers.is_empty():
 			sight.configure(vehicle.id, sight_numbers)
+		sight.unit = vehicles
 		sights.append(sight)
 	if not vehicles.is_empty():
 		_line.follow(points, vehicles[0])
@@ -86,6 +101,23 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 			waiting = -1
 
 
+## Gives the column its hope, from the hope numbers (res://data/ground/hope.json)
+## and its own seed: its crews start listening, and it can break. A test may
+## hand it another hope script.
+func give_hope(hope_numbers: Dictionary, unit_seed: int, script: GDScript = Hope) -> void:
+	hope = script.new()
+	hope.configure(hope_numbers, unit_seed, vehicles)
+	for sight in sights:
+		sight.unit = vehicles
+		sight.hear_m = float(hope_numbers.near_m)
+		sight.strike_m = float(hope_numbers.strike_m)
+
+
+## Whether its crews are still fighting: not once it has broken.
+func fighting() -> bool:
+	return not broken
+
+
 ## Tells the column the enemy has been seen, `along` m along its route.
 func report_contact(along: float) -> void:
 	contact = minf(contact, along)
@@ -93,15 +125,21 @@ func report_contact(along: float) -> void:
 
 ## Every crew looks out through its sight, and the column hears of every
 ## enemy vehicle any of them has spotted, where it lies along the route.
-## This is the column's only way to the world.
+## Given hope, it takes in what they saw and heard, and runs once it breaks.
+## This is the column's only way to the world; call it every tick.
 func look(world: RefCounted) -> void:
+	ticks += 1
+	var looked: bool = false
 	for i in vehicles.size():
 		if vehicles[i].wrecked:
 			continue
 		if sights[i].look(world, vehicles[i], side):
+			looked = true
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
+	if hope != null and not broken and hope.update(ticks, vehicles, sights, looked):
+		_run_home()
 
 
 func scouts_lost() -> bool:
@@ -114,6 +152,8 @@ func scouts_lost() -> bool:
 ## Works out every driver's controls for this tick. Returns one DriveInput per
 ## vehicle, in order.
 func control() -> Array:
+	if broken:
+		return _run()
 	var lost: bool = scouts_lost()
 	var march: float = float(numbers.feeling_kmh if lost else numbers.march_kmh) / 3.6
 	# The scouts pull off once they know where the enemy is.
@@ -213,3 +253,43 @@ func _bound() -> void:
 					<= float(numbers.body_gap_m) + 2.0:
 				pair.phase = Phase.FRONT_MOVES
 				pair.from = front.along
+
+
+## The break: every living vehicle's driver turns for home, back along the
+## route, scouts back off the verge, the bounding over.
+func _run_home() -> void:
+	broken = true
+	bounding = false
+	var home: Array = route.duplicate()
+	home.reverse()
+	for i in vehicles.size():
+		if vehicles[i].wrecked:
+			continue
+		drivers[i].follow(home, vehicles[i])
+		drivers[i].pulled_off = false
+		drivers[i].stop_at = INF
+
+
+## Running home: each living vehicle at the run's speed, behind the one
+## nearest ahead of it on the way home.
+func _run() -> Array:
+	var speed: float = float(hope.numbers.run_kmh) / 3.6
+	var gap: float = float(hope.numbers.run_gap_m)
+	var order: Array = []
+	for i in vehicles.size():
+		if not vehicles[i].wrecked:
+			order.append(i)
+	order.sort_custom(func(a: int, b: int) -> bool: return drivers[a].along > drivers[b].along)
+	for n in order.size():
+		var driver: RefCounted = drivers[order[n]]
+		driver.speed = speed
+		driver.leader = null
+		driver.leader_driver = null
+		if n > 0:
+			driver.leader = vehicles[order[n - 1]]
+			driver.leader_driver = drivers[order[n - 1]]
+			driver.gap = gap
+	var drives: Array = []
+	for i in vehicles.size():
+		drives.append(drivers[i].drive if vehicles[i].wrecked else drivers[i].control(vehicles[i]))
+	return drives
