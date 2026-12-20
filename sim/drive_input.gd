@@ -1,11 +1,14 @@
-## One tick of driving controls for one ground vehicle: the throttle, the
-## steering, the brakes and buttons. Every vehicle drives only through this,
-## its AI driver too: there is no other way to move one. Like SimInput, it's
-## packed into the sim's 32-bit inputs, so a live drive and its replay see
-## exactly the same numbers.
+## One tick of controls for one ground vehicle: the throttle, the steering,
+## the brakes, the turret's turn and the gun's lift, and buttons. Every
+## vehicle drives and fights only through this, its AI driver and gunner too:
+## there is no other way to move one or its gun. Like SimInput, it's packed
+## into the sim's 32-bit inputs, so a live drive and its replay see exactly
+## the same numbers.
 extends RefCounted
 
-const FIELDS: int = 4
+const FIELDS: int = 6
+## Buttons: fire the gun.
+const FIRE: int = 1
 
 ## Forward is positive, -1 (full reverse) to 1.
 var throttle: float = 0.0
@@ -13,7 +16,11 @@ var throttle: float = 0.0
 var steer: float = 0.0
 ## 0 to 1.
 var brake: float = 0.0
-## Button bitmask, for the gunnery that comes later.
+## The turret's turn, right positive, and the gun's lift, up positive, each
+## -1 to 1 of its fastest.
+var traverse: float = 0.0
+var elevate: float = 0.0
+## Button bitmask: FIRE.
 var buttons: int = 0
 
 
@@ -21,6 +28,8 @@ func clear() -> void:
 	throttle = 0.0
 	steer = 0.0
 	brake = 0.0
+	traverse = 0.0
+	elevate = 0.0
 	buttons = 0
 
 
@@ -28,17 +37,23 @@ func clamp_ranges() -> void:
 	throttle = clampf(throttle, -1.0, 1.0)
 	steer = clampf(steer, -1.0, 1.0)
 	brake = clampf(brake, 0.0, 1.0)
+	traverse = clampf(traverse, -1.0, 1.0)
+	elevate = clampf(elevate, -1.0, 1.0)
 
 
 func write_to(out: PackedFloat32Array, offset: int) -> void:
 	out[offset] = throttle
 	out[offset + 1] = steer
 	out[offset + 2] = brake
-	out[offset + 3] = float(buttons)
+	out[offset + 3] = traverse
+	out[offset + 4] = elevate
+	out[offset + 5] = float(buttons)
 
 
 func read_from(src: PackedFloat32Array, offset: int) -> void:
 	throttle = src[offset]
 	steer = src[offset + 1]
 	brake = src[offset + 2]
-	buttons = int(src[offset + 3])
+	traverse = src[offset + 3]
+	elevate = src[offset + 4]
+	buttons = int(src[offset + 5])
