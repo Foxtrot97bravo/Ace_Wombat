@@ -13,13 +13,45 @@ optional.
 - **North Star tab:** only for the why and the comparisons. If it disagrees
   with the True Star, the True Star wins.
 
+## Operation Poseidon
+
+Kish's rule: no session cutoff may lose more than a few minutes of work.
+Where it and the rules below disagree, Operation Poseidon wins.
+
+- **One concern per commit.** A commit touches one file or one tightly
+  related pair (a body and its type data). A change that needs three files is
+  three commits. No multi-system commits.
+- **Push before you reason.** Push the result before explaining it, before
+  running tests and before starting the next change. The commit message
+  states its one concern.
+- **Tests are a separate commit.** Don't run the suite to check a change
+  before pushing it. Push the change; a later session (or a scheduled check)
+  runs the relevant stage tests and pushes a follow-up if something fails.
+- **No local-only state.** Anything that must survive a reset lives in the
+  repo. Scratch files, debug scripts and half-finished experiments go in
+  `wip/` and are committed, or they are discarded.
+- **Compartments.** `sim/bodies/`: one body type per session focus.
+  `sim/sim_world.gd`: only for world stepping, warnings or snapshot.
+  `tests/`: only a session whose job is tests. `data/`: only when the numbers
+  themselves are the change. Crossing a boundary needs a commit first.
+- **Handoff.** The commit that finishes a piece ends with one line:
+  `HANDOFF: <what's done>; next check is <what>.`
+- **Recovery.** A session starts by reading `git log -5` on sim-core. Anything
+  not in it is gone; never rebuild uncommitted work from memory.
+- **Token control.** The full suite runs at most once per stage completion,
+  not per commit. A session that only writes code doesn't launch Godot. A
+  session that only runs tests edits code only for a one-line fix it pushes at
+  once.
+
 ## How to work
 
 1. **One stage at a time, in order.** A stage is done when every test in its
    gate passes. Then flip its status in the Build plan to Gate passed, tick its
    gate boxes and write its results with their numbers.
 2. **Gates are measured, not eyeballed.** Every gate test is an automated
-   scenario in `tests/`. Run them all after every change:
+   scenario in `tests/`. Run them as Operation Poseidon says: the relevant
+   stage's tests once the code is pushed, the whole suite at most once per
+   stage completion:
    `godot --headless --path . --script res://tests/run_tests.gd`
    The tests that need pixels (`tests/run_visual_tests.gd`) open a window of
    their own from that run; on a machine with no screen, start an X server
