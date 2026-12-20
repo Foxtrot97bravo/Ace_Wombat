@@ -81,6 +81,8 @@ func fly(setup: RefCounted, forked: bool, against: Dictionary) -> Dictionary:
 						"rng": b.rng.state,
 						"hands_rng": b.hands.rng.state if b.hands.get("rng") != null else 0,
 						"maneuvers_rng": b.maneuvers.rng.state if b.maneuvers.get("rng") != null else 0,
+						"missiles": world.missiles.size(),
+						"found": p.senses._found.duplicate(),
 					}
 		var flat: PackedFloat32Array = world.step(tick_inputs)
 		inputs.append_array(flat)
@@ -111,7 +113,7 @@ func probe(seed: int) -> void:
 		c["parted"], c["could_know"], c["how"], c["own_moved"], int(c["parted"]) - int(c["could_know"])])
 	var original: Dictionary = fly(setup, false, {})
 	var forked: Dictionary = fly(setup, true, original)
-	var keys: Array = ["inputs", "own_hit", "own_kin", "now_contacts", "now_hud", "seen_contacts", "seen_hud", "seen_calls", "mind", "rng", "hands_rng", "maneuvers_rng", "hits_on_o"]
+	var keys: Array = ["missiles", "found", "inputs", "own_hit", "own_kin", "now_contacts", "now_hud", "seen_contacts", "seen_hud", "seen_calls", "mind", "rng", "hands_rng", "maneuvers_rng", "hits_on_o"]
 	var first: Dictionary = {}
 	var a: Array = original["marks"]
 	var b: Array = forked["marks"]
@@ -124,7 +126,7 @@ func probe(seed: int) -> void:
 	for k in keys:
 		var t: int = first.get(k, -1)
 		var line: String = "  %-14s first differs at tick %d (%+d from fork)" % [k, t, t - setup.fork_tick] if t >= 0 else "  %-14s never differs" % k
-		if t >= 0 and k in ["mind", "own_hit", "hits_on_o", "now_hud", "seen_hud"]:
+		if t >= 0 and k in ["mind", "own_hit", "hits_on_o", "now_hud", "seen_hud", "now_contacts", "missiles", "found"]:
 			line += "   original %s | fork %s" % [str(a[t].get(k)).left(160), str(b[t].get(k)).left(160)]
 		print(line)
 	# Where the original and the fork first differ in any other jet's state.
