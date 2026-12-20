@@ -40,7 +40,7 @@ static func _locked_pair() -> Array:
 	var shooter: RefCounted = world.jets[0]
 	var target: RefCounted = _make_light_fighter()
 	world.add_jet(target)
-	target.place(Vector3(0.0, 1000.0, -800.0), Vector3(0.0, 0.0, -150.0), Quaternion.IDENTITY)
+	target.place(Vector3(300.0, 1000.0, -800.0), Vector3(40.0, 0.0, -120.0), Quaternion.IDENTITY)
 	var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
 			Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -300.0), Vector3.FORWARD)
 	missile.target = 1
