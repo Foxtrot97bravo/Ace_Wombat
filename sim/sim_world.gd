@@ -220,9 +220,8 @@ func _step_missiles() -> void:
 						if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
 							missile.lock_lost = true
 							missile.target = -1
-		# Stage 8: pick the highest-heat (or best radar) target in the seeker cone.
-		# Heat-seekers also consider the sun. Lock is lost for good outside the cone
-		# (handled in the missile).
+		# True Star: heat-seeker goes for the highest heat value in its cone
+		# (jets, flares, burning jets, and the sun). Sun is scored as heat, not a special case.
 		if missile.target < 0 and not missile.lock_lost and missile.motor_lit():
 			var best: int = -1
 			var best_score: float = -1.0
@@ -245,11 +244,14 @@ func _step_missiles() -> void:
 				if score > best_score:
 					best_score = score
 					best = j
-			# Sun check for heat-seekers (True Star: can chase the sun)
+			# Sun as a heat source (True Star). Stronger when the missile is closer to looking at it.
+			# Tuned so a shot within ~10° of the sun chases it about half the time against a typical jet.
 			if missile.type.seeker == "heat":
 				var sun_dir: Vector3 = Vector3(0.3, 0.7, 0.2).normalized()
-				if missile_dir.dot(sun_dir) >= missile.type.seeker_cone_cos:
-					var sun_score: float = 2.5
+				var sun_dot: float = missile_dir.dot(sun_dir)
+				if sun_dot >= missile.type.seeker_cone_cos:
+					var sun_heat: float = 1.2 + (sun_dot - 0.98) * 40.0  # rises sharply inside ~10°
+					var sun_score: float = sun_heat * 0.35
 					if sun_score > best_score:
 						best = -2
 						best_score = sun_score
