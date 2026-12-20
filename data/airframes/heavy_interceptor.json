@@ -317,5 +317,19 @@
 		[1.0, -1.45, 3.0],
 		[-4.2, -0.85, 2.5],
 		[4.2, -0.85, 2.5]
-	]
+	],
+	"gun": "autocannon_30mm",
+	"gun_ports_m": [[1.0, 0.2, -7.5], [-1.0, 0.2, -7.5]],
+	"hitboxes": {
+		"note": "Body axes (m): +X right, +Y up, -Z forward. The fuselage capsule ahead of engine_from_z_m is the centre (cockpit, fuel and core); behind it, the engine. Each wing is a box.",
+		"fuselage_from_m": [0.0, 0.0, -8.8],
+		"fuselage_to_m": [0.0, 0.0, 7.3],
+		"fuselage_radius_m": 1.2,
+		"engine_from_z_m": 3.0,
+		"wings": [
+			{"centre_m": [-3.2, -0.3, 4.0], "size_m": [4.1, 0.4, 4.6]},
+			{"centre_m": [3.2, -0.3, 4.0], "size_m": [4.1, 0.4, 4.6]}
+		]
+	},
+	"part_strength": {"note": "Structure of each part (drafts): a round takes its gun's damage off the part it hits.", "centre": 90.0, "engine": 100.0, "left_wing": 80.0, "right_wing": 80.0}
 }

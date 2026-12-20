@@ -27,9 +27,12 @@ const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const Table = preload("res://sim/math/table.gd")
 const PilotG = preload("res://sim/bodies/pilot_g.gd")
 const DataFiles = preload("res://sim/data_files.gd")
+const Hitboxes = preload("res://sim/world/hitboxes.gd")
 
 ## The pilot's G tolerance, shared by every pilot for now.
 const PILOT_FILE: String = "res://data/pilots/pilot.json"
+## How hits read: the True Star's costs of a wing hit and an engine hit.
+const DAMAGE_FILE: String = "res://data/damage/damage.json"
 
 ## SimInput.buttons: release the next store, in pylon order.
 const BUTTON_RELEASE_STORE: int = 1
@@ -45,7 +48,9 @@ const BUTTON_GEAR: int = 4
 const BUTTON_HOOK: int = 8
 ## SimInput.buttons: fire a base missile from the magazine, on each press.
 const BUTTON_FIRE_MISSILE: int = 16
-const BASE_STATE_SIZE: int = 40
+## SimInput.buttons: fire the gun, held.
+const BUTTON_FIRE_GUN: int = 32
+const BASE_STATE_SIZE: int = 47
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -201,6 +206,33 @@ var next_rail: int = 0
 ## launches it and clears this.
 var launch_rail: int = -1
 
+## Hitboxes: the fuselage capsule (centre and engine) and the wing boxes.
+var hitboxes: RefCounted = Hitboxes.new()
+## Each part's full structure: centre, engine, left wing, right wing.
+var part_strength := PackedFloat64Array([90.0, 100.0, 80.0, 80.0])
+## A part counts as hit once it has lost this fraction of its structure.
+var hit_fraction: float = 0.2
+var wing_hit_roll_factor: float = 0.85
+var engine_hit_afterburner_factor: float = 0.8
+## The gun: its profile's name, and the ports its rounds leave from (body m).
+var gun: String = ""
+var gun_ports: Array[Vector3] = []
+## Set by the world when the jet joins it: the gun profile's place in its
+## list, and its rate of fire.
+var gun_type: int = -1
+var gun_rate: float = 0.0
+## Each part's structure left. A part with none left ends the jet.
+var structure := PackedFloat64Array([90.0, 100.0, 80.0, 80.0])
+## Out of the fight: a part lost all its structure. Its controls and engine
+## are dead and it falls until it hits the ground.
+var killed: bool = false
+## The gun: rounds owed this burst (whole ones leave each tick), and rounds
+## fired since the jet was placed.
+var gun_owed: float = 0.0
+var rounds_fired: int = 0
+## Rounds that leave the gun at the end of this tick. The world fires them.
+var rounds_to_fire: int = 0
+
 # --- Derived from the loads ---
 var mass: float = 10000.0
 var center_of_mass := Vector3.ZERO
@@ -219,6 +251,8 @@ var thrust: float = 0.0
 ## The wind at the jet: what the airspeed and sideslip instruments measure
 ## against, m/s.
 var wind := Vector3.ZERO
+## The jet's acceleration over the last tick, gravity included (world m/s²).
+var acceleration := Vector3.ZERO
 ## How rough the air is at the jet: the gusts' RMS speed, m/s.
 var turbulence: float = 0.0
 ## Gusts that differ across the airframe twist it: an updraft under one wing
@@ -241,6 +275,8 @@ var _brakes: float = 0.0
 var _steering: float = 0.0
 var _wind := Vector3.ZERO
 var _rough: bool = false
+## What's left of the ailerons' roll power after wing hits.
+var _roll_power: float = 1.0
 ## Where the jet feels the air across its airframe: the wingtips, the nose and
 ## the tail (body m), from its outline points.
 var _probe_left := Vector3(-5.0, 0.0, 0.0)
@@ -384,6 +420,21 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 		reach = maxf(reach, strut.attach.length() + strut.stroke)
 	reach = maxf(reach, hook_tip.length())
 
+	if data.has("hitboxes"):
+		hitboxes.configure(data["hitboxes"])
+	var strength: Dictionary = data.get("part_strength", {})
+	part_strength = PackedFloat64Array([float(strength.get("centre", 90.0)), float(strength.get("engine", 100.0)),
+		float(strength.get("left_wing", 80.0)), float(strength.get("right_wing", 80.0))])
+	var damage: Dictionary = DataFiles.load_json(DAMAGE_FILE)
+	hit_fraction = float(damage["hit_at_fraction_lost"])
+	wing_hit_roll_factor = float(damage["wing_hit_roll_factor"])
+	engine_hit_afterburner_factor = float(damage["engine_hit_afterburner_factor"])
+	gun = String(data.get("gun", ""))
+	gun_ports = []
+	for port in data.get("gun_ports_m", []):
+		gun_ports.append(Vector3(float(port[0]), float(port[1]), float(port[2])))
+	self.structure = part_strength.duplicate()
+
 	pylons = []
 	for p in data.get("pylons", []):
 		var at: Array = p["position_m"]
@@ -444,6 +495,12 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	reload_ticks = 0
 	next_rail = 0
 	launch_rail = -1
+	self.structure = part_strength.duplicate()
+	killed = false
+	_roll_power = 1.0
+	gun_owed = 0.0
+	rounds_fired = 0
+	rounds_to_fire = 0
 
 
 ## Sets the gear (and hook) down and locked at once: for a jet that starts on
@@ -470,6 +527,13 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	var stick_yaw: float = inputs[offset + 2]
 	var throttle: float = inputs[offset + 3]
 	var buttons: int = int(inputs[offset + 4])
+	if killed:
+		# Nobody is flying it any more: the controls and the engine are dead.
+		stick_pitch = 0.0
+		stick_roll = 0.0
+		stick_yaw = 0.0
+		throttle = 0.0
+		buttons = 0
 
 	if buttons & BUTTON_RELEASE_STORE and not previous_buttons & BUTTON_RELEASE_STORE:
 		_release_next_store()
@@ -482,6 +546,15 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	_reload_tick()
 	if buttons & BUTTON_FIRE_MISSILE and not previous_buttons & BUTTON_FIRE_MISSILE:
 		_fire_missile()
+	# The gun: the first round leaves the moment the trigger is pulled, then
+	# they come at the gun's rate for as long as it's held.
+	rounds_to_fire = 0
+	if buttons & BUTTON_FIRE_GUN and gun_type >= 0:
+		gun_owed = 1.0 if not previous_buttons & BUTTON_FIRE_GUN else gun_owed + gun_rate * dt
+		rounds_to_fire = int(gun_owed)
+		gun_owed -= rounds_to_fire
+	else:
+		gun_owed = 0.0
 	previous_buttons = buttons
 	_brakes = 1.0 if buttons & BUTTON_BRAKES else 0.0
 	gear_position = move_toward(gear_position, 1.0 if gear_down else 0.0, dt / gear_transit_time)
@@ -501,7 +574,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	_low = _is_low(world)
 	weight_on_wheels = _wheels_touching()
 	var commands := Vector3(stick_pitch * elevator_max, stick_roll * aileron_max, stick_yaw * rudder_max)
-	if assists and not weight_on_wheels:
+	if assists and not weight_on_wheels and not killed:
 		commands = _fly_by_wire(stick_pitch, stick_roll, stick_yaw, air_speed, q, dt)
 	elif assists:
 		# On the ground the computer stands by, tracking the jet, so it takes
@@ -529,7 +602,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 		afterburner = move_toward(afterburner, wet_target, dt / afterburner_light_time)
 	elif wet_target < afterburner or core_spool < 1.0:
 		afterburner = move_toward(afterburner, wet_target if core_spool >= 1.0 else 0.0, dt / afterburner_cut_time)
-	thrust = thrust_at(altitude, air_speed / _sound, core_spool, afterburner)
+	thrust = 0.0 if killed else thrust_at(altitude, air_speed / _sound, core_spool, afterburner)
 
 	# Midpoint integration of the rigid body.
 	_telemetry = true
@@ -545,6 +618,7 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	var hook_before: Vector3 = hook_point(world) if hooking else Vector3.ZERO
 	position += v_mid * dt
 	velocity += k2[0] * dt
+	acceleration = k2[0]
 	orientation = _rotated(orientation, w_mid, dt)
 	angular_velocity += k2[1] * dt
 	if hooking:
@@ -567,11 +641,11 @@ func measure(world: RefCounted) -> void:
 	_read_air(world)
 	_density = Atmosphere.density(position.y)
 	_sound = Atmosphere.speed_of_sound(position.y)
-	thrust = thrust_at(position.y, (velocity - _wind).length() / _sound, core_spool, afterburner)
+	thrust = 0.0 if killed else thrust_at(position.y, (velocity - _wind).length() / _sound, core_spool, afterburner)
 	_low = _is_low(world)
 	weight_on_wheels = _wheels_touching()
 	_telemetry = true
-	_accelerations(position, velocity, orientation, angular_velocity)
+	acceleration = _accelerations(position, velocity, orientation, angular_velocity)[0]
 	_telemetry = false
 	_world = null
 
@@ -765,7 +839,7 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var yaw_accel: float = 0.5 * q * wing_area * span * yaw_per_rudder * rudder_reach / inertia.y.y
 	var roll_accel: float = yaw_accel / maxf(absf(tan(clampf(a, -1.2, 1.2))), 0.02)
 	var previous_roll_command: float = fbw_roll_command
-	var roll_target: float = stick_roll * fbw_roll_rate_max
+	var roll_target: float = stick_roll * fbw_roll_rate_max * _roll_power
 	# Easing off: the command never runs ahead of the roll the jet has, and it
 	# stops a roll four times as fast as it starts one, for a crisp stop.
 	var easing: bool = absf(roll_target) < absf(fbw_roll_command)
@@ -775,7 +849,7 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var roll_command_rate: float = (fbw_roll_command - previous_roll_command) / dt
 	var p_wanted: float = fbw_roll_command
 	var aileron_command: float = (-roll_damping * p_wanted * span_scale - roll_stability.at(a_deg) * b
-		+ 1.0 * (p_wanted - p) * span_scale) / roll_per_aileron
+		+ 1.0 * (p_wanted - p) * span_scale) / (roll_per_aileron * _roll_power)
 
 	# Rudder: roll about the flight path, not the nose. That takes a yaw rate
 	# of p·tan(α), and the rudder that cancels adverse yaw from the ailerons
@@ -847,7 +921,7 @@ static func _rotated(q: Quaternion, body_rate: Vector3, dt: float) -> Quaternion
 func thrust_at(altitude: float, flight_mach: float, core: float, wet: float) -> float:
 	var sigma: float = Atmosphere.density(altitude) / SEA_LEVEL_DENSITY
 	var dry: float = (thrust_idle + (thrust_military - thrust_idle) * core) * pow(sigma, dry_density_exponent) * dry_ram.at(flight_mach)
-	var boost: float = wet * (thrust_afterburner - thrust_military) * pow(sigma, afterburner_density_exponent) * afterburner_ram.at(flight_mach)
+	var boost: float = wet * (afterburner_peak() - thrust_military) * pow(sigma, afterburner_density_exponent) * afterburner_ram.at(flight_mach)
 	return dry + boost
 
 
@@ -886,7 +960,7 @@ func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 		var cd: float = drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)
 		var cy: float = side_force_per_rad * b + side_force_per_rudder * rudder
 		var c_roll: float = roll_stability.at(a_deg) * b + roll_damping * p * span_scale \
-			+ roll_from_yaw_rate * r * span_scale + roll_per_aileron * aileron + roll_per_rudder * rudder
+			+ roll_from_yaw_rate * r * span_scale + roll_per_aileron * _roll_power * aileron + roll_per_rudder * rudder
 		var c_pitch: float = pitch_static.at(a_deg) * pitch_static_mach.at(m) \
 			+ pitch_damping * pitch_rate * chord_scale + pitch_per_elevator * elevator
 		var c_yaw: float = yaw_stability.at(a_deg) * b + yaw_damping * r * span_scale \
@@ -1015,6 +1089,36 @@ func _ground_forces(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 ## Fires the next missile in the magazine, if there is one. Emptying the
 ## magazine starts its reload: the reload time for every missile it holds,
 ## with nothing to fire until it's full again.
+## A hit on one of the jet's parts (Hitboxes.Part), from a round or a blast:
+## the part loses that much structure. A part with none left ends the jet.
+func take_hit(part: int, damage: float) -> void:
+	structure[part] = maxf(structure[part] - damage, 0.0)
+	if structure[part] <= 0.0:
+		killed = true
+	_update_damage()
+
+
+## True once a part has lost enough structure to count as hit.
+func part_hit(part: int) -> bool:
+	return structure[part] <= part_strength[part] * (1.0 - hit_fraction)
+
+
+## Sea-level static thrust at full afterburner, less what an engine hit costs.
+func afterburner_peak() -> float:
+	if part_hit(Hitboxes.Part.ENGINE):
+		return thrust_afterburner * engine_hit_afterburner_factor
+	return thrust_afterburner
+
+
+## Each hit wing takes its share of the ailerons' roll power.
+func _update_damage() -> void:
+	_roll_power = 1.0
+	if part_hit(Hitboxes.Part.LEFT_WING):
+		_roll_power *= wing_hit_roll_factor
+	if part_hit(Hitboxes.Part.RIGHT_WING):
+		_roll_power *= wing_hit_roll_factor
+
+
 func _fire_missile() -> void:
 	if magazine <= 0 or missile_type < 0 or missile_rails.is_empty():
 		return
@@ -1095,7 +1199,9 @@ func write_state(out: PackedFloat64Array) -> void:
 			1.0 if assists else 0.0, fbw_trim, fbw_last_alpha, fbw_alpha_command, fbw_roll_command,
 			gear_position, 1.0 if gear_down else 0.0, hook_position, 1.0 if hook_down else 0.0,
 			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak,
-			float(magazine), float(reload_ticks), float(next_rail)]:
+			float(magazine), float(reload_ticks), float(next_rail),
+			structure[0], structure[1], structure[2], structure[3], 1.0 if killed else 0.0,
+			gun_owed, float(rounds_fired)]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -1130,6 +1236,13 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	magazine = int(src[offset + 37])
 	reload_ticks = int(src[offset + 38])
 	next_rail = int(src[offset + 39])
+	for part in 4:
+		structure[part] = src[offset + 40 + part]
+	killed = src[offset + 44] != 0.0
+	gun_owed = src[offset + 45]
+	rounds_fired = int(src[offset + 46])
+	rounds_to_fire = 0
+	_update_damage()
 	for i in loads.size():
 		loads[i] = int(src[offset + BASE_STATE_SIZE + i])
 	_update_mass_properties()

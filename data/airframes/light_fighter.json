@@ -329,5 +329,19 @@
 		[5.4, -0.25, 2.0],
 		[-3.6, -0.6, 1.0],
 		[3.6, -0.6, 1.0]
-	]
+	],
+	"gun": "vulcan_20mm",
+	"gun_ports_m": [[0.7, 0.3, -5.8], [-0.7, 0.3, -5.8]],
+	"hitboxes": {
+		"note": "Body axes (m): +X right, +Y up, -Z forward. The fuselage capsule ahead of engine_from_z_m is the centre (cockpit, fuel and core); behind it, the engine. Each wing is a box.",
+		"fuselage_from_m": [0.0, 0.0, -6.9],
+		"fuselage_to_m": [0.0, -0.1, 5.7],
+		"fuselage_radius_m": 0.9,
+		"engine_from_z_m": 2.0,
+		"wings": [
+			{"centre_m": [-3.25, -0.2, 1.8], "size_m": [4.5, 0.35, 3.2]},
+			{"centre_m": [3.25, -0.2, 1.8], "size_m": [4.5, 0.35, 3.2]}
+		]
+	},
+	"part_strength": {"note": "Structure of each part (drafts): a round takes its gun's damage off the part it hits.", "centre": 90.0, "engine": 100.0, "left_wing": 80.0, "right_wing": 80.0}
 }

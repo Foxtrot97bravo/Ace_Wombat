@@ -1,0 +1,6 @@
+{
+	"note": "How hits read, from the True Star numbers table (drafts): a wing hit costs about 15% of the roll rate, an engine hit about 20% of peak afterburner thrust. A part counts as hit once it has lost this fraction of its structure. A part that loses all of it ends the jet: a wing shot off, an engine on fire, or the centre (cockpit, fuel and core) gone.",
+	"hit_at_fraction_lost": 0.2,
+	"wing_hit_roll_factor": 0.85,
+	"engine_hit_afterburner_factor": 0.8
+}

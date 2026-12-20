@@ -9,9 +9,12 @@ const Structures = preload("res://sim/world/structures.gd")
 const WindField = preload("res://sim/air/wind_field.gd")
 const Missile = preload("res://sim/bodies/missile.gd")
 const MissileType = preload("res://sim/bodies/missile_type.gd")
+const GunType = preload("res://sim/bodies/gun_type.gd")
+const Rounds = preload("res://sim/bodies/rounds.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const MISSILES_FILE: String = "res://data/missiles/missiles.json"
+const GUNS_FILE: String = "res://data/guns/guns.json"
 
 var tick: int = 0
 var jets: Array = []
@@ -24,6 +27,11 @@ var missile_types: Array = []
 ## with the missile as it was when it ended.
 var missile_ends: Array = []
 var next_missile_id: int = 1
+## Gun profiles, in the order jets brought them into the world.
+var gun_types: Array = []
+## Gun rounds in flight. rounds.ends says how each that ended last tick ended.
+var rounds: RefCounted = Rounds.new()
+var next_round_id: int = 1
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -32,6 +40,8 @@ var structures: RefCounted = Structures.new()
 var wind: RefCounted = WindField.new()
 var _flat_inputs := PackedFloat32Array()
 var _jet_from := PackedVector3Array()
+var _jet_from_orientation: Array = []
+var _gun_catalog: Dictionary = {}
 var _missile_catalog: Dictionary = {}
 
 
@@ -44,8 +54,12 @@ func add_jet(jet: RefCounted) -> int:
 	jets.append(jet)
 	_flat_inputs.resize(jets.size() * SimInput.FIELDS)
 	_jet_from.resize(jets.size())
+	_jet_from_orientation.resize(jets.size())
 	if jet.base_missile != "":
 		jet.missile_type = missile_type_index(jet.base_missile)
+	if jet.gun != "":
+		jet.gun_type = gun_type_index(jet.gun)
+		jet.gun_rate = gun_types[jet.gun_type].rate
 	return jets.size() - 1
 
 
@@ -60,6 +74,19 @@ func missile_type_index(type_id: String) -> int:
 	assert(_missile_catalog.has(type_id), "No missile '%s' in %s" % [type_id, MISSILES_FILE])
 	missile_types.append(MissileType.new().configure(type_id, _missile_catalog[type_id]))
 	return missile_types.size() - 1
+
+
+## The place of a gun profile in gun_types, loading it from the gun data the
+## first time a jet brings it.
+func gun_type_index(type_id: String) -> int:
+	for i in gun_types.size():
+		if gun_types[i].id == type_id:
+			return i
+	if _gun_catalog.is_empty():
+		_gun_catalog = DataFiles.load_json(GUNS_FILE)
+	assert(_gun_catalog.has(type_id), "No gun '%s' in %s" % [type_id, GUNS_FILE])
+	gun_types.append(GunType.new().configure(type_id, _gun_catalog[type_id]))
+	return gun_types.size() - 1
 
 
 ## Puts a missile in flight. Jets fire through their missile button; this is
@@ -100,6 +127,7 @@ func step_flat(flat: PackedFloat32Array) -> void:
 	for i in jets.size():
 		var jet: RefCounted = jets[i]
 		_jet_from[i] = jet.position
+		_jet_from_orientation[i] = jet.orientation
 		if jet.crashed:
 			continue
 		var from: Vector3 = jet.position
@@ -134,7 +162,32 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			if not jet.crashed:
 				_launch_from(i, jet)
 			jet.launch_rail = -1
+	rounds.step(self, _jet_from, _jet_from_orientation)
+	# Rounds fired this tick leave the gun ports where their jets ended the
+	# tick, and fly from the next.
+	for i in jets.size():
+		var jet: RefCounted = jets[i]
+		if jet.rounds_to_fire > 0 and not jet.crashed:
+			for k in jet.rounds_to_fire:
+				_fire_round(i, jet)
+		jet.rounds_to_fire = 0
 	tick += 1
+
+
+## A round out of a jet's gun: from its next port, with the jet's velocity
+## there (its spin included) plus the gun's muzzle velocity along the gun
+## line, spread as the gun spreads.
+func _fire_round(index: int, jet: RefCounted) -> void:
+	var type: RefCounted = gun_types[jet.gun_type]
+	var port: Vector3 = Vector3(0.0, 0.0, -jet.chord)
+	if not jet.gun_ports.is_empty():
+		port = jet.gun_ports[jet.rounds_fired % mini(type.barrels, jet.gun_ports.size())]
+	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(port - jet.center_of_mass)
+	var off: Vector2 = GunType.spread(next_round_id, type.dispersion)
+	var line: Vector3 = jet.orientation * Vector3(off.x, off.y, -1.0).normalized()
+	rounds.add(next_round_id, index, jet.gun_type, jet.world_point(port), jet.velocity + spin + line * type.muzzle_velocity)
+	next_round_id += 1
+	jet.rounds_fired += 1
 
 
 func _step_missiles() -> void:
@@ -276,6 +329,8 @@ func snapshot() -> PackedFloat64Array:
 	out.append(float(missiles.size()))
 	for missile in missiles:
 		missile.write_state(out)
+	out.append(float(next_round_id))
+	rounds.write_state(out)
 	return out
 
 
@@ -295,3 +350,5 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = missile.read_state(state, offset)
 		missiles.append(missile)
 	missile_ends.clear()
+	next_round_id = int(state[offset])
+	offset = rounds.read_state(state, offset + 1)

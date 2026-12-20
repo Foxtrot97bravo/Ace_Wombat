@@ -29,6 +29,7 @@ Test range controls:
 | Gear up or down | G | D-pad up |
 | Hook up or down | K | D-pad down |
 | Fire a missile | Space | B |
+| Fire the gun (hold) | F, or the left mouse button once the mouse is captured | Y |
 | Hardcore (assists off) on and off | H | |
 | Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
 | Fly again after a crash | R | A or Start |
@@ -52,6 +53,16 @@ until Stage 8 gives it a seeker, flies straight along the line your nose was
 pointing. Fired fast and high it reaches about 6 km; slow and low, about 2 km.
 Empty the magazine and nothing fires until it's full again, 3 s for every
 missile it holds.
+
+Each jet has a gun: the light fighter a 20 mm Vulcan, the heavy interceptor a
+30 mm autocannon. Rounds leave with the jet's velocity plus the gun's own,
+drop with gravity and slow with drag, and every round is drawn as a tracer on
+its true path. When the gun ranges on a jet ahead, the gunsight's ring shows
+where to put it: put the ring on the target and the rounds meet it, turning
+or not. Hits read: a hit wing costs about 15% of your roll rate, a hit engine
+about 20% of your peak afterburner thrust, and a wing, engine or centre shot
+through ends the jet. A steady stream of 20 mm hits kills a fighter in about
+2 s.
 
 Three target drones (red) fly over the airfield: a steady turn, a jinking
 target to the north and a straight runner to the east. Each is flown by a

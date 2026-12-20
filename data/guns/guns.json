@@ -1,0 +1,7 @@
+{
+	"note": "Gun profiles: game numbers, drafts until Kish tunes them. rounds_per_s: rate of fire. muzzle_velocity_m_s: added to the jet's own velocity along the gun line. drag_per_m: how fast a round sheds speed (its slowing is this times its airspeed squared in sea-level air; thinner air drags less). damage: the structure a round takes off the part it hits. dispersion_mrad: the spread of rounds about the gun line (one standard deviation). barrels: rounds take turns between this many of the airframe's gun ports. self_destruct_s: rounds burst harmlessly after this long, as real high-explosive rounds do.",
+	"vulcan_20mm": {"name": "20 mm Vulcan", "rounds_per_s": 100.0, "muzzle_velocity_m_s": 1030.0, "drag_per_m": 0.0005, "damage": 1.0, "dispersion_mrad": 1.0, "barrels": 1, "self_destruct_s": 4.0},
+	"autocannon_30mm": {"name": "30 mm autocannon", "rounds_per_s": 30.0, "muzzle_velocity_m_s": 870.0, "drag_per_m": 0.00033, "damage": 3.4, "dispersion_mrad": 1.5, "barrels": 1, "self_destruct_s": 4.0},
+	"twin_linked": {"name": "twin-linked guns", "rounds_per_s": 70.0, "muzzle_velocity_m_s": 900.0, "drag_per_m": 0.0006, "damage": 1.4, "dispersion_mrad": 2.0, "barrels": 2, "self_destruct_s": 4.0},
+	"sniper_cannon": {"name": "sniper cannon", "rounds_per_s": 5.0, "muzzle_velocity_m_s": 1350.0, "drag_per_m": 0.0002, "damage": 20.0, "dispersion_mrad": 0.3, "barrels": 1, "self_destruct_s": 5.0}
+}

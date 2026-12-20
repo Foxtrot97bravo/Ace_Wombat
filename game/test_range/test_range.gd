@@ -28,6 +28,13 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const VignetteShader = preload("res://game/test_range/g_vignette.gdshader")
 const GSound = preload("res://game/test_range/g_sound.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
+const TracerPaths = preload("res://game/test_range/tracer_paths.gd")
+const Gunsight = preload("res://sim/bodies/gunsight.gd")
+const Hitboxes = preload("res://sim/world/hitboxes.gd")
+## Tracers: how long an ended round's tracer stays drawn, in ticks, and how
+## many of its last points make the streak.
+const TRACER_FADE_TICKS: int = 12
+const TRACER_STREAK: int = 4
 
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
 const MAP_FILE: String = "res://data/maps/test_range.json"
@@ -67,6 +74,7 @@ const KEYBOARD: Dictionary = {
 	"gear": KEY_G,
 	"hook": KEY_K,
 	"fire_missile": KEY_SPACE,
+	"fire_gun": KEY_F,
 	"start_air": KEY_1,
 	"start_runway": KEY_2,
 	"start_final": KEY_3,
@@ -121,6 +129,13 @@ var _missile_lines: ImmediateMesh
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _g_sound: AudioStreamPlayer
+## Every round's tracer, read from the sim each tick, and the gunsight pipper.
+var _tracers := TracerPaths.new()
+var _tracer_lines: ImmediateMesh
+var _tracer_material: StandardMaterial3D
+var _pipper: Control
+var _pipper_at := Vector2.ZERO
+var _pipper_on: bool = false
 ## Each weather feature's cloud, drawn where the sim has it.
 var _cloud_visuals: Array = []
 var _environment: Environment
@@ -170,6 +185,14 @@ func _ready() -> void:
 	_missile_material = StandardMaterial3D.new()
 	_missile_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_missile_material.vertex_color_use_as_albedo = true
+	_tracer_lines = ImmediateMesh.new()
+	var tracer_instance := MeshInstance3D.new()
+	tracer_instance.mesh = _tracer_lines
+	tracer_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tracer_instance)
+	_tracer_material = StandardMaterial3D.new()
+	_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tracer_material.vertex_color_use_as_albedo = true
 	_gear_visual = _make_gear_wireframe(jet)
 	_jet_visual.add_child(_gear_visual)
 	_hook_visual = _make_line_mesh(PackedVector3Array([jet.hook_pivot, jet.hook_tip]), Color(1.0, 0.85, 0.3))
@@ -217,7 +240,9 @@ func _process(delta: float) -> void:
 	_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
 	_hook_visual.visible = world.jets[0].hook_position > 0.5
 	_draw_missiles(alpha)
+	_draw_tracers()
 	_update_camera(position_now, rotation_now, delta)
+	_update_pipper()
 	_update_weather(delta)
 	_update_pilot()
 	_update_hud()
@@ -243,6 +268,8 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
 	_track_missiles(sim_world)
+	_tracers.update(sim_world)
+	_tracers.forget_before(sim_world.tick - TRACER_FADE_TICKS)
 	history.record(sim_world.snapshot(), inputs)
 
 
@@ -273,6 +300,43 @@ func _track_missiles(sim_world: RefCounted) -> void:
 
 ## Missiles as short white darts, their smoke as grey trails, and a star
 ## where one ended: orange if its fuse fired.
+## Each round's tracer: a short streak through its last few points on its
+## true path, ending where it hit.
+func _draw_tracers() -> void:
+	_tracer_lines.clear_surfaces()
+	if _tracers.paths.is_empty():
+		return
+	_tracer_lines.surface_begin(Mesh.PRIMITIVE_LINES, _tracer_material)
+	_tracer_lines.surface_set_color(Color(1.0, 0.85, 0.35))
+	for id in _tracers.paths:
+		var points: PackedVector3Array = _tracers.paths[id]
+		for i in range(maxi(1, points.size() - TRACER_STREAK), points.size()):
+			_tracer_lines.surface_add_vertex(points[i - 1])
+			_tracer_lines.surface_add_vertex(points[i])
+	_tracer_lines.surface_end()
+
+
+## The gunsight pipper: when the gun ranges on a jet ahead, a ring where the
+## sight says to put it.
+func _update_pipper() -> void:
+	_pipper_on = false
+	var jet: RefCounted = world.jets[0]
+	var target: int = Gunsight.target_for(world, 0) if jet.gun_type >= 0 and not jet.crashed and not jet.killed else -1
+	if target >= 0:
+		var sight: Dictionary = Gunsight.solve(world, jet, world.jets[target])
+		var point: Vector3 = jet.position + sight.pipper * jet.position.distance_to(world.jets[target].position)
+		if sight.valid and not _camera.is_position_behind(point):
+			_pipper_at = _camera.unproject_position(point)
+			_pipper_on = true
+	_pipper.queue_redraw()
+
+
+func _draw_pipper() -> void:
+	if _pipper_on:
+		_pipper.draw_arc(_pipper_at, 14.0, 0.0, TAU, 32, Color(0.6, 1.0, 0.6), 2.0, true)
+		_pipper.draw_circle(_pipper_at, 2.0, Color(0.6, 1.0, 0.6))
+
+
 func _draw_missiles(alpha: float) -> void:
 	_missile_lines.clear_surfaces()
 	if _missile_cur.is_empty() and _trails.is_empty() and _missile_marks.is_empty():
@@ -471,6 +535,9 @@ func _read_controls(delta: float) -> void:
 		player.buttons |= jet.BUTTON_HOOK
 	if Input.is_action_pressed("fire_missile") or _pad_held(JOY_BUTTON_B):
 		player.buttons |= jet.BUTTON_FIRE_MISSILE
+	var mouse_gun: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if Input.is_action_pressed("fire_gun") or _pad_held(JOY_BUTTON_Y) or mouse_gun:
+		player.buttons |= jet.BUTTON_FIRE_GUN
 	player.clamp_ranges()
 
 
@@ -723,6 +790,11 @@ func _build_hud() -> void:
 	_hud.add_theme_constant_override("outline_size", 6)
 	_hud.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
 	_hud_layer.add_child(_hud)
+	_pipper = Control.new()
+	_pipper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pipper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pipper.draw.connect(_draw_pipper)
+	_hud_layer.add_child(_pipper)
 
 
 ## What the G is doing to the pilot: the vignette they see and the strain
@@ -764,6 +836,16 @@ func _update_hud() -> void:
 		lines.append("Missiles %d/%d   (Space fires)" % [jet.magazine, jet.magazine_size])
 	if jet.wire >= 0:
 		lines.append("Trapped on wire %d" % (jet.wire + 1))
+	if jet.gun_type >= 0:
+		lines.append("Gun: %s   (F, left mouse or Y fires)" % world.gun_types[jet.gun_type].display_name)
+	var damage := PackedStringArray()
+	for part in 4:
+		if jet.structure[part] <= 0.0:
+			damage.append("%s gone" % Hitboxes.PART_NAMES[part])
+		elif jet.part_hit(part):
+			damage.append("%s hit" % Hitboxes.PART_NAMES[part])
+	if not damage.is_empty():
+		lines.append("Damage: %s%s" % [", ".join(damage), "   SHOT DOWN" if jet.killed else ""])
 	var seen: float = world.wind.visibility_at(jet.position, world.tick)
 	if seen < world.wind.clear_visibility or jet.turbulence > 0.0:
 		lines.append("In cloud: you can see %d m   Rough air: gusts %.1f m/s" % [roundi(seen), jet.turbulence] if seen < world.wind.clear_visibility

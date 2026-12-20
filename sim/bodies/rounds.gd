@@ -1,0 +1,184 @@
+## Gun rounds in flight. Each carries its jet's velocity plus its gun's muzzle
+## velocity, drops with gravity and slows with drag through the air it's in,
+## wind and all. Every tick each one checks the whole path it moved against
+## the ground, the structures and every jet's hitboxes, allowing for how each
+## jet moved and turned during the tick, so nothing slips through at any
+## speed. A round ends when it hits something, or bursts at the end of its
+## flight time.
+##
+## Rounds live in packed arrays, in the order they were fired.
+extends RefCounted
+
+const SimConstants = preload("res://sim/sim_constants.gd")
+const Atmosphere = preload("res://sim/air/atmosphere.gd")
+const GunType = preload("res://sim/bodies/gun_type.gd")
+
+enum End { HIT, GROUND, SPENT }
+## In a turning jet's frame a round's path curves. Each tick's path is cut into
+## straight pieces that stray from the curve by no more than this (m), and the
+## hitboxes are grown by as much, so no hit can slip between them.
+const BEND: float = 0.001
+const STATE_SIZE: int = 10
+const SEA_LEVEL_DENSITY: float = 1.225
+
+var ids := PackedInt64Array()
+var shooters := PackedInt32Array()
+var types := PackedInt32Array()
+var ages := PackedInt32Array()  # ticks flown
+var positions := PackedVector3Array()
+var velocities := PackedVector3Array()
+## How each round that ended in the last tick ended: {"id", "shooter", "how",
+## "at", "share", "tick"}, and for hits "jet", "part" and "damage".
+var ends: Array = []
+
+
+func count() -> int:
+	return ids.size()
+
+
+func add(id: int, shooter: int, type: int, at: Vector3, velocity: Vector3) -> void:
+	ids.append(id)
+	shooters.append(shooter)
+	types.append(type)
+	ages.append(0)
+	positions.append(at)
+	velocities.append(velocity)
+
+
+## Flies every round one tick. `from_positions` and `from_orientations`: where
+## each jet was at the start of this tick (the jets have already moved).
+func step(world: RefCounted, from_positions: PackedVector3Array, from_orientations: Array) -> void:
+	ends.clear()
+	if ids.is_empty():
+		return
+	var dt: float = SimConstants.DT
+	var solid_top: float = maxf(world.terrain.max_height, world.structures.top())
+	var calm: bool = world.wind.is_calm()
+	var jets: Array = world.jets
+	var keep: int = 0
+	for i in ids.size():
+		var type: RefCounted = world.gun_types[types[i]]
+		var p0: Vector3 = positions[i]
+		var wind: Vector3 = Vector3.ZERO if calm else world.wind.wind_at(p0, world.tick)
+		var next: Array = GunType.flight_step(p0, velocities[i], wind,
+			Atmosphere.density(p0.y) / SEA_LEVEL_DENSITY, type.drag_per_m, dt)
+		var p1: Vector3 = next[0]
+		var shooter: int = shooters[i]
+		var first: float = INF
+		var hit_jet: int = -1
+		var hit_part: int = -1
+		for j in jets.size():
+			var jet: RefCounted = jets[j]
+			if j == shooter or jet.crashed:
+				continue
+			var hit: Vector2 = hit_on(jet, p0, p1, from_positions[j], from_orientations[j])
+			if hit.x >= 0.0 and hit.x < first:
+				first = hit.x
+				hit_jet = j
+				hit_part = int(hit.y)
+		if minf(p0.y, p1.y) <= solid_top:
+			var ground: float = world._first_hit(p0, p1, 0.0)
+			if ground >= 0.0 and ground < first:
+				first = ground
+				hit_jet = -1
+		var end: Dictionary = {}
+		if first <= 1.0:
+			end = {"id": ids[i], "shooter": shooter, "at": p0.lerp(p1, first), "share": first, "tick": world.tick}
+			if hit_jet >= 0:
+				end["how"] = End.HIT
+				end["jet"] = hit_jet
+				end["part"] = hit_part
+				end["damage"] = type.damage
+				jets[hit_jet].take_hit(hit_part, type.damage)
+			else:
+				end["how"] = End.GROUND
+		elif ages[i] + 1 >= type.lifetime_ticks:
+			end = {"id": ids[i], "shooter": shooter, "how": End.SPENT, "at": p1, "share": 1.0, "tick": world.tick}
+		if not end.is_empty():
+			ends.append(end)
+			continue
+		ids[keep] = ids[i]
+		shooters[keep] = shooter
+		types[keep] = types[i]
+		ages[keep] = ages[i] + 1
+		positions[keep] = p1
+		velocities[keep] = next[1]
+		keep += 1
+	_resize(keep)
+
+
+## Where a round's path this tick, p0 to p1, first meets a jet's hitboxes:
+## Vector2(fraction of the tick, part), or (-1, -1). The jet moved from
+## (from_position, from_orientation) to where it is now during the same tick,
+## in a straight line at a steady turn rate, so in its own frame the round's
+## path is a gentle curve: cut into enough straight pieces that none strays
+## from it by more than BEND.
+static func hit_on(jet: RefCounted, p0: Vector3, p1: Vector3, from_position: Vector3, from_orientation: Quaternion) -> Vector2:
+	var com: Vector3 = jet.center_of_mass
+	var reach: float = jet.hitboxes.bound + com.length() + BEND
+	# Quick check: does the path ever come within reach of the jet's centre?
+	var r0: Vector3 = p0 - from_position
+	var closing: Vector3 = (p1 - jet.position) - r0
+	var span: float = closing.length_squared()
+	var s: float = 0.0 if span == 0.0 else clampf(-r0.dot(closing) / span, 0.0, 1.0)
+	if (r0 + closing * s).length() > reach:
+		return Vector2(-1.0, -1.0)
+	# How far a piece strays from the curve: at most (turn² × the round's
+	# farthest distance from the jet's centre + 2 × turn × its travel past the
+	# jet) / 8 per piece², so enough pieces keep it inside BEND.
+	# The turn's angle from the rotation's vector part, sin(angle / 2): the
+	# quaternions' dot product rounds to 1 for slow turns in 32-bit floats.
+	var rel: Quaternion = from_orientation.inverse() * jet.orientation
+	var turn: float = 2.0 * asin(clampf(Vector3(rel.x, rel.y, rel.z).length(), 0.0, 1.0))
+	var far: float = maxf(r0.length(), (p1 - jet.position).length())
+	var pieces: int = clampi(ceili(sqrt((turn * turn * far + 2.0 * turn * closing.length()) / (8.0 * BEND))), 1, 64)
+	var before: Vector3 = from_orientation.inverse() * r0 + com
+	for k in range(1, pieces + 1):
+		var f: float = float(k) / pieces
+		var place: Vector3 = from_position.lerp(jet.position, f)
+		var turned: Quaternion = from_orientation.slerp(jet.orientation, f)
+		var after: Vector3 = turned.inverse() * (p0.lerp(p1, f) - place) + com
+		var hit: Vector2 = jet.hitboxes.first_hit(before, after, BEND)
+		if hit.x >= 0.0:
+			return Vector2((k - 1 + hit.x) / pieces, hit.y)
+		before = after
+	return Vector2(-1.0, -1.0)
+
+
+func clear() -> void:
+	_resize(0)
+	ends.clear()
+
+
+func write_state(out: PackedFloat64Array) -> void:
+	out.append(float(ids.size()))
+	for i in ids.size():
+		var p: Vector3 = positions[i]
+		var v: Vector3 = velocities[i]
+		for value in [float(ids[i]), float(shooters[i]), float(types[i]), float(ages[i]), p.x, p.y, p.z, v.x, v.y, v.z]:
+			out.append(value)
+
+
+func read_state(src: PackedFloat64Array, offset: int) -> int:
+	var n: int = int(src[offset])
+	offset += 1
+	_resize(n)
+	for i in n:
+		var o: int = offset + i * STATE_SIZE
+		ids[i] = int(src[o])
+		shooters[i] = int(src[o + 1])
+		types[i] = int(src[o + 2])
+		ages[i] = int(src[o + 3])
+		positions[i] = Vector3(src[o + 4], src[o + 5], src[o + 6])
+		velocities[i] = Vector3(src[o + 7], src[o + 8], src[o + 9])
+	ends.clear()
+	return offset + n * STATE_SIZE
+
+
+func _resize(n: int) -> void:
+	ids.resize(n)
+	shooters.resize(n)
+	types.resize(n)
+	ages.resize(n)
+	positions.resize(n)
+	velocities.resize(n)
