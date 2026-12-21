@@ -2,7 +2,8 @@
 ## in waves, wave after wave, one down each of its routes every so often
 ## while it has fewer than a few there (res://data/ground/waves.json). Each
 ## wave is formed at the start of its road in marching order and becomes a
-## column (column.gd) with its crews' sights, its hope and its gunners. Its
+## column (column.gd) with its crews' sights, its hope and its gunners. Waves
+## due together leave one a tick, in route order. Its
 ## side's troops get better as the war goes: every so often the waves it
 ## sends come a level up, their crews spotting sooner and seeing farther.
 ##
@@ -35,6 +36,8 @@ var level_of: Array = []
 ## tick).
 var times_due: int = 0
 var next_tick: int = 0
+## Waves due but not yet sent: [route, level], in order.
+var _due: Array = []
 ## A script for its columns, for tests.
 var column_script: GDScript = Column
 
@@ -68,14 +71,17 @@ func level_at(tick: int) -> int:
 ## Sends its waves when they're due: one down each route, unless it already
 ## has most_on_road waves there with anyone alive.
 func update(world: RefCounted) -> void:
-	if world.tick < next_tick:
-		return
-	var level: int = level_at(world.tick)
-	for r in routes.size():
-		if on_road(r) < int(numbers.get("most_on_road", 1 << 30)):
-			_send(world, r, level)
-	times_due += 1
-	next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
+	if world.tick >= next_tick:
+		var level: int = level_at(world.tick)
+		for r in routes.size():
+			if on_road(r) < int(numbers.get("most_on_road", 1 << 30)):
+				_due.append([r, level])
+		times_due += 1
+		next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
+	# One wave a tick leaves, so sending never stalls a tick.
+	if not _due.is_empty():
+		var send: Array = _due.pop_front()
+		_send(world, send[0], send[1])
 
 
 ## How many of its waves on route r still have anyone alive.
