@@ -32,10 +32,20 @@ Test range controls:
 | Fire the gun (hold) | F, or the left mouse button once the mouse is captured | Y |
 | Hardcore (assists off) on and off | H | |
 | Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
+| Fight an AI pilot in the same jet: a Rookie, a Veteran or an Ace | 7, 8, 9 | Back cycles on to them |
 | Fly again after a crash or being shot down | R | A or Start |
 
 Click in the window to fly with the mouse (it moves the stick, which springs
 back to centre); Esc frees the mouse.
+
+A fight starts you 5 km nose to nose with a Stage 15 AI pilot at 3,000 m,
+south-east of the airfield. It flies the same jet through the same controls
+and knows only what its own senses tell it; when it shoots you down, its
+killcam plays like any other. R flies the same fight again.
+
+- **Export a Windows build:** in Godot, install the export templates once
+  (Editor, Manage Export Templates), then Project, Export, and the Windows
+  Desktop preset. Keep the native module's `.dll` next to the `.exe`.
 
 Pull hard and the G tells: past 7 G for about 3 s the pilot's vision greys and
 narrows, with strained breathing and the G-suit creaking; ease off and it
