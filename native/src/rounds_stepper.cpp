@@ -7,6 +7,7 @@
 // the native rounds test checks they agree to the bit.
 #include "rounds_stepper.h"
 
+#include "hull.h"
 #include "terrain_walker.h"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -94,57 +95,10 @@ double pressure(double altitude) {
 	return LAYER_PRESSURE[i] * UtilityFunctions::pow(t / base_temperature, -G0 / (GAS_CONSTANT * lapse));
 }
 
-// structures.gd's carrier hull, as a box in the deck's frame.
-struct Carrier {
-	bool has = false;
-	Vector3 centre;
-	Vector3 right;
-	Vector3 forward;
-	double width = 0.0;
-	double length = 0.0;
-	double hull_bottom = 0.0;
-};
-
-Vector3 deck_local(const Carrier &c, const Vector3 &p) {
-	const Vector3 d = p - c.centre;
-	return Vector3(d.dot(c.right), d.y, d.dot(c.forward));
-}
-
-double hull_hit(const Carrier &c, const Vector3 &p0, const Vector3 &p1, double clearance) {
-	if (!c.has) {
-		return -1.0;
-	}
-	const Vector3 a = deck_local(c, p0);
-	const Vector3 b = deck_local(c, p1);
-	const Vector3 lo((real_t)(-c.width * 0.5 - clearance), (real_t)(c.hull_bottom - (double)c.centre.y - clearance),
-			(real_t)(-c.length * 0.5 - clearance));
-	const Vector3 hi((real_t)(c.width * 0.5 + clearance), (real_t)clearance, (real_t)(c.length * 0.5 + clearance));
-	double t0 = 0.0;
-	double t1 = 1.0;
-	for (int axis = 0; axis < 3; axis++) {
-		const double start = a[axis];
-		const double delta = (double)b[axis] - (double)a[axis];
-		if (delta == 0.0) {
-			if (start < (double)lo[axis] || start > (double)hi[axis]) {
-				return -1.0;
-			}
-			continue;
-		}
-		const double ta = ((double)lo[axis] - start) / delta;
-		const double tb = ((double)hi[axis] - start) / delta;
-		t0 = gd_maxf(t0, gd_minf(ta, tb));
-		t1 = gd_minf(t1, gd_maxf(ta, tb));
-		if (t0 > t1) {
-			return -1.0;
-		}
-	}
-	return t0;
-}
-
 // sim_world.gd's _first_hit: the terrain or the hull, whichever comes first.
-double ground_hit(const TerrainWalker *walker, const Carrier &c, const Vector3 &p0, const Vector3 &p1) {
+double ground_hit(const TerrainWalker *walker, const hull::Carrier &c, const Vector3 &p0, const Vector3 &p1) {
 	const double t = walker->first_hit(p0, p1, 0.0);
-	const double h = hull_hit(c, p0, p1, 0.0);
+	const double h = hull::hit(c, p0, p1, 0.0);
 	if (h >= 0.0 && (t < 0.0 || h < t)) {
 		return h;
 	}
@@ -182,16 +136,7 @@ Array RoundsStepper::step(const Array &p_rounds, const Array &p_types, const Pac
 	const PackedInt32Array lifetimes = p_types[1];
 	const Array damages = p_types[2];
 	const TerrainWalker *walker = Object::cast_to<TerrainWalker>(p_walker);
-	Carrier carrier;
-	if (p_carrier.size() == 6) {
-		carrier.has = true;
-		carrier.centre = p_carrier[0];
-		carrier.right = p_carrier[1];
-		carrier.forward = p_carrier[2];
-		carrier.width = p_carrier[3];
-		carrier.length = p_carrier[4];
-		carrier.hull_bottom = p_carrier[5];
-	}
+	const hull::Carrier carrier = hull::from(p_carrier);
 	const int64_t n = ids.size();
 	const int64_t jets = p_lows.size();
 	const bool calm = p_winds.is_empty();
