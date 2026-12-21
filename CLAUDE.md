@@ -22,11 +22,15 @@ Where it and the rules below disagree, Operation Poseidon wins.
   related pair (a body and its type data). A change that needs three files is
   three commits. No multi-system commits.
 - **Push before you reason.** Push the result before explaining it, before
-  running tests and before starting the next change. The commit message
-  states its one concern.
-- **Tests are a separate commit.** Don't run the suite to check a change
-  before pushing it. Push the change; a later session (or a scheduled check)
-  runs the relevant stage tests and pushes a follow-up if something fails.
+  running anything longer than the load check and before starting the next
+  change. The commit message states its one concern.
+- **Testing.** Before each push, a one-minute load check:
+  `godot --headless --path . --script res://tests/run_tests.gd -- --only "load check only"`
+  loads every script and runs no test, so a typo never stops the tests for
+  every session. After pushing, a short run of just what changed: one fight,
+  one probe or a few duels, seconds to a few minutes. A stage's gate tests and
+  the full suite run once, when the stage is done, never per change. New or
+  changed tests are their own commits.
 - **No local-only state.** Anything that must survive a reset lives in the
   repo. Scratch files, debug scripts and half-finished experiments go in
   `wip/` and are committed, or they are discarded.
@@ -38,10 +42,10 @@ Where it and the rules below disagree, Operation Poseidon wins.
   `HANDOFF: <what's done>; next check is <what>.`
 - **Recovery.** A session starts by reading `git log -5` on sim-core. Anything
   not in it is gone; never rebuild uncommitted work from memory.
-- **Token control.** The full suite runs at most once per stage completion,
-  not per commit. A session that only writes code doesn't launch Godot. A
-  session that only runs tests edits code only for a one-line fix it pushes at
-  once.
+- **Token control.** The full suite runs once per stage, when the stage is
+  done, not per commit or per piece. A session that writes code launches Godot
+  only for the load check and short runs of what it changed. A session that
+  only runs tests edits code only for a one-line fix it pushes at once.
 
 ## How to work
 
@@ -49,9 +53,8 @@ Where it and the rules below disagree, Operation Poseidon wins.
    gate passes. Then flip its status in the Build plan to Gate passed, tick its
    gate boxes and write its results with their numbers.
 2. **Gates are measured, not eyeballed.** Every gate test is an automated
-   scenario in `tests/`. Run them as Operation Poseidon says: the relevant
-   stage's tests once the code is pushed, the whole suite at most once per
-   stage completion:
+   scenario in `tests/`. Run them as Operation Poseidon says: a stage's gate
+   tests and the whole suite once, when the stage is done:
    `godot --headless --path . --script res://tests/run_tests.gd`
    The tests that need pixels (`tests/run_visual_tests.gd`) open a window of
    their own from that run; on a machine with no screen, start an X server
