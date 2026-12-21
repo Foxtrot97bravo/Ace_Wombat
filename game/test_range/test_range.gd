@@ -50,6 +50,7 @@ const Gunsight = preload("res://sim/bodies/gunsight.gd")
 const Hitboxes = preload("res://sim/world/hitboxes.gd")
 const Killcam = preload("res://game/killcam.gd")
 const OrdnanceView = preload("res://game/test_range/ordnance_view.gd")
+const AirSpecks = preload("res://game/test_range/air_specks.gd")
 const Telemetry = preload("res://sim/telemetry.gd")
 ## After you go down, the sim runs on this long before the killcam plays.
 const KILLCAM_DELAY_TICKS: int = 60
@@ -237,6 +238,7 @@ var _missile_marks: Array = []  # {"at": Vector3, "fused": bool, "until": tick}
 var _missile_lines: ImmediateMesh
 ## Bombs, rockets, flares, chaff, the stores on your pylons and the trucks.
 var _ordnance: MeshInstance3D
+var _air_specks: MultiMeshInstance3D
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _sound: AudioStreamPlayer
@@ -368,6 +370,8 @@ func _ready() -> void:
 	_camera.fov = chase_fov_deg
 	add_child(_camera)
 	_camera.current = true
+	_air_specks = AirSpecks.new()
+	add_child(_air_specks)
 	_build_vignette()
 	_build_hud()
 	_sound = SoundMixer.new()
@@ -419,6 +423,7 @@ func _process(delta: float) -> void:
 	_update_camera(position_now, rotation_now, delta)
 	_update_pipper()
 	_run_killcam(delta)
+	_draw_air_specks(delta)
 	_update_weather(delta)
 	_update_pilot()
 	_update_hud()
@@ -1351,6 +1356,16 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: floa
 	_camera.position = position_now + _chase_rotation * chase_offset
 	var down: float = deg_to_rad(chase_look_down_deg)
 	_camera.look_at(_camera.position + _chase_rotation * Vector3(0.0, -sin(down), -cos(down)), _chase_rotation * Vector3.UP)
+
+
+## Specks in the air rushing past the camera at the jet's airspeed, while
+## flying; none in the killcam or once the jet is down.
+func _draw_air_specks(delta: float) -> void:
+	var jet: RefCounted = world.jets[0]
+	if _killcam != null or jet.crashed or jet.killed:
+		_air_specks.visible = false
+		return
+	_air_specks.draw(_camera.global_position, jet.velocity - jet.wind, jet.wind, delta)
 
 
 ## Where the chase camera wants to point: along the jet's flight path, rolled
