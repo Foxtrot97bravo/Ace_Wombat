@@ -36,6 +36,8 @@ const Resupply = preload("res://sim/world/resupply.gd")
 const SHELLS_FILE: String = "res://data/ground/shells.json"
 const SHIPS_FILE: String = "res://data/naval/ships.json"
 const Ship = preload("res://sim/bodies/ship.gd")
+const SITES_FILE: String = "res://data/ground/sites.json"
+const Site = preload("res://sim/bodies/site.gd")
 ## Shells' spread is drawn from their id with this added, so no shell spreads
 ## like the round or rocket with the same id.
 const SHELL_SPREAD_SALT: int = 1 << 29
@@ -102,6 +104,7 @@ var _cover_numbers: Dictionary = {}
 var _resupply_numbers: Dictionary = {}
 var _shell_catalog: Dictionary = {}
 var _ship_catalog: Dictionary = {}
+var _site_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
 var flares: Array = []
@@ -248,6 +251,26 @@ func add_ship(kind: String, x: float, z: float, heading: float, side: int = -1) 
 		var gun: Dictionary = _ship_catalog[kind].gun
 		ship.arm(gun, shell_type_index(gun.shell) if gun.has("shell") else vehicle_gun_type_index(kind, gun.rounds))
 	vehicles.append(ship)
+	vehicle_sides.append(side)
+	_flat_inputs.resize(input_width())
+	return vehicles.size() - 1
+
+
+## Builds a site of a kind (res://data/ground/sites.json) where the ground is
+## at a point, facing a heading, on a side. A site is a vehicle that never
+## moves (site.gd): it's in vehicles, takes its controls as they do, and is
+## struck, seen and hit as they are. A kind with a gun has it, as a ground
+## vehicle does. Returns its place in vehicles.
+func add_site(kind: String, x: float, z: float, heading: float, side: int = -1) -> int:
+	if _site_catalog.is_empty():
+		_site_catalog = DataFiles.load_json(SITES_FILE)
+	assert(_site_catalog.has(kind), "No site '%s' in %s" % [kind, SITES_FILE])
+	var site: RefCounted = Site.new().configure(kind, _site_catalog[kind])
+	site.place(self, x, z, heading)
+	if _site_catalog[kind].has("gun"):
+		var gun: Dictionary = _site_catalog[kind].gun
+		site.arm(gun, shell_type_index(gun.shell) if gun.has("shell") else vehicle_gun_type_index(kind, gun.rounds))
+	vehicles.append(site)
 	vehicle_sides.append(side)
 	_flat_inputs.resize(input_width())
 	return vehicles.size() - 1
