@@ -41,6 +41,14 @@ const FIGHTER_SIZE_M: float = 10.0
 const SEE_THROUGH: float = 0.5
 ## A crew's eyes are this far above the top of their vehicle.
 const EYE_ABOVE_M: float = 0.5
+## A vehicle's middle or the part of it that shows is never farther than this
+## from where it stands, m: anything that far beyond the eyes' reach for it is
+## out of sight without working out where it shows.
+const STANDS_WITHIN_M: float = 10.0
+
+## Contact keys, made once ("vehicle 3", "jet 2").
+static var _vehicle_keys := PackedStringArray()
+static var _jet_keys := PackedStringArray()
 
 ## How much farther than the bare eye the crew see, by their optics.
 var optics: float = 1.0
@@ -120,11 +128,15 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		var other: RefCounted = world.vehicles[k]
 		if world.vehicle_sides[k] == side or world.vehicle_sides[k] < 0:
 			continue
-		var key: String = "vehicle %d" % k
+		var key: String = vehicle_key(k)
 		# A wreck is no enemy: one they never knew of they pay no mind, and one
 		# they see go up they stop tracking. One that dies out of their sight
 		# they remember as it was.
 		if other.wrecked and not contacts.has(key):
+			continue
+		if _beyond(eyes, other, visibility):
+			if contacts.has(key):
+				contacts[key].in_sight = false
 			continue
 		var at: Vector3 = other.exposed_centre()
 		var seen: bool = sees(world, eyes, at, shown(other), visibility)
@@ -138,7 +150,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		var jet: RefCounted = world.jets[j]
 		# A jet that has crashed is out of the sky, and out of sight.
 		var in_sky: bool = not jet.crashed
-		_update("jet %d" % j, "jet", in_sky and sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position,
+		_update(jet_key(j), "jet", in_sky and sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position,
 				jet.velocity, world.tick)
 	_look_for_friends(world, vehicle, side, eyes, visibility)
 	return true
@@ -177,11 +189,31 @@ func _landed(world: RefCounted, key: String, kind: String, at: Vector3, launcher
 ## side], or ["", "", -1] if no one in the world.
 static func shooter(world: RefCounted, launcher: int) -> Array:
 	if launcher >= 0 and launcher < world.jets.size():
-		return ["jet %d" % launcher, "jet", world.jet_sides[launcher] if launcher < world.jet_sides.size() else -1]
+		return [jet_key(launcher), "jet", world.jet_sides[launcher] if launcher < world.jet_sides.size() else -1]
 	var k: int = -2 - launcher
 	if launcher <= -2 and k < world.vehicles.size():
-		return ["vehicle %d" % k, "vehicle", world.vehicle_sides[k]]
+		return [vehicle_key(k), "vehicle", world.vehicle_sides[k]]
 	return ["", "", -1]
+
+
+## A vehicle's contact key, "vehicle k", and a jet's, "jet j".
+static func vehicle_key(k: int) -> String:
+	while _vehicle_keys.size() <= k:
+		_vehicle_keys.append("vehicle %d" % _vehicle_keys.size())
+	return _vehicle_keys[k]
+
+
+static func jet_key(j: int) -> String:
+	while _jet_keys.size() <= j:
+		_jet_keys.append("jet %d" % _jet_keys.size())
+	return _jet_keys[j]
+
+
+## Whether a vehicle stands so far beyond the eyes' reach for it, at its
+## full length in the open, that no part of it can be in sight.
+func _beyond(eyes: Vector3, other: RefCounted, visibility: float) -> bool:
+	var most: float = minf(reach(2.0 * other.half.z), visibility) + STANDS_WITHIN_M
+	return eyes.distance_squared_to(other.position) > most * most
 
 
 ## The size of a vehicle that shows, by which eyes reach for it: its length,
@@ -197,17 +229,17 @@ func _look_for_friends(world: RefCounted, vehicle: RefCounted, side: int, eyes: 
 		if world.vehicle_sides[k] != side:
 			continue
 		var other: RefCounted = world.vehicles[k]
-		if other == vehicle or other.wrecked or unit.has(other):
+		if other == vehicle or other.wrecked or _beyond(eyes, other, visibility) or unit.has(other):
 			continue
 		var at: Vector3 = other.exposed_centre()
 		if sees(world, eyes, at, shown(other), visibility):
-			friends["vehicle %d" % k] = {"kind": "vehicle", "at": at}
+			friends[vehicle_key(k)] = {"kind": "vehicle", "at": at}
 	for j in mini(world.jets.size(), world.jet_sides.size()):
 		if world.jet_sides[j] != side or world.jets[j].crashed:
 			continue
 		var jet: RefCounted = world.jets[j]
 		if sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility):
-			friends["jet %d" % j] = {"kind": "jet", "at": jet.position}
+			friends[jet_key(j)] = {"kind": "jet", "at": jet.position}
 
 
 ## Whether eyes see something of a length at a point: within their reach for
