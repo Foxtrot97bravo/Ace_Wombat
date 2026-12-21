@@ -21,6 +21,7 @@
 extends RefCounted
 
 const Column = preload("res://sim/pilots/column.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 
 ## Its side, and its routes: each a road's points as [x, z], run from the
@@ -176,8 +177,22 @@ static func _point_along(points: Array, along: float) -> Array:
 
 ## Every wave's crews look out (call every tick).
 func look(world: RefCounted) -> void:
-	for column in columns:
-		column.look(world)
+	look_all(world, [self])
+
+
+## Every base's columns look, every crew through one native view of the world
+## worked out for them all (sight.gd's view_of), handed to each crew just
+## before its column looks and taken back after. Nothing moves while they
+## look, so one view does for every base's crews.
+static func look_all(world: RefCounted, bases: Array) -> void:
+	var view: Object = Sight.view_of(world)
+	for base in bases:
+		for column in base.columns:
+			for sight in column.sights:
+				sight.view = view
+			column.look(world)
+			for sight in column.sights:
+				sight.view = null
 
 
 ## Every wave's controls for this tick, into `drives` at their
