@@ -71,6 +71,9 @@ var heard: Array = []
 var cheered: Array = []
 ## The tick it was when they last looked out (they keep the world's time).
 var now: int = 0
+## Which tick of every LOOK_TICKS they look on, so a unit's crews don't all
+## look at once.
+var phase: int = 0
 
 
 ## The crew's eyes, on top of their vehicle.
@@ -99,7 +102,8 @@ func configure(kind: String, numbers: Dictionary) -> RefCounted:
 	return self
 
 
-## Looks out from a vehicle of a side, if it's time to (every LOOK_TICKS).
+## Looks out from a vehicle of a side, if it's time to (every LOOK_TICKS, on
+## its phase).
 ## Returns whether it looked.
 func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 	now = world.tick
@@ -107,7 +111,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		return false
 	if hear_m > 0.0 or strike_m > 0.0:
 		_listen(world, vehicle, side)
-	if world.tick % LOOK_TICKS != 0:
+	if (world.tick + phase) % LOOK_TICKS != 0:
 		return false
 	var eyes: Vector3 = eyes_of(vehicle)
 	var visibility: float = world.wind.visibility_at(eyes, world.tick)
