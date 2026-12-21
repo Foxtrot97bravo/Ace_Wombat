@@ -78,15 +78,17 @@ static func open_air(airframe: Variant, altitude: float, speed: float, full_afte
 	world.terrain.make_flat(-10000.0)
 	var jet: RefCounted = airframe if airframe is RefCounted else JetFactory.create(String(airframe))
 	jet.place(Vector3(0.0, altitude, 0.0), Vector3(0.0, 0.0, -speed), Quaternion.IDENTITY)
-	if full_afterburner:
-		jet.core_spool = 1.0
-		jet.afterburner = 1.0
 	world.add_jet(jet)
 	jet.measure(world)
 	var lift_needed: float = jet.mass * 9.80665 / maxf(jet.dynamic_pressure * jet.wing_area, 1.0)
 	var a: float = 0.0
 	while a < 20.0 and jet.lift.at(a) * jet.lift_mach.at(jet.mach) < lift_needed:
 		a += 0.05
-	jet.orientation = Quaternion(Vector3.RIGHT, deg_to_rad(a))
+	# Placed again nose up by that angle of attack, so the fly-by-wire starts
+	# from it too rather than from the level nose it was placed with first.
+	jet.place(Vector3(0.0, altitude, 0.0), Vector3(0.0, 0.0, -speed), Quaternion(Vector3.RIGHT, deg_to_rad(a)))
+	if full_afterburner:
+		jet.core_spool = 1.0
+		jet.afterburner = 1.0
 	jet.measure(world)
 	return world
