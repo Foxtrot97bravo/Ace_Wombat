@@ -17,7 +17,9 @@
 ##
 ## It's a truck drone's box (truck.gd), which bombs, rockets and blasts
 ## already strike and wreck, now with an engine and a driver's controls. A
-## wreck stops where it is. One that drives into the sea floods and is
+## wreck stops where it is, and is in the way (wrecks.gd): a move or turn
+## that would take a vehicle into one it wasn't touching it doesn't make,
+## stopping dead instead. One that drives into the sea floods and is
 ## wrecked.
 ##
 ## A vehicle with a gun (res://data/ground/gunnery.json) turns its turret
@@ -402,6 +404,7 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	var ahead: Vector3 = _ahead(normal)
 	speed = next_speed(speed, controls, on, normal, ahead, under[0], dt)
 	var turn: float = turn_rate(controls.steer, speed, on, normal)
+	var from_heading: float = heading
 	heading = wrapf(heading + turn * dt, -PI, PI)
 	_take_cover(under[1], turn, dt)
 	# It moves along the ground, and sits on it. Standing still, the ground
@@ -410,6 +413,13 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	var from_z: float = ground_z
 	ground_x += ahead.x * speed * dt
 	ground_z += ahead.z * speed * dt
+	# Into a wreck it wasn't touching, it doesn't go: it stays as it was, and
+	# stops dead.
+	if world.structures.wrecks.in_the_way(from_x, from_z, from_heading, ground_x, ground_z, heading, half.x, half.z):
+		ground_x = from_x
+		ground_z = from_z
+		heading = from_heading
+		speed = 0.0
 	var after: Array = under
 	var after_up: Vector3 = normal
 	if ground_x != from_x or ground_z != from_z:
@@ -469,7 +479,7 @@ func _new_drive_core() -> Object:
 			cover_parts.append(1.0 if cover_numbers.cover_on.has(surface) else 0.0)
 	core.setup(PackedFloat64Array([mass, power, tractive_share, reverse_share, drag_area, rolling_per_ms,
 			1.0 if tracked else 0.0, pivot_rate, wheelbase, steer_max, SimConstants.GRAVITY, CREEP,
-			DriveInput.COVER, DriveInput.DIG]), ground, cover_parts)
+			DriveInput.COVER, DriveInput.DIG, half.x]), ground, cover_parts)
 	return core
 
 
