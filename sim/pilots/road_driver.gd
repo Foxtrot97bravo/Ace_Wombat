@@ -181,6 +181,13 @@ func control(vehicle: RefCounted) -> RefCounted:
 	return drive
 
 
+## How far its vehicle is to the right of the route's line, m (left if less
+## than zero), where it last was along it.
+func off_line(vehicle: RefCounted) -> float:
+	var h: float = heading_at(along)
+	return (Vector2(vehicle.ground_x, vehicle.ground_z) - point_at(along)).dot(Vector2(cos(h), sin(h)))
+
+
 ## Whether it has closed up to its gap behind the vehicle it follows.
 func closed_up(vehicle: RefCounted) -> bool:
 	if leader == null or leader_driver == null:
