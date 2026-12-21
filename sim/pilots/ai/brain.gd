@@ -452,9 +452,15 @@ func _mind_corner(own: RefCounted, cmd: RefCounted) -> void:
 		return
 	var near: bool = false
 	for e in enemies:
-		if not e.dead and e.range < 3000.0:
-			near = true
-			break
+		if e.dead or e.range >= 3000.0:
+			continue
+		# A target running away near straight isn't a turning fight: speed
+		# is how the pilot runs it down.
+		if e.id == target and own.g < 3.0 and absf(e.turn_rate) < 0.1 \
+				and e.closure < clampf((e.range - 500.0) * 0.15, -20.0, 100.0) - 10.0:
+			continue
+		near = true
+		break
 	if near and own.velocity.length() > corner_speed(own) * 1.15:
 		cmd.throttle = minf(cmd.throttle, 0.15)
 

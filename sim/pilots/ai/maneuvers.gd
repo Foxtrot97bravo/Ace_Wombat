@@ -333,6 +333,11 @@ static func energy_throttle(own: RefCounted, r: float, closure: float, corner_sp
 	var t: float = 1.0 if speed < corner_speed - 15.0 else speed_throttle(own, corner_speed)
 	var wanted: float = clampf((r - 500.0) * 0.15, -20.0, 100.0)
 	var excess: float = closure - wanted
+	if excess < -10.0 and own.g < 3.0:
+		# Not closing as it wants while flying near straight: the target is
+		# running, not turning, so speed past the corner costs nothing. Power
+		# up and run it down.
+		t = 1.0
 	if excess > 20.0 and r < 1200.0 and speed > corner_speed - 25.0:
 		t = minf(t, clampf(0.6 - 0.02 * (excess - 20.0), 0.05, 0.6))
 	return clampf(t, 0.05, 1.0)
