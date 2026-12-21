@@ -6,6 +6,9 @@
 extends "res://sim/sim_world.gd"
 
 static var spent: Dictionary = {}
+## Every tick one vehicle's drive took over a millisecond: [tick, µs, kind,
+## wrecked, speed, covered, surface, position].
+static var slow_vehicles: Array = []
 
 
 static func clear() -> void:
@@ -64,8 +67,20 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		if hit >= 0.0:
 			jet.crash(from.lerp(jet.position, hit), from_orientation.slerp(jet.orientation, hit))
 		t = _add("jets' ground", t)
+	var worst: int = 0
+	var worst_k: int = -1
 	for k in vehicles.size():
+		var a: int = Time.get_ticks_usec()
 		vehicles[k].drive(flat, vehicle_input_offset(k), SimConstants.DT, self)
+		var took: int = Time.get_ticks_usec() - a
+		if took > worst:
+			worst = took
+			worst_k = k
+	spent["one vehicle's most"] = worst
+	if worst_k >= 0 and worst > 1000:
+		var v: RefCounted = vehicles[worst_k]
+		slow_vehicles.append([tick, worst, v.id, v.wrecked, v.speed, v.covered,
+			structures.walk_surface_at(v.ground_x, v.ground_z, terrain)[1], v.position])
 	t = _add("vehicles", t)
 	_step_missiles()
 	t = _add("missiles", t)

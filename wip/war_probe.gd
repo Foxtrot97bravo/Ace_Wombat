@@ -22,8 +22,8 @@ const ProfilingColumn = preload("res://wip/profiling_column.gd")
 
 const PARTS: Array[String] = ["sending", "looking", "driving and gunning", "AI pilots", "the step"]
 ## The step's parts the profiling world times.
-const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles", "missiles", "launches",
-	"rounds", "firing", "falling", "shells", "stores", "resupply"]
+const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles", "one vehicle's most", "missiles",
+	"launches", "rounds", "firing", "falling", "shells", "stores", "resupply"]
 ## The columns' parts the profiling column times (march holds hold, hold
 ## holds trucks).
 const COLUMN_PARTS: Array[String] = ["gunners", "gunners: tank", "gunners: anti_air_vehicle",
@@ -163,6 +163,13 @@ func _initialize() -> void:
 				s3 += "%s %.2f, " % [key, e[4][key] / 1000.0]
 		s3 += "%d rounds in the air)" % e[6]
 		print(s3)
+	print("%d ticks where one vehicle's drive took over 1 ms; the worst: %s" % [ProfilingWorld.slow_vehicles.size(),
+		str(ProfilingWorld.slow_vehicles.slice(0, 0))])
+	var slow: Array = ProfilingWorld.slow_vehicles.duplicate()
+	slow.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+	for e in slow.slice(0, 8):
+		print("  slow drive: tick %d, %.2f ms, a %s, wrecked %s, speed %.1f m/s, covered %.2f, on %s at %s" % [
+			e[0], e[1] / 1000.0, e[2], e[3], e[4], e[5], e[6], str(e[7])])
 	ticks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	var line: String = "%d ticks, %d jets, %d vehicles at the end; average per tick" % [count, world.jets.size(), world.vehicles.size()]
 	var sum: float = 0.0
