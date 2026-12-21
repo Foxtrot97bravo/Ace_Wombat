@@ -276,8 +276,7 @@ static func _march_check(script: GDScript) -> Dictionary:
 	return out
 
 
-## Columns march in order: a wave of 2 scout cars, 4 tanks with an
-## anti-air vehicle among them and 3 supply trucks, started bunched 25 m
+## Columns march in order: a wave (columns.json), started bunched 25 m
 ## apart on the canyon road, opens out into its march: the scouts 600 m
 ## ahead of the main body, the main body 40 m apart, the convoy 300 m back
 ## and its trucks 30 m apart. Marching up the road for 5 minutes, no vehicle
@@ -288,13 +287,15 @@ static func _march_check(script: GDScript) -> Dictionary:
 func test_columns_march_in_order() -> Dictionary:
 	var r: Dictionary = _march_check(Column)
 	var control: Dictionary = _march_check(UnformedColumn)
+	var kinds: Array = DataFiles.load_json(COLUMNS_FILE).wave
 	var gaps: Array[String] = []
 	for g in r.gaps:
 		gaps.append("%.0f (%.0f, least %.0f)" % g)
 	return {
 		"name": "Columns march in order",
 		"passed": r.ok and not control.ok,
-		"detail": "a wave of 2 scout cars, 4 tanks with an anti-air vehicle among them and 3 supply trucks, started bunched 25 m apart on the canyon road, opened out into its march in %d s and marched on %d s with %d ticks of any vehicle passing the one in front and %d off the road, the main body at %.1f km/h (march %.0f); each gap behind the one ahead, wanted (middle value, least), m: %s; control: a column keeping no gaps was caught" % [
+		"detail": "a wave of %d scout cars, %d tanks with %d anti-air vehicles among them and %d supply trucks, started bunched 25 m apart on the canyon road, opened out into its march in %d s and marched on %d s with %d ticks of any vehicle passing the one in front and %d off the road, the main body at %.1f km/h (march %.0f); each gap behind the one ahead, wanted (middle value, least), m: %s; control: a column keeping no gaps was caught" % [
+			kinds.count("scout_car"), kinds.count("tank"), kinds.count("anti_air_vehicle"), kinds.count("supply_truck"),
 			FORM_SECONDS, MARCH_SECONDS, r.overtakes, r.off_road, r.body_speed, 35.0, ", ".join(gaps)],
 	}
 
