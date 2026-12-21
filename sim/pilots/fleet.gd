@@ -382,12 +382,11 @@ func come_ashore(world: RefCounted) -> Array:
 		if not all_in:
 			continue
 		landing.done = true
-		var kinds: Array = []
+		var kinds: Array = _loads_ashore(landing)
 		var lanes: Array = []
 		for j in landing.craft.size():
 			var c: int = landing.craft[j]
 			if landing.beached[j]:
-				kinds += landing.loads[j]
 				lanes.append(craft_lane[c])
 			if craft_ships[c].wrecked:
 				_free_lane(c)
@@ -397,7 +396,7 @@ func come_ashore(world: RefCounted) -> Array:
 				craft_backing[c].clear()
 				craft_backing[c].throttle = -1.0
 			craft_landing[c] = -1
-		if not kinds.is_empty():
+		if not kinds.is_empty() and not lanes.is_empty():
 			ashore.append({"road": landing.road, "level": landing.level, "kinds": kinds,
 				"ashore": ashore_line(lanes[lanes.size() - 1], lanes[0])})
 	for c in craft.size():
@@ -420,6 +419,16 @@ func come_ashore(world: RefCounted) -> Array:
 				and Vector2(ship.ground_x, ship.ground_z).distance_to(berth) <= Helmsman.HOLD_M:
 			craft_doing[c] = Craft.WAITING
 	return ashore
+
+
+## The vehicles of a landing that got ashore: the loads of its craft that
+## beached, in marching order.
+func _loads_ashore(landing: Dictionary) -> Array:
+	var kinds: Array = []
+	for j in landing.craft.size():
+		if landing.beached[j]:
+			kinds += landing.loads[j]
+	return kinds
 
 
 func _free_lane(c: int) -> void:
