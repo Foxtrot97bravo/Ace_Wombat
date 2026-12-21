@@ -109,13 +109,13 @@ func test_guns_run_dry() -> Dictionary:
 
 ## A supply truck at the middle and, around it with empty guns: a tank 10 m
 ## off, another 40 m off, a third 10 m off driving a circle, an enemy tank 10
-## m off, and an anti-air vehicle 10 m off; then a second truck beside the
+## m off, and an anti-air vehicle 12 m off; then a second truck beside the
 ## first tank with only 3 shells, everything else gone. Watched TOP_UP_S,
 ## from a world script. Returns what each got and the stock used.
 static func _top_up(world_script: GDScript) -> Dictionary:
 	var world: RefCounted = _ground(["supply_truck", "tank", "tank", "tank", "tank", "anti_air_vehicle"],
 		[Vector2(0.0, 0.0), Vector2(10.0, 0.0), Vector2(40.0, 0.0), Vector2(-10.0, 0.0), Vector2(0.0, -10.0),
-		Vector2(0.0, 10.0)], [0, 0, 0, 0, 1, 0], world_script)
+		Vector2(0.0, 12.0)], [0, 0, 0, 0, 1, 0], world_script)
 	for k in range(1, 6):
 		world.vehicles[k].ammo = 0
 	var truck: RefCounted = world.vehicles[0]
@@ -169,7 +169,7 @@ func test_supply_trucks_top_up() -> Dictionary:
 	return {
 		"name": "Supply trucks top up",
 		"passed": ok and c.got[1] > 0,
-		"detail": "in %d s a supply truck gave the empty tank 10 m off %d shells (one every %.0f s: %d), its stock falling %d, and the anti-air vehicle %d rounds (at most %d), its stock falling %d; the tank 40 m off got %d, the one driving a circle at %.1f m/s %d, the enemy's %d; a truck with 3 shells handed over %d and kept %d; a tank one short took %d to %d; control: trucks reaching 50 m gave the far tank %d, caught" % [
+		"detail": "in %d s a supply truck gave the empty tank 10 m off %d shells (one every %.0f s: %d), its stock falling %d, and the anti-air vehicle 12 m off %d rounds (at most %d), its stock falling %d; the tank 40 m off got %d, the one driving a circle at %.1f m/s %d, the enemy's %d; a truck with 3 shells handed over %d and kept %d; a tank one short took %d to %d; control: trucks reaching 50 m gave the far tank %d, caught" % [
 			TOP_UP_S, r.got[0], float(numbers.shell_every_s), shells_due, r.shells_used, r.got[4], rounds_due,
 			r.rounds_used, r.got[1], r.circling_speed, r.got[2], r.got[3], r.short_got, r.short_left, r.full_used,
 			r.full_has, c.got[1]],
@@ -185,6 +185,9 @@ static func _bring_up(script: GDScript) -> Dictionary:
 	var made: Array = ColumnsTest._wave(script)
 	var world: RefCounted = made[0]
 	var column: RefCounted = made[1]
+	# The columns test's wave has no side; trucks serve their own side's.
+	for k in world.vehicles.size():
+		world.vehicle_sides[k] = 0
 	ColumnsTest._march(world, column, ColumnsTest.FORM_SECONDS * 120, func(tick: int) -> void: pass)
 	var lead: int = column._first_alive(Column.Role.TANK)
 	column.report_contact(column.drivers[lead].along + CONTACT_AHEAD_M)
