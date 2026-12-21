@@ -232,10 +232,20 @@ static func look_all(world: RefCounted, bases: Array) -> void:
 ## Its troops show its fleet's ships a target by firing on it: an enemy
 ## vehicle that fire from one of its columns' guns lands within show_m of,
 ## and that the crew who fired has spotted and in sight, is shown to the
-## ships (fleet.gd) as that crew sees it, for show_s.
+## ships (fleet.gd) as that crew sees it, for show_s. A target shown stays
+## shown only while one of its crews still has it in sight, as they now see
+## it: once none does, or they see it go up, it's shown no more.
 func show_targets(world: RefCounted) -> void:
+	if fleet == null or not sight_numbers.has("show_m"):
+		return
+	for key in fleet.shown.keys():
+		var seen: Dictionary = _troops_see(key)
+		if seen.is_empty():
+			fleet.unshow(key)
+		else:
+			fleet.shown[key].seen = seen
 	var landings: Array = Sight.landings_of(world)
-	if landings.is_empty() or not sight_numbers.has("show_m"):
+	if landings.is_empty():
 		return
 	var crews: Dictionary = {}
 	for landing in landings:
@@ -252,9 +262,24 @@ func show_targets(world: RefCounted) -> void:
 		var at: Vector3 = landing[2]
 		for key in crew.contacts:
 			var seen: Dictionary = crew.contacts[key]
-			if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) \
-					and Vector3(seen.at).distance_to(at) <= float(sight_numbers.show_m):
+			if _sees(seen) and Vector3(seen.at).distance_to(at) <= float(sight_numbers.show_m):
 				fleet.show(key, seen, world.tick + roundi(float(sight_numbers.show_s) * SimConstants.TICK_RATE))
+
+
+## The freshest sighting of an enemy vehicle (by contact key) that any crew
+## of its columns has spotted and in sight, and hasn't seen go up; or {}.
+func _troops_see(key: String) -> Dictionary:
+	var best: Dictionary = {}
+	for column in columns:
+		for sight in column.sights:
+			var seen: Variant = sight.contacts.get(key)
+			if seen != null and _sees(seen) and (best.is_empty() or int(seen.tick) > int(best.tick)):
+				best = seen
+	return best
+
+
+static func _sees(seen: Dictionary) -> bool:
+	return seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) and not seen.get("wrecked", false)
 
 
 ## Every wave's controls for this tick, into `drives` at their
