@@ -1,0 +1,23 @@
+{
+	"note": "A Rival Squadron match (Prototype missions): you and three AI wingmen against the Rival Squadron, four named AI Aces each flying one of the four roles, with their own livery and radio chatter; their edge is skill and teamwork, never tools (True Star). Until sidegrade parts give the roles jets of their own, everyone flies the light fighter and an Ace's role is how it fights, a temperament from ai_pilots.json. Each flight is two pairs, the first slot of each pair leading it. The flights start nose to nose, start_apart_m apart at start_altitude_m, each jet at its offset from its flight's leader (metres right, up and back). A match ends when one side has no jet left flying. Names, critters, liveries and radio words are placeholders until Kish names the Aces: an empty `lines` keeps the standard calls; a pilot's own words for a call go under the call's name (engaged, splash, missile_away, breaking, lead_down and the rest), with {me} for its own callsign and {to} for whoever it's talking to.",
+	"start_centre": [0.0, 0.0, 500.0],
+	"start_apart_m": 15000.0,
+	"start_altitude_m": 4000.0,
+	"start_speed_m_s": 220.0,
+	"offsets_m": [[0.0, 0.0, 0.0], [150.0, 0.0, 120.0], [-400.0, 60.0, 250.0], [-250.0, 60.0, 370.0]],
+	"airframe": "light_fighter",
+	"yours": {
+		"callsign": "Blue 1",
+		"wingmen": [
+			{"callsign": "Blue 2", "level": "veteran", "temperament": "loyal_wingman", "livery": [0.35, 0.6, 1.0], "lines": {}},
+			{"callsign": "Blue 3", "level": "veteran", "temperament": "turn_fighter", "livery": [0.35, 0.6, 1.0], "lines": {}},
+			{"callsign": "Blue 4", "level": "veteran", "temperament": "loyal_wingman", "livery": [0.35, 0.6, 1.0], "lines": {}}
+		]
+	},
+	"aces": [
+		{"callsign": "Rival 1", "role": "brawler", "temperament": "turn_fighter", "livery": [1.0, 0.3, 0.25], "lines": {}},
+		{"callsign": "Rival 2", "role": "gun duelist", "temperament": "gun_duelist", "livery": [1.0, 0.62, 0.2], "lines": {}},
+		{"callsign": "Rival 3", "role": "interceptor", "temperament": "boom_and_zoom", "livery": [0.75, 0.45, 1.0], "lines": {}},
+		{"callsign": "Rival 4", "role": "missile-bay specialist", "temperament": "missile_sniper", "livery": [0.45, 0.9, 0.45], "lines": {}}
+	]
+}
