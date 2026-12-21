@@ -6,12 +6,16 @@
 ## speed. A round ends when it hits something, or bursts at the end of its
 ## flight time.
 ##
-## Rounds live in packed arrays, in the order they were fired.
+## Rounds live in packed arrays, in the order they were fired. Where the
+## native module is loaded (native.gd), it flies them (rounds_stepper.cpp),
+## giving this script's answers to the bit; checking a path against a jet's
+## hitboxes and a jet taking a hit stay here, called back from it.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const GunType = preload("res://sim/bodies/gun_type.gd")
+const Native = preload("res://sim/native.gd")
 
 enum End { HIT, GROUND, SPENT }
 ## In a turning jet's frame a round's path curves. Each tick's path is cut into
@@ -30,6 +34,11 @@ var velocities := PackedVector3Array()
 ## How each round that ended in the last tick ended: {"id", "shooter", "how",
 ## "at", "share", "tick"}, and for hits "jet", "part" and "damage".
 var ends: Array = []
+## Whether they fly through the native module where it's loaded, over a
+## terrain with its native walk. The native rounds test turns it off to fly
+## them through this script alone.
+var use_native: bool = true
+var _stepper: Object = null
 
 
 func count() -> int:
@@ -68,6 +77,12 @@ func step(world: RefCounted, from_positions: PackedVector3Array, from_orientatio
 		var grow := Vector3(reach, reach, reach)
 		lows[j] = from_positions[j].min(jet.position) - grow
 		highs[j] = from_positions[j].max(jet.position) + grow
+	if use_native and world.terrain.get("_walker") != null:
+		if _stepper == null:
+			_stepper = Native.rounds_stepper()
+		if _stepper != null:
+			_step_native(world, from_positions, from_orientations, lows, highs, solid_top, calm)
+			return
 	var keep: int = 0
 	for i in ids.size():
 		var type: RefCounted = world.gun_types[types[i]]
@@ -126,6 +141,48 @@ func step(world: RefCounted, from_positions: PackedVector3Array, from_orientatio
 		velocities[keep] = next[1]
 		keep += 1
 	_resize(keep)
+
+
+## The same tick through the native module: this script works out each
+## round's wind (wind_at may be any wind field's) and hands over the rounds,
+## the gun types, the jets' boxes and the ground; the module calls back to
+## check a path against a jet and for a jet to take a hit.
+func _step_native(world: RefCounted, from_positions: PackedVector3Array, from_orientations: Array,
+		lows: PackedVector3Array, highs: PackedVector3Array, solid_top: float, calm: bool) -> void:
+	var drags := PackedFloat64Array()
+	var lifetimes := PackedInt32Array()
+	var damages: Array = []
+	for type in world.gun_types:
+		drags.append(type.drag_per_m)
+		lifetimes.append(type.lifetime_ticks)
+		damages.append(type.damage)
+	var winds := PackedVector3Array()
+	if not calm:
+		winds.resize(ids.size())
+		for i in ids.size():
+			winds[i] = world.wind.wind_at(positions[i], world.tick)
+	var structures: RefCounted = world.structures
+	var carrier: Array = []
+	if structures.has_carrier:
+		carrier = [structures.deck_centre, structures.deck_right, structures.deck_forward, structures.deck_width,
+			structures.deck_length, structures.hull_bottom]
+	var jets: Array = world.jets
+	var out: Array = _stepper.step([ids, shooters, types, ages, positions, velocities], [drags, lifetimes, damages],
+		winds, lows, highs, world.terrain._walker, carrier, SimConstants.DT, solid_top, world.tick,
+		func(j: int, p0: Vector3, p1: Vector3) -> Vector2:
+			var jet: RefCounted = jets[j]
+			if jet.crashed:
+				return Vector2(-1.0, -1.0)
+			return hit_on(jet, p0, p1, from_positions[j], from_orientations[j]),
+		func(j: int, part: int, damage: Variant) -> void:
+			jets[j].take_hit(part, damage))
+	ids = out[0]
+	shooters = out[1]
+	types = out[2]
+	ages = out[3]
+	positions = out[4]
+	velocities = out[5]
+	ends.append_array(out[6])
 
 
 ## Where a round's path this tick, p0 to p1, first meets a jet's hitboxes:
