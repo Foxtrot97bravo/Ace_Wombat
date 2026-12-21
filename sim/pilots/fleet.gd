@@ -6,6 +6,14 @@
 ## ships, as a base command does for its columns' vehicles. Its supply runs
 ## bring the supply ship in along the supply lane (supply_run.gd).
 ##
+## Its armed ships' crews look out (sight.gd) and their gunners lay and fire
+## their guns (gunner.gd, as a ground vehicle's do): the destroyers' main
+## guns on enemy ships and ground targets, the patrol boats' and the
+## carrier's on jets. The troops show them targets by firing on them (the
+## base command's show_targets): those they know of and engage as if they
+## saw them, for a while, so their guns reach behind the beach and along the
+## coast road, where they can't see from the sea.
+##
 ## Its landing craft carry the carrier side's waves ashore. The landing
 ## beach is cut into lanes, and the craft wait at berths in a line across
 ## from it, beyond the carrier's inner ring. A wave its base sends
@@ -30,11 +38,14 @@ extends RefCounted
 
 const Helmsman = preload("res://sim/pilots/helmsman.gd")
 const SupplyRun = preload("res://sim/pilots/supply_run.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
+const Gunner = preload("res://sim/pilots/gunner.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 
 const SHIPS_FILE: String = "res://data/naval/ships.json"
+const SIGHTS_FILE: String = "res://data/ground/sights.json"
 
 const KNOT: float = 1852.0 / 3600.0
 ## How far apart, along the beach, it finds where the sand is dry.
@@ -79,6 +90,15 @@ var craft_berth := PackedInt32Array()
 var craft_lane := PackedInt32Array()
 var craft_backing: Array = []
 var craft_backing_left := PackedInt32Array()
+## Its armed ships' crews, by the ship's place in the world's vehicles: each
+## {"sight", "gunner", "drive": the crew's own controls for a ship no
+## helmsman steers}. The carrier group's and its supply run's, each manned
+## as it puts to sea.
+var crews: Dictionary = {}
+## Targets its side's troops have shown it by firing on them, by contact key
+## ("vehicle k"): {"seen": the troops' contact, "until": the tick it's shown
+## till}.
+var shown: Dictionary = {}
 ## Its supply runs along the supply lane (supply_run.gd), or null, and a
 ## script for them, for tests.
 var supply: RefCounted = null
@@ -145,6 +165,78 @@ func control(world: RefCounted, drives: Array) -> void:
 			drives[k] = craft_helms[c].control(craft_ships[c])
 	if supply != null:
 		supply.control(world, drives)
+	# Its gunners lay and fire, in the controls its helmsmen set, or, for a
+	# ship none steers, in their own.
+	for k in crews:
+		if k >= drives.size() or world.vehicles[k].wrecked:
+			continue
+		var crew: Dictionary = crews[k]
+		if drives[k] == null or drives[k] == crew.drive:
+			crew.drive.clear()
+			drives[k] = crew.drive
+		crew.gunner.control(crew.sight.now, drives[k])
+
+
+## Its armed ships' crews look out, each through a native view of the world
+## if it's handed one (sight.gd's view_of), and come to know what its side's
+## troops have shown it: an enemy they don't have in sight themselves they
+## take to be where the troops see it, in sight, while it's shown. Call once
+## a tick, before its controls.
+func look(world: RefCounted, view: Object = null) -> void:
+	_man_guns(world)
+	for key in shown.keys():
+		if shown[key].until < world.tick:
+			shown.erase(key)
+	for k in crews:
+		var ship: RefCounted = world.vehicles[k]
+		if ship.wrecked:
+			continue
+		var crew: Dictionary = crews[k]
+		crew.sight.view = view
+		crew.sight.look(world, ship, side)
+		crew.sight.view = null
+		for key in shown:
+			var own: Variant = crew.sight.contacts.get(key)
+			if own == null or not own.in_sight:
+				var seen: Dictionary = shown[key].seen.duplicate()
+				seen.in_sight = true
+				seen.spotted = true
+				crew.sight.contacts[key] = seen
+
+
+## Shows its ships' crews a target (a contact keyed "vehicle k", as the
+## troops who fire on it see it) until a tick.
+func show(key: String, seen: Dictionary, until: int) -> void:
+	shown[key] = {"seen": seen, "until": until}
+
+
+## A crew for every armed ship of its afloat that has none yet: eyes on its
+## bridge, through the sight numbers, and a gunner on its gun.
+func _man_guns(world: RefCounted) -> void:
+	var afloat: Array = Array(ships)
+	if supply != null:
+		afloat.append(supply.ship)
+		afloat.append_array(Array(supply.escorts))
+	var numbers: Dictionary = {}
+	for k in afloat:
+		if k < 0 or crews.has(k):
+			continue
+		var ship: RefCounted = world.vehicles[k]
+		if not ship.has_gun or ship.wrecked:
+			continue
+		if numbers.is_empty():
+			numbers = DataFiles.load_json(SIGHTS_FILE)
+		var sight: RefCounted = Sight.new().configure(ship.id, numbers)
+		var own: Array = []
+		for j in afloat:
+			if j >= 0:
+				own.append(world.vehicles[j])
+		sight.unit = own
+		sight.phase = k % Sight.LOOK_TICKS
+		var gunner: RefCounted = Gunner.new()
+		gunner.take_post(ship, sight, world.bomb_types[ship.shell_type] if ship.fires_shells else null,
+				null if ship.fires_shells else world.gun_types[ship.gun_type], 104729 + k)
+		crews[k] = {"sight": sight, "gunner": gunner, "drive": DriveInput.new()}
 
 
 ## Moves its supply run on a tick. Returns the tickets its supply ship
