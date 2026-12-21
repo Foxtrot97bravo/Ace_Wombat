@@ -33,6 +33,7 @@ Test range controls:
 | Hardcore (assists off) on and off | H | |
 | Start in the air, on the runway, on final to the runway, or on final to the carrier | 1, 2, 3, 4 | Back cycles them |
 | Fight an AI pilot in the same jet: a Rookie, a Veteran or an Ace | 7, 8, 9 | Back cycles on to them |
+| Fly with three AI wingmen against the Rival Squadron's four Aces | 5 | Back cycles on to it |
 | Fly again after a crash or being shot down | R | A or Start |
 
 Click in the window to fly with the mouse (it moves the stick, which springs
@@ -43,6 +44,12 @@ south-east of the airfield. It flies the same jet through the same controls
 and knows only what its own senses tell it. It fires its missiles and drops
 flares and chaff with the same buttons you use. When it shoots you down, its
 killcam plays like any other. R flies the same fight again.
+
+A Rival Squadron match puts you and three AI wingmen nose to nose with the
+Rival Squadron's four AI Aces, 15 km apart at 4,000 m, everyone in the light
+fighter with clean pylons. It ends when one flight has no jet left flying.
+The screen shows each flight's count and the radio calls. The Aces' names
+are placeholders until they're named.
 
 - **Export a Windows build:** in Godot, install the export templates once
   (Editor, Manage Export Templates), then Project, Export, and the Windows
