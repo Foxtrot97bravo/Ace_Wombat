@@ -17,6 +17,7 @@ const FlightCommand = preload("res://sim/pilots/ai/flight_command.gd")
 const RadioCall = preload("res://sim/pilots/ai/radio_call.gd")
 const Contact = preload("res://sim/pilots/ai/contact.gd")
 const Instruments = preload("res://sim/pilots/ai/instruments.gd")
+const Weapons = preload("res://sim/pilots/ai/weapons.gd")
 
 const BUTTON_FIRE_GUN: int = 32
 ## How long the pilot's aim takes to wander from one error to the next, s.
@@ -65,6 +66,8 @@ var read: RefCounted
 var decision: RefCounted
 var maneuvers: RefCounted
 var hands: RefCounted
+## Its thumb on the missile, flare and chaff buttons.
+var weapons: RefCounted = Weapons.new()
 var rng := RandomNumberGenerator.new()
 
 var goal: int = 0
@@ -179,8 +182,11 @@ func fly(picture: RefCounted) -> RefCounted:
 	_mind_corner(own, cmd)
 	_avoid_collision(own, cmd, now)
 	cmd = _keep_clear_of_ground(own, cmd, now)
+	if not _recovering:
+		cmd.throttle = minf(cmd.throttle, weapons.throttle_cap(own, now))
 	inputs = hands.fly(own, cmd)
 	inputs.buttons = BUTTON_FIRE_GUN if _trigger(own, seen, now) else 0
+	inputs.buttons |= weapons.buttons(self, own, seen, now)
 	var doing := PackedInt32Array([goal, maneuvers.move, target, threat])
 	if doing != _logged:
 		_logged = doing

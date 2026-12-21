@@ -53,6 +53,13 @@ var launch_warning: bool = false
 var magazine: int = 0
 var reloading: bool = false
 var has_gun: bool = false
+## The missile the jet carries, as its pilot knows it from the handbook: its
+## seeker ("heat", "radar", or "" for no missile) and how far off its nose
+## the seeker looks, rad.
+var missile_seeker: String = ""
+var missile_cone: float = 0.0
+## Where the throttle's afterburner detent sits.
+var military_detent: float = 0.8
 
 ## The ground ahead off the moving map, sampled along headings off the
 ## flight path at set distances (PROBE_HEADINGS by PROBE_DISTANCES, heading

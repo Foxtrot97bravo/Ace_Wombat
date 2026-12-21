@@ -22,7 +22,13 @@
 			"stick_lag_s": 0.12,
 			"tremor": 0.03,
 			"floor_agl_m": 300.0,
-			"comfort_g": 7.5
+			"comfort_g": 7.5,
+			"missile_range_share": 1.0,
+			"missile_cone_share": 0.9,
+			"missile_hold_s": 1.0,
+			"missile_minds_friends": false,
+			"missile_minds_sun": false,
+			"decoy_every_s": 0.3
 		},
 		"veteran": {
 			"reaction_s": 0.35,
@@ -51,7 +57,13 @@
 			"stick_lag_s": 0.1,
 			"tremor": 0.015,
 			"floor_agl_m": 180.0,
-			"comfort_g": 8.0
+			"comfort_g": 8.0,
+			"missile_range_share": 0.8,
+			"missile_cone_share": 0.6,
+			"missile_hold_s": 3.0,
+			"missile_minds_friends": true,
+			"missile_minds_sun": false,
+			"decoy_every_s": 0.5
 		},
 		"ace": {
 			"reaction_s": 0.2,
@@ -84,7 +96,13 @@
 			"stick_lag_s": 0.08,
 			"tremor": 0.008,
 			"floor_agl_m": 120.0,
-			"comfort_g": 8.5
+			"comfort_g": 8.5,
+			"missile_range_share": 0.65,
+			"missile_cone_share": 0.5,
+			"missile_hold_s": 4.0,
+			"missile_minds_friends": true,
+			"missile_minds_sun": true,
+			"decoy_every_s": 0.15
 		}
 	},
 	"temperaments": {
@@ -121,6 +139,24 @@
 			"loyalty": 1.0,
 			"low_morale": "regroup"
 		}
+	},
+	"missiles": {
+		"note": "What every AI pilot knows of its own missile, as a player reads it in the handbook: the True Star's reach, about 2 km fired slow and low and about 6 km fast and high (slow_m_s to fast_m_s, low_m to high_m, half each), longer against a target coming at it and shorter against one running away (closure_m_s at 1000 m/s per unit, within reach_low to reach_high of it), and never closer than min_m, past the arming distance. Decoys: a launch warning is kept in mind launch_heard_s; an Ace times its flares to a missile it sees within timed_impact_s of it, or to a lock tone that has run timed_lock_s without one in sight, presses burst times, rests burst_rest_s, and stays out of afterburner burner_cut_s from the first press. Shot discipline and how often each skill presses for a decoy are with the skills (drafts).",
+		"range_slow_low_m": 2000.0,
+		"range_fast_high_m": 6000.0,
+		"slow_m_s": 150.0,
+		"fast_m_s": 350.0,
+		"low_m": 500.0,
+		"high_m": 8000.0,
+		"reach_low": 0.6,
+		"reach_high": 1.2,
+		"min_m": 600.0,
+		"launch_heard_s": 2.0,
+		"timed_impact_s": 2.0,
+		"timed_lock_s": 2.5,
+		"burst": 4,
+		"burst_rest_s": 1.5,
+		"burner_cut_s": 2.5
 	},
 	"decisions_per_s": 5.0,
 	"eyes": {

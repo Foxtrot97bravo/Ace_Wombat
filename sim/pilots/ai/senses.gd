@@ -294,6 +294,11 @@ func _instruments(jet: RefCounted, now: int) -> RefCounted:
 	o.magazine = jet.magazine
 	o.reloading = jet.reload_ticks > 0
 	o.has_gun = jet.gun_type >= 0
+	if jet.missile_type >= 0 and jet.missile_type < _world.missile_types.size():
+		var missile_type: RefCounted = _world.missile_types[jet.missile_type]
+		o.missile_seeker = missile_type.seeker
+		o.missile_cone = acos(clampf(missile_type.seeker_cone_cos, -1.0, 1.0))
+	o.military_detent = jet.military_detent
 	o.ground = _ground
 	o.map = _map
 	o.ground_heading = _ground_heading

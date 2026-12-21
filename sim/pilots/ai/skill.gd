@@ -35,6 +35,18 @@ var stick_lag_s: float = 0.1
 var tremor: float = 0.015
 var floor_agl_m: float = 180.0
 var comfort_g: float = 8.0
+## Missile shot discipline and decoys (drafts): the share of its missile's
+## reach it fires at, how far off the nose it fires as a share of the
+## seeker's view, how long it waits between shots, whether it holds fire for
+## a friend or the sun in the seeker's view, and how often it presses for a
+## decoy. `missile_numbers`: what every pilot knows of its missile's reach.
+var missile_range_share: float = 0.8
+var missile_cone_share: float = 0.6
+var missile_hold_ticks: int = 360
+var missile_minds_friends: bool = true
+var missile_minds_sun: bool = false
+var decoy_every_ticks: int = 60
+var missile_numbers: Dictionary = {}
 
 var aggression: float = 0.6
 var caution: float = 0.5
@@ -75,6 +87,13 @@ static func make(at_level: int, with_temperament: String, data: Dictionary = {})
 	s.tremor = float(k["tremor"])
 	s.floor_agl_m = float(k["floor_agl_m"])
 	s.comfort_g = float(k["comfort_g"])
+	s.missile_range_share = float(k["missile_range_share"])
+	s.missile_cone_share = float(k["missile_cone_share"])
+	s.missile_hold_ticks = int(round(float(k["missile_hold_s"]) * SimConstants.TICK_RATE))
+	s.missile_minds_friends = bool(k["missile_minds_friends"])
+	s.missile_minds_sun = bool(k["missile_minds_sun"])
+	s.decoy_every_ticks = maxi(int(round(float(k["decoy_every_s"]) * SimConstants.TICK_RATE)), 2)
+	s.missile_numbers = d["missiles"]
 	var t: Dictionary = d["temperaments"][with_temperament]
 	s.aggression = float(t["aggression"])
 	s.caution = float(t["caution"])
