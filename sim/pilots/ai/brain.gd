@@ -878,7 +878,7 @@ func _roll_time(own: RefCounted, error: float, pull_g: float = -1.0) -> float:
 	var t: float = 0.0
 	while t < ROLL_LOOK_S and absf(e) > settle:
 		stick += (clampf(gain * e / full, -1.0, 1.0) - stick) * follow
-		var most: float = rate * _roll_share(alpha)
+		var most: float = minf(rate * _roll_share(alpha), own.roll_cap_tan / maxf(tan(clampf(alpha, 0.0, 1.2)), 0.02))
 		var want: float = clampf(stick * full, -most, most)
 		var accel: float = _roll_accel(own, alpha)
 		# The fly-by-wire stops a roll four times as fast as it starts one.

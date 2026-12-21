@@ -41,6 +41,10 @@ var roll_rate_max: float = 4.0
 var roll_rate_available: float = 4.0
 var roll_accel_max: float = 30.0
 var roll_build: float = 1.5
+## At an angle of attack, the fly-by-wire lets a roll run no faster than
+## roll_cap_tan / tan(alpha) (rad/s), so the rudder can stop the yaw that
+## goes with it.
+var roll_cap_tan: float = 100.0
 var sideslip_per_pedal: float = 0.14
 
 ## The pilot's body: how deep the G vignette is and how hard it's straining.

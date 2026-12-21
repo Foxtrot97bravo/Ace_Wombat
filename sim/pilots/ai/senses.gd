@@ -362,6 +362,7 @@ func _instruments(jet: RefCounted, now: int) -> RefCounted:
 	o.roll_rate_available = minf(jet.fbw_roll_rate_max * power, aileron_reach * jet.roll_per_aileron * power * 2.0 * maxf(jet.airspeed, 30.0) / maxf(-jet.roll_damping * jet.span, 1e-3))
 	o.roll_accel_max = q * jet.wing_area * jet.span * jet.roll_per_aileron * aileron_reach * power / maxf(jet.inertia.z.z, 1.0)
 	o.roll_build = 0.5 * q * jet.wing_area * jet.span * jet.yaw_per_rudder * rudder_reach / maxf(jet.inertia.y.y, 1.0)
+	o.roll_cap_tan = 2.0 * o.roll_build * jet.fbw_yaw_stop_s
 	o.sideslip_per_pedal = jet.fbw_sideslip_per_pedal
 	o.vignette = jet.pilot.vignette()
 	o.strain = jet.pilot.strain()
