@@ -79,11 +79,15 @@ void VehicleDrive::setup(const PackedFloat64Array &p_numbers, const PackedFloat6
 	creep = p_numbers[11];
 	cover_button = (int64_t)p_numbers[12];
 	dig_button = (int64_t)p_numbers[13];
+	// A surface the numbers stop short of drives as open ground, as
+	// vehicle.gd's cover finds one missing from its ground table.
+	const int64_t given = p_ground.size() / 2;
 	for (int s = 0; s < SURFACE_COUNT; s++) {
-		rolling[s] = p_ground[s * 2];
-		grip[s] = p_ground[s * 2 + 1];
+		const int64_t from = s < given ? s : SURFACE_GROUND;
+		rolling[s] = p_ground[from * 2];
+		grip[s] = p_ground[from * 2 + 1];
 	}
-	takes_cover = p_cover.size() == 5 + SURFACE_COUNT;
+	takes_cover = p_cover.size() >= 5 + SURFACE_GROUND + 1;
 	if (takes_cover) {
 		moving_m_s = p_cover[0];
 		hull_down_share = p_cover[1];
@@ -91,7 +95,7 @@ void VehicleDrive::setup(const PackedFloat64Array &p_numbers, const PackedFloat6
 		dug_in_share = p_cover[3];
 		dig_in_s = p_cover[4];
 		for (int s = 0; s < SURFACE_COUNT; s++) {
-			cover_on[s] = p_cover[5 + s] != 0.0;
+			cover_on[s] = 5 + s < p_cover.size() && p_cover[5 + s] != 0.0;
 		}
 	}
 }
@@ -178,7 +182,7 @@ PackedFloat64Array VehicleDrive::drive_with_up(double p_speed, double p_heading,
 	out.resize(12);
 	double *o = out.ptrw();
 	int under = SURFACE_GROUND;
-	const double height = surfaces->surface(p_ground_x, p_ground_z, walker, under);
+	const double height = surfaces->surface(p_ground_x, p_ground_z, walker, under, true);
 	if (under == SURFACE_SEA) {
 		o[0] = 1.0;
 		return out;
@@ -197,7 +201,7 @@ PackedFloat64Array VehicleDrive::drive_with_up(double p_speed, double p_heading,
 	int after = under;
 	Vector3 after_up = normal;
 	if (ground_x != p_ground_x || ground_z != p_ground_z) {
-		after_height = surfaces->surface(ground_x, ground_z, walker, after);
+		after_height = surfaces->surface(ground_x, ground_z, walker, after, true);
 		after_up = normal_of(walker, ground_x, ground_z, after);
 	}
 	o[0] = after == SURFACE_SEA ? 2.0 : 0.0;
