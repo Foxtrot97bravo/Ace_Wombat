@@ -86,15 +86,17 @@ func add(foot: Vector3, radius: float, top: float, lean_x: float, lean_z: float,
 ## Sets fire to every vehicle wrecked and every jet crashed since the last
 ## tick, and lets go of the columns burnt out. A vehicle's column is as wide
 ## as the wreck, a jet's as its numbers say; both lean with the wind at their
-## middle.
-func catch_fires(world: RefCounted) -> void:
+## middle. Returns whether any vehicle was wrecked (or set back up) since.
+func catch_fires(world: RefCounted) -> bool:
 	var tick: int = world.tick
 	var vehicles: Array = world.vehicles
+	var changed: bool = false
 	if _vehicles_burning.size() < vehicles.size():
 		_vehicles_burning.resize(vehicles.size())
 	for k in vehicles.size():
 		var wrecked: bool = vehicles[k].wrecked
 		if wrecked != (_vehicles_burning[k] != 0):
+			changed = true
 			_vehicles_burning[k] = 1 if wrecked else 0
 			if wrecked:
 				var v: RefCounted = vehicles[k]
@@ -109,6 +111,7 @@ func catch_fires(world: RefCounted) -> void:
 			if crashed:
 				_set_fire(world, jets[j].position, -1.0, tick)
 	_let_go(tick)
+	return changed
 
 
 ## How much light a line from a to b keeps through the smoke on it: 1 with
