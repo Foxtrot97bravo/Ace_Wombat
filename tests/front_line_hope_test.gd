@@ -128,11 +128,11 @@ func test_units_break_on_hope() -> Dictionary:
 		"passed": passed,
 		"detail": ("%d scripted fights (%.0f s of fighting): facing overwhelming fire, %d of %d units broke, at %.1f percent losses on average (as few as %.0f); holding an even fight, %d units broke in %d of %d fights, at %.1f percent (%.0f to %.0f): %.2f of it, under %.2f; "
 				+ "%d units fought on past 40 percent lost (most lost at a break %.0f percent); of the %d broken units that lost any, %d lost more after their break than before, and %d of their %d losses came after; "
-				+ "controls: breaking on losses alone, overwhelming fire broke units at %.2f of an even fight's losses; without the 30 to 40 percent break, %d units fought on past 40 percent, and of its %d broken units that lost any, %d lost more after than before and %d of %d losses came after; both caught") % [
+				+ "controls: breaking on losses alone, %d of %d units facing overwhelming fire broke, at %.2f of an even fight's losses; without the 30 to 40 percent break, %d units fought on past 40 percent, and of its %d broken units that lost any, %d lost more after than before and %d of %d losses came after; both caught") % [
 			r.fights, r.seconds, r.over_broke, r.over_units, 100.0 * r.over_share, 100.0 * r.over_least,
 			r.even_broke, r.even_broke_fights, r.even_fights, 100.0 * r.even_share, 100.0 * r.even_least, 100.0 * r.even_most,
 			r.ratio, UNDER_SHARE, r.fought_on, 100.0 * r.most_at_break, r.after_units, r.after_more, r.after_losses, r.losses,
-			deaf.ratio, capless.fought_on, capless.after_units, capless.after_more, capless.after_losses, capless.losses],
+			deaf.over_broke, deaf.over_units, deaf.ratio, capless.fought_on, capless.after_units, capless.after_more, capless.after_losses, capless.losses],
 	}
 
 
@@ -143,7 +143,7 @@ static func _holds(r: Dictionary) -> bool:
 
 
 static func _breaks_sooner(r: Dictionary) -> bool:
-	return r.even_share > 0.0 and r.ratio < UNDER_SHARE
+	return r.over_broke > 0 and r.even_share > 0.0 and r.ratio < UNDER_SHARE
 
 
 static func _dies_after(r: Dictionary) -> bool:
