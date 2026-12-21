@@ -185,8 +185,8 @@ static func shooter(world: RefCounted, launcher: int) -> Array:
 
 
 ## The size of a vehicle that shows, by which eyes reach for it: its length,
-## cut to the share of it above the earth.
-static func shown(other: RefCounted) -> float:
+## cut to the share of it above the earth. Tests swap in controls here.
+func shown(other: RefCounted) -> float:
 	return 2.0 * other.half.z * (1.0 - other.covered)
 
 
