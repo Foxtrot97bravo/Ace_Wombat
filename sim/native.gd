@@ -1,0 +1,25 @@
+## The native module (native/): the sim's hottest loops in C++, each giving its
+## GDScript version's answers to the bit. It loads the module itself, so
+## headless runs need no editor import step; where there is no library for
+## the platform, the GDScript versions run instead.
+extends RefCounted
+
+const EXTENSION: String = "res://native/ace_wombat_native.gdextension"
+
+static var _tried: bool = false
+
+
+## Whether the module is loaded, loading it the first time it is asked.
+static func loaded() -> bool:
+	if ClassDB.class_exists("TerrainWalker"):
+		return true
+	if not _tried:
+		_tried = true
+		if FileAccess.file_exists(EXTENSION):
+			GDExtensionManager.load_extension(EXTENSION)
+	return ClassDB.class_exists("TerrainWalker")
+
+
+## A native terrain walker, or null without the module.
+static func terrain_walker() -> Object:
+	return ClassDB.instantiate("TerrainWalker") if loaded() else null
