@@ -33,6 +33,8 @@ var full: float = 0.0
 var edge: float = 0.0
 var up_share: float = 1.0
 var back_share: float = 1.0
+## How wide a crater its burst on the ground digs, m (craters.gd); 0 for none.
+var crater: float = 0.0
 ## The body it flies as (a script extending bomb.gd): rocket.gd for a
 ## rocket; tests swap in others. Empty for a plain bomb.
 var body: GDScript = null
@@ -54,4 +56,5 @@ func configure(store_id: String, store: Dictionary, blast: Dictionary) -> RefCou
 	edge = float(blast.get("edge_m", 0.0))
 	up_share = float(blast.get("up_share", 1.0))
 	back_share = float(blast.get("back_share", 1.0))
+	crater = float(blast.get("crater_m", 0.0))
 	return self
