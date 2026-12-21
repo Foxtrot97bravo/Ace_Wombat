@@ -10,9 +10,11 @@
 ## runs out of energy when its motor is out, it's too slow to hold itself up,
 ## and it's losing both height and speed.
 ##
-## Stage 8: when locked it leads its target (steers for where the target is
-## going). The lock is lost for good if the target leaves the seeker cone.
-## Heat-seekers can lock the sun (target == -2) or a flare (target == -3).
+## Stage 8: when locked it leads its target, steering for the point where the
+## target will be when the missile can get there, so it cuts the target off
+## instead of chasing its tail. The lock is lost for good if the target leaves
+## the seeker cone. Heat-seekers can lock the sun (target == -2) or a flare
+## (target == -3).
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -248,8 +250,7 @@ func _steering(way: Vector3, speed: float) -> Vector3:
 				lock_lost = true
 				target = -1
 				return Vector3.ZERO
-			var time_to_intercept: float = dist / maxf(speed, 10.0)
-			var aim_point: Vector3 = jet.position + jet.velocity * time_to_intercept
+			var aim_point: Vector3 = lead_point(jet, speed)
 			var aim: Vector3 = (aim_point - position).normalized()
 			var off: Vector3 = aim - way * aim.dot(way)
 			var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
@@ -264,6 +265,39 @@ func _steering(way: Vector3, speed: float) -> Vector3:
 		Steer.HARD_TURN:
 			return across_unit(steer_axis.cross(way), way) * HARD_TURN_ASK
 	return Vector3.ZERO
+
+## Where a locked missile aims: the first point the target reaches that the
+## missile can also reach, flying straight at its current speed. A target
+## standing still is aimed at where it is. If no such point exists, because
+## the target is faster and opening, the missile aims where the target is.
+func lead_point(jet: RefCounted, speed: float) -> Vector3:
+	var to_target: Vector3 = jet.position - position
+	var closing_speed: float = maxf(speed, 10.0)
+	var a: float = jet.velocity.dot(jet.velocity) - closing_speed * closing_speed
+	var b: float = 2.0 * to_target.dot(jet.velocity)
+	var c: float = to_target.dot(to_target)
+	var t: float = -1.0
+	if absf(a) < 1e-4:
+		if absf(b) > 1e-4:
+			var linear: float = -c / b
+			if linear > 0.0:
+				t = linear
+	else:
+		var disc: float = b * b - 4.0 * a * c
+		if disc >= 0.0:
+			var root: float = sqrt(disc)
+			var t1: float = (-b - root) / (2.0 * a)
+			var t2: float = (-b + root) / (2.0 * a)
+			if t1 > 0.0 and t2 > 0.0:
+				t = minf(t1, t2)
+			elif t1 > 0.0:
+				t = t1
+			elif t2 > 0.0:
+				t = t2
+	if t <= 0.0:
+		return jet.position
+	return jet.position + jet.velocity * t
+
 
 ## v as a unit vector, or, if it's too short to point anywhere, any unit
 ## vector square to `along`.
