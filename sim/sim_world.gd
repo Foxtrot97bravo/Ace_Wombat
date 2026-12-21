@@ -491,6 +491,10 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		vehicle.rounds_to_fire = 0
 	bombs = _step_falling(bombs, bomb_ends)
 	rockets = _step_falling(rockets, rocket_ends)
+	# Bursts on the ground leave craters, which the vehicles drive through
+	# from the next tick.
+	structures.craters.leave(self, bomb_ends)
+	structures.craters.leave(self, rocket_ends)
 	# Shells fired this tick leave their muzzles where their vehicles ended
 	# the tick, and fly from the next.
 	for k in vehicles.size():
@@ -853,7 +857,7 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 
 ## The whole world's state as one array: the tick, every jet in order, every
 ## missile in flight, the rounds, the flares and chaff, every bomb falling,
-## every rocket flying, then every truck, then every vehicle.
+## every rocket flying, then every truck, then every vehicle, then the craters.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -898,6 +902,7 @@ func snapshot() -> PackedFloat64Array:
 		truck.write_state(out)
 	for vehicle in vehicles:
 		vehicle.write_state(out)
+	structures.craters.write_state(out)
 	return out
 
 
@@ -970,6 +975,7 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = truck.read_state(state, offset)
 	for vehicle in vehicles:
 		offset = vehicle.read_state(state, offset)
+	offset = structures.craters.read_state(state, offset)
 
 
 ## Radar locks and launches warn. A heat-seeker warns only a jet with the part.
