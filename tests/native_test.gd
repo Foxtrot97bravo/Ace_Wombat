@@ -23,6 +23,7 @@ const TESTS: Array[String] = [
 	"test_native_looks_agree",
 	"test_native_surfaces_agree",
 	"test_native_drive_agrees",
+	"test_native_drivers_agree",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -52,6 +53,11 @@ const DRIVE_VEHICLES: int = 120
 const DRIVE_TICKS: int = 1500
 ## The control's vehicles are this much heavier, as a share.
 const CONTROL_HEAVIER: float = 1.000001
+## Road drivers on each road, and for how many ticks they drive.
+const DRIVERS_PER_ROAD: int = 24
+const DRIVER_TICKS: int = 1500
+## The control's drivers aim this much farther ahead, as a share.
+const CONTROL_AIM: float = 1.000001
 
 
 ## Random paths over a terrain, from a seed: on and off the grid, starting a
@@ -672,4 +678,130 @@ func test_native_drive_agrees() -> Dictionary:
 		"passed": passed and every_kind and control[0] > 0,
 		"detail": "%s; the worlds stepped %.1fx and %.1fx faster driving natively; control: GDScript vehicles a millionth heavier differed on %d vehicle-ticks, caught" % [
 			"; ".join(lines), faster[0], faster[1], control[0]],
+	}
+
+
+## A world with road drivers on the Front Line map's three roads: every kind
+## of vehicle, on the line and out on verges either side, half on a line
+## shared with the others and half on their own, some following the one in
+## front, some told to stop at a line and some facing back the way the road
+## runs, so they turn about. With `in_gdscript` every driver works its
+## controls in GDScript; `aim` scales how far ahead they aim. Returns [the
+## world, its drivers].
+static func _drivers_world(in_gdscript: bool, aim: float) -> Array:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = TestWorlds.front_line_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	world.structures.configure(map)
+	var kinds: Array = ["tank", "scout_car", "anti_air_vehicle", "supply_truck"]
+	var drivers: Array = []
+	for road_name in ["canyon_road", "coast_road", "plain_road"]:
+		var points: Array = map.roads[road_name].points
+		var line: Array = RoadDriver.line_of(points)
+		var probe: RefCounted = RoadDriver.new()
+		probe.route = line[0]
+		probe._along = line[1]
+		for n in DRIVERS_PER_ROAD:
+			var d: float = 300.0 + n * 45.0
+			var p: Vector2 = probe.point_at(d)
+			var heading: float = probe.heading_at(d)
+			var lane: float = [0.0, 9.0, -9.0][n % 3]
+			p += Vector2(cos(heading), sin(heading)) * lane
+			if n % 8 == 7:
+				heading = wrapf(heading + PI, -PI, PI)
+			var k: int = world.add_vehicle(kinds[n % 4], p.x, p.y, heading, 0)
+			var driver: RefCounted = RoadDriver.new()
+			if n % 2 == 0:
+				driver.follow_line(line, world.vehicles[k])
+			else:
+				driver.follow(points, world.vehicles[k])
+			driver.lane = lane
+			driver.speed = 6.0 + (n % 5) * 2.0
+			driver.aim_seconds = driver.aim_seconds * aim
+			if n % 4 == 1 and n > 0:
+				driver.leader = world.vehicles[k - 1]
+				driver.leader_driver = drivers[drivers.size() - 1]
+				driver.gap = 25.0
+			if n % 6 == 5:
+				driver.stop_at = driver.along + 400.0
+			if in_gdscript:
+				driver._parts_changed = 1
+			drivers.append(driver)
+	return [world, drivers]
+
+
+## Drives twin worlds of road drivers side by side: at 700 ticks they change
+## speed, and at 900 every fifth pulls off the road. Counts the driver-ticks
+## whose controls, place along the route or vehicle's state differ. Returns
+## [differ, driver-ticks turning about, driver-ticks following, µs the first
+## world's drivers took, µs the second's].
+static func _drivers_compared(a: Array, b: Array) -> Array:
+	var differ: int = 0
+	var about: int = 0
+	var following: int = 0
+	var spent_a: int = 0
+	var spent_b: int = 0
+	for t in DRIVER_TICKS:
+		var sides: Array = [a, b]
+		var controls: Array = [[], []]
+		for s in 2:
+			var world: RefCounted = sides[s][0]
+			var drivers: Array = sides[s][1]
+			for i in drivers.size():
+				if t == 700:
+					drivers[i].speed = 14.0 - drivers[i].speed * 0.5
+				if t == 900 and i % 5 == 3:
+					drivers[i].pull_off(world.vehicles[i], 1.0 if i % 2 == 0 else -1.0, 12.0)
+			var start: int = Time.get_ticks_usec()
+			var drives: Array = []
+			for i in drivers.size():
+				var dr: RefCounted = drivers[i].control(world.vehicles[i])
+				drives.append(dr)
+				controls[s].append([dr.throttle, dr.brake, dr.steer, drivers[i].along, drivers[i]._segment,
+					drivers[i]._trim])
+			var took: int = Time.get_ticks_usec() - start
+			if s == 0:
+				spent_a += took
+			else:
+				spent_b += took
+			world.step([], drives)
+		for i in controls[0].size():
+			var va := PackedFloat64Array()
+			var vb := PackedFloat64Array()
+			a[0].vehicles[i].write_state(va)
+			b[0].vehicles[i].write_state(vb)
+			if controls[0][i] != controls[1][i] or va != vb:
+				differ += 1
+			if controls[0][i][2] == 1.0 or controls[0][i][2] == -1.0:
+				about += 1
+			if a[1][i].leader != null:
+				following += 1
+	return [differ, about, following, spent_a, spent_b]
+
+
+## The native road drivers agree with road_driver.gd's to the bit: 24 drivers
+## on each of the Front Line map's three roads, of every kind, on the line and
+## on verges, following others, stopping at lines and turning about, changing
+## speed and pulling off the road, driven 1,500 ticks, every driver's controls
+## and place along its route and every vehicle's state the same every tick as
+## their twins' working in GDScript. Control: GDScript drivers aiming a
+## millionth farther ahead differ, and are caught.
+func test_native_drivers_agree() -> Dictionary:
+	if Native.route_follower() == null:
+		return {"name": "The native drivers agree", "passed": false,
+			"detail": "the native module has no route follower (%s)" % Native.EXTENSION}
+	var native: Array = _drivers_world(false, 1.0)
+	var native_count: int = 0
+	for driver in native[1]:
+		if driver._follows_natively():
+			native_count += 1
+	var compared: Array = _drivers_compared(native, _drivers_world(true, 1.0))
+	var control: Array = _drivers_compared(_drivers_world(false, 1.0), _drivers_world(true, CONTROL_AIM))
+	var count: int = native[1].size()
+	return {
+		"name": "The native drivers agree",
+		"passed": compared[0] == 0 and native_count == count and compared[1] > 0 and compared[2] > 0 and control[0] > 0,
+		"detail": "%d of %d driver-ticks differed (%d of %d drivers working natively; %d driver-ticks hard over, %d following); the drivers took %.1fx less time natively; control: GDScript drivers aiming a millionth farther ahead differed on %d driver-ticks, caught" % [
+			compared[0], DRIVER_TICKS * count, native_count, count, compared[1], compared[2],
+			float(compared[4]) / maxf(float(compared[3]), 1.0), control[0]],
 	}
