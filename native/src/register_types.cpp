@@ -6,6 +6,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "rounds_stepper.h"
+#include "sight_looker.h"
 #include "terrain_walker.h"
 
 using namespace godot;
@@ -16,6 +17,7 @@ static void initialize_ace_wombat_native(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(TerrainWalker);
 	GDREGISTER_CLASS(RoundsStepper);
+	GDREGISTER_CLASS(SightLooker);
 }
 
 static void uninitialize_ace_wombat_native(ModuleInitializationLevel p_level) {
