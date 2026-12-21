@@ -5,19 +5,22 @@
 ## toward the enemy. Each tick it works out the controls for every one of its
 ## ships, as a base command does for its columns' vehicles.
 ##
-## Its landing craft carry the carrier side's waves ashore. A wave its base
-## sends (base_command.gd) embarks in as many craft as it needs, each with
-## its load of the wave's vehicles in marching order; each craft waits at its
-## own berth, in a line beside the carrier. The landing beach is cut into
-## lanes; a wave's craft take a block of free lanes side by side, the block
-## nearest where the roads leave the beach, and run in along them until they
-## run aground, or wait at their berths, loaded, until such a block is free,
-## so no two craft ever share a lane. Once every craft of a wave has beached
-## or sunk, the wave comes ashore: the vehicles of the craft that beached,
-## for the base to put in a line along the sand in front of them, up the
-## beach from where it's dry; those of a sunk craft are lost with it. The
-## craft back off, which frees their lanes, sail back to their berths and
-## wait there for the next wave; a wave with no craft waiting gets new ones.
+## Its landing craft carry the carrier side's waves ashore. The landing
+## beach is cut into lanes, and the craft wait at berths in a line across
+## from it, beyond the carrier's inner ring. A wave its base sends
+## (base_command.gd) takes a block of free lanes side by side, the block
+## nearest where the roads leave the beach, or waits aboard until one is
+## free, so no two craft ever share a lane. It goes in as many craft as it
+## needs, each with its load of the wave's vehicles in marching order, the
+## lead's in the lane at the block's end nearest the roads: the craft waiting
+## nearest its lanes, or new ones at the free berths nearest them, each in
+## the lane across from it, so their tracks never cross. They run in until
+## they run aground. Once every craft of a wave has beached or sunk, the wave
+## comes ashore: the vehicles of the craft that beached, for the base to put
+## in a line along the sand in front of them, up the beach from where it's
+## dry; those of a sunk craft are lost with it. The craft back off, which
+## frees their lanes, and sail back to their berths between the lanes, clear
+## of craft running in, to wait for the next wave.
 ##
 ## Not yet in the world's state, as the base's waves aren't: a replay or
 ## rewind of a match needs the world to land the same waves (Bases and the
@@ -34,9 +37,11 @@ const SHIPS_FILE: String = "res://data/naval/ships.json"
 const KNOT: float = 1852.0 / 3600.0
 ## How far apart, along the beach, it finds where the sand is dry.
 const DRY_STEP_M: float = 10.0
-## What a landing craft is doing: empty at its berth, loaded there waiting
-## for lanes, running in, beached, backing off or sailing back.
-enum Craft { WAITING, LOADED, RUNNING_IN, BEACHED, BACKING_OFF, SAILING_BACK }
+## How far behind the line of berths the next row is, if it fills.
+const BERTH_ROW_M: float = 60.0
+## What a landing craft is doing: waiting at its berth, running in, beached,
+## backing off or sailing back.
+enum Craft { WAITING, RUNNING_IN, BEACHED, BACKING_OFF, SAILING_BACK }
 
 var side: int = 0
 ## Its ships' places in the world's vehicles, and each one's helmsman (none
@@ -55,6 +60,10 @@ var lanes_z := PackedFloat64Array()
 var lanes_shore := PackedFloat64Array()
 var lane_holder := PackedInt32Array()
 var dry_line := PackedFloat64Array()
+## Its berths: a line across from the beach, as far out as berth_x, each
+## one's place along it (z); more rows behind it if it fills.
+var berth_x: float = 0.0
+var berths_z := PackedFloat64Array()
 ## Its landing craft: each one's place in the world's vehicles, its ship,
 ## helmsman, what it's doing (Craft), the landing it's in (-1 if none), its
 ## berth, the lane it holds (-1 if none) and its controls while it backs
@@ -68,9 +77,10 @@ var craft_berth := PackedInt32Array()
 var craft_lane := PackedInt32Array()
 var craft_backing: Array = []
 var craft_backing_left := PackedInt32Array()
-## Its landings: each a wave at sea, {"road", "level", "craft": the craft
-## carrying it, "loads": each one's vehicles' kinds, "beached", "sunk": each
-## one's, "sent": whether they've taken their lanes, "done"}.
+## Its landings: each a wave at sea, {"road", "level", "loads": its
+## vehicles' kinds a craft's load at a time, in marching order, "craft": the
+## craft carrying each load, "beached", "sunk": each one's, "sent": whether
+## it has taken its lanes and gone, "done"}.
 var landings: Array = []
 
 
@@ -127,13 +137,10 @@ func control(world: RefCounted, drives: Array) -> void:
 			drives[k] = craft_helms[c].control(craft_ships[c])
 
 
-## A landing craft's berth: in a line beside the carrier, the first at the
-## landing numbers' launch point (metres right of the carrier and ahead),
-## the rest berth_m apart along it, one ahead, one astern, and so on.
-func berth_point(world: RefCounted, berth: int) -> Vector2:
-	var launch: Array = landing_numbers.launch
-	var place: int = (berth + 1) / 2 * (1 if berth % 2 == 1 else -1)
-	return station_of(world.vehicles[carrier], float(launch[0]), float(launch[1]) + place * float(landing_numbers.berth_m))
+## Where berth k is: [x, z].
+func berth_point(k: int) -> Vector2:
+	var count: int = berths_z.size()
+	return Vector2(berth_x - (k / count) * BERTH_ROW_M, berths_z[k % count])
 
 
 ## Where, going east along the line z from from_x (out at sea), the ground
@@ -162,23 +169,25 @@ static func _ashore(world: RefCounted, x: float, z: float, dry: bool) -> bool:
 
 
 ## Cuts the beach into lanes lane_m apart either side of its middle, as many
-## as fit, each with its waterline, and finds where the sand is dry along it.
+## as fit, each with its waterline; finds where the sand is dry along it; and
+## lays out the berths across from it, berth_m apart, berths_right_m to the
+## carrier's right.
 func _cut_lanes(world: RefCounted) -> void:
 	var from_z: float = float(beach.from_z)
 	var to_z: float = float(beach.to_z)
 	var lane_m: float = float(landing_numbers.lane_m)
 	var count: int = int(floor((to_z - from_z) / lane_m))
-	var out_x: float = berth_point(world, 0).x
+	berth_x = station_of(world.vehicles[carrier], float(landing_numbers.berths_right_m), 0.0).x
 	lanes_z.resize(count)
 	lanes_shore.resize(count)
 	lane_holder.resize(count)
 	for i in count:
 		lanes_z[i] = 0.5 * (from_z + to_z) + (i - (count - 1) * 0.5) * lane_m
-		lanes_shore[i] = shore_x(world, lanes_z[i], out_x)
+		lanes_shore[i] = shore_x(world, lanes_z[i], berth_x)
 		lane_holder[i] = -1
 	# The dry line, each point looked for from just off the last one's.
 	dry_line.resize(int(floor((to_z - from_z) / DRY_STEP_M)) + 1)
-	var x: float = out_x
+	var x: float = berth_x
 	for i in dry_line.size():
 		var z: float = from_z + i * DRY_STEP_M
 		var from_x: float = x - 200.0
@@ -186,12 +195,15 @@ func _cut_lanes(world: RefCounted) -> void:
 			from_x -= 200.0
 		x = shore_x(world, z, from_x, true)
 		dry_line[i] = x
+	var berth_m: float = float(landing_numbers.berth_m)
+	berths_z.resize(maxi(int(floor((to_z - from_z) / berth_m)), 1))
+	for k in berths_z.size():
+		berths_z[k] = from_z + (k + 0.5) * berth_m
 
 
-## A wave of these kinds, sent down road `road` at a level, embarks: its
-## vehicles in marching order, a craft's load at a time, in craft waiting at
-## their berths or new ones, which run in at once if a block of lanes is
-## free for them. Returns the landing's number.
+## A wave of these kinds, sent down road `road` at a level, embarks: a
+## craft's load of its vehicles at a time, in marching order, which go at
+## once if a block of lanes is free for them. Returns the landing's number.
 func embark(world: RefCounted, kinds: Array, road: int, level: int) -> int:
 	var kind: String = landing_numbers.craft
 	var carries: int = maxi(int(DataFiles.load_json(SHIPS_FILE)[kind].get("carries", 1)), 1)
@@ -201,87 +213,52 @@ func embark(world: RefCounted, kinds: Array, road: int, level: int) -> int:
 	if loads.size() > lanes_z.size():
 		push_error("Fleet: a wave needs %d landing craft, more than the %d lanes the beach has" % [loads.size(), lanes_z.size()])
 	var number: int = landings.size()
-	var landing: Dictionary = {"road": road, "level": level, "craft": [], "loads": loads, "beached": [], "sunk": [],
-		"sent": false, "done": false}
-	for j in loads.size():
-		var c: int = _waiting_craft()
-		if c < 0:
-			c = _new_craft(world, kind)
-		craft_doing[c] = Craft.LOADED
-		craft_landing[c] = number
-		landing.craft.append(c)
-		landing.beached.append(false)
-		landing.sunk.append(false)
-	landings.append(landing)
-	_send(number)
+	landings.append({"road": road, "level": level, "loads": loads, "craft": [], "beached": [], "sunk": [],
+		"sent": false, "done": false})
+	_send(world, number)
 	return number
 
 
-## A new landing craft of this kind at the first berth no craft afloat has,
-## with its helmsman. Returns its number.
-func _new_craft(world: RefCounted, kind: String) -> int:
-	var berth: int = 0
-	while _berth_taken(berth):
-		berth += 1
-	var spot: Vector2 = berth_point(world, berth)
-	var k: int = world.add_ship(kind, spot.x, spot.y, world.vehicles[carrier].heading, side)
-	var helm: RefCounted = Helmsman.new()
-	helm.speed = float(landing_numbers.cruise_kn) * KNOT
-	craft.append(k)
-	craft_ships.append(world.vehicles[k])
-	craft_helms.append(helm)
-	craft_doing.append(Craft.WAITING)
-	craft_landing.append(-1)
-	craft_berth.append(berth)
-	craft_lane.append(-1)
-	craft_backing.append(DriveInput.new())
-	craft_backing_left.append(0)
-	return craft.size() - 1
-
-
-func _berth_taken(berth: int) -> bool:
-	for c in craft.size():
-		if craft_berth[c] == berth and not craft_ships[c].wrecked:
-			return true
-	return false
-
-
-## A craft waiting at its berth for its next wave, or -1.
-func _waiting_craft() -> int:
-	for c in craft.size():
-		if craft_doing[c] == Craft.WAITING and not craft_ships[c].wrecked:
-			return c
-	return -1
-
-
-## Sends a landing's craft still afloat in, if a block of lanes side by side
-## is free for them: the block nearest where the roads leave the beach, the
-## lead's load in the lane at its end nearest there. Each runs in from its
-## berth to off_beach_m off the waterline, then up its lane for a point
-## inland_m past it, so it runs aground. Returns whether they went.
-func _send(number: int) -> bool:
+## Sends a landing in, if a block of lanes side by side is free for it: the
+## block nearest where the roads leave the beach. For each lane, the craft
+## waiting nearest across from it, or a new one at the free berth nearest
+## it; then each craft takes the lane across from it in order, so their
+## tracks never cross, and the lead's load goes in the lane at the block's
+## end nearest the roads. Each runs in to off_beach_m off the waterline,
+## then up its lane for a point inland_m past it, so it runs aground.
+## Returns whether it went.
+func _send(world: RefCounted, number: int) -> bool:
 	var landing: Dictionary = landings[number]
-	var going: Array = []
-	for j in landing.craft.size():
-		if not landing.sunk[j]:
-			going.append(j)
-	var block: int = _free_block(going.size())
+	var count: int = landing.loads.size()
+	var block: int = _free_block(count)
 	if block < 0:
 		return false
+	var chosen: Array = []
+	for i in count:
+		var lane_z: float = lanes_z[block + i]
+		var c: int = _waiting_craft_near(lane_z, chosen)
+		if c < 0:
+			c = _new_craft(world, _free_berth_near(lane_z))
+		chosen.append(c)
+	chosen.sort_custom(func(a: int, b: int) -> bool: return craft_ships[a].ground_z < craft_ships[b].ground_z)
 	var exit_z: float = float(beach.exit[1])
-	var last: int = block + going.size() - 1
-	var flip: bool = absf(lanes_z[last] - exit_z) < absf(lanes_z[block] - exit_z)
-	for g in going.size():
-		var c: int = landing.craft[going[g]]
-		var lane: int = last - g if flip else block + g
+	var flip: bool = absf(lanes_z[block + count - 1] - exit_z) < absf(lanes_z[block] - exit_z)
+	for j in count:
+		var i: int = count - 1 - j if flip else j
+		var lane: int = block + i
+		var c: int = chosen[i]
 		var ship: RefCounted = craft_ships[c]
 		var z: float = lanes_z[lane]
 		var shore: float = lanes_shore[lane]
 		lane_holder[lane] = c
 		craft_lane[c] = lane
+		craft_landing[c] = number
+		craft_doing[c] = Craft.RUNNING_IN
 		craft_helms[c].sail_route([[ship.ground_x, ship.ground_z], [shore - float(landing_numbers.off_beach_m), z],
 				[shore + float(landing_numbers.inland_m), z]], ship)
-		craft_doing[c] = Craft.RUNNING_IN
+		landing.craft.append(c)
+		landing.beached.append(false)
+		landing.sunk.append(false)
 	landing.sent = true
 	return true
 
@@ -289,8 +266,6 @@ func _send(number: int) -> bool:
 ## The first of the free blocks of `count` lanes side by side whose middle
 ## is nearest where the roads leave the beach, or -1 if none is free.
 func _free_block(count: int) -> int:
-	if count <= 0:
-		return 0
 	var exit_z: float = float(beach.exit[1])
 	var best: int = -1
 	var best_off: float = INF
@@ -309,7 +284,70 @@ func _free_block(count: int) -> int:
 	return best
 
 
-## How many of its waves bound for road `road` are still at sea.
+## The craft waiting at its berth nearest across from z, not among `taken`,
+## or -1 if none is waiting.
+func _waiting_craft_near(z: float, taken: Array) -> int:
+	var best: int = -1
+	var best_off: float = INF
+	for c in craft.size():
+		if craft_doing[c] != Craft.WAITING or craft_ships[c].wrecked or taken.has(c):
+			continue
+		var off: float = absf(craft_ships[c].ground_z - z)
+		if off < best_off:
+			best = c
+			best_off = off
+	return best
+
+
+## The free berth nearest across from z, in the first row with one free.
+func _free_berth_near(z: float) -> int:
+	var count: int = berths_z.size()
+	var row: int = 0
+	while true:
+		var best: int = -1
+		var best_off: float = INF
+		for i in count:
+			var k: int = row * count + i
+			if _berth_taken(k):
+				continue
+			var off: float = absf(berths_z[i] - z)
+			if off < best_off:
+				best = k
+				best_off = off
+		if best >= 0:
+			return best
+		row += 1
+	return -1
+
+
+func _berth_taken(k: int) -> bool:
+	for c in craft.size():
+		if craft_berth[c] == k and not craft_ships[c].wrecked:
+			return true
+	return false
+
+
+## A new landing craft at berth k, facing the beach, with its helmsman.
+## Returns its number.
+func _new_craft(world: RefCounted, k: int) -> int:
+	var spot: Vector2 = berth_point(k)
+	var v: int = world.add_ship(landing_numbers.craft, spot.x, spot.y, atan2(1.0, 0.0), side)
+	var helm: RefCounted = Helmsman.new()
+	helm.speed = float(landing_numbers.cruise_kn) * KNOT
+	craft.append(v)
+	craft_ships.append(world.vehicles[v])
+	craft_helms.append(helm)
+	craft_doing.append(Craft.WAITING)
+	craft_landing.append(-1)
+	craft_berth.append(k)
+	craft_lane.append(-1)
+	craft_backing.append(DriveInput.new())
+	craft_backing_left.append(0)
+	return craft.size() - 1
+
+
+## How many of its waves bound for road `road` are still at sea or waiting
+## to go.
 func at_sea(road: int) -> int:
 	var count: int = 0
 	for landing in landings:
@@ -321,13 +359,15 @@ func at_sea(road: int) -> int:
 ## Moves its landings on a tick, and hands back the waves that have come
 ## ashore since: each {"road", "level", "kinds": the vehicles that got
 ## ashore, in marching order, "ashore": the line along the sand where they
-## come ashore, [x, z] from the last to the lead}. Call once a tick, before
-## its controls.
+## come ashore, [x, z] points from the last to the lead}. Call once a tick,
+## before its controls.
 func come_ashore(world: RefCounted) -> Array:
 	var ashore: Array = []
 	for number in landings.size():
 		var landing: Dictionary = landings[number]
 		if landing.done:
+			continue
+		if not landing.sent and not _send(world, number):
 			continue
 		var all_in: bool = true
 		for j in landing.craft.size():
@@ -335,13 +375,10 @@ func come_ashore(world: RefCounted) -> Array:
 			var ship: RefCounted = craft_ships[c]
 			if ship.wrecked and not landing.beached[j]:
 				landing.sunk[j] = true
-			elif landing.sent and ship.aground and not landing.beached[j]:
+			elif ship.aground and not landing.beached[j] and not landing.sunk[j]:
 				landing.beached[j] = true
 				craft_doing[c] = Craft.BEACHED
 			all_in = all_in and (landing.beached[j] or landing.sunk[j])
-		if not landing.sent and not all_in:
-			_send(number)
-			continue
 		if not all_in:
 			continue
 		landing.done = true
@@ -362,19 +399,23 @@ func come_ashore(world: RefCounted) -> Array:
 			craft_landing[c] = -1
 		if not kinds.is_empty():
 			ashore.append({"road": landing.road, "level": landing.level, "kinds": kinds,
-				"ashore": ashore_line(lanes_z[lanes[lanes.size() - 1]], lanes_z[lanes[0]])})
+				"ashore": ashore_line(lanes[lanes.size() - 1], lanes[0])})
 	for c in craft.size():
 		var ship: RefCounted = craft_ships[c]
 		if ship.wrecked:
 			continue
-		var berth: Vector2 = berth_point(world, craft_berth[c])
+		var berth: Vector2 = berth_point(craft_berth[c])
 		if craft_doing[c] == Craft.BACKING_OFF:
 			craft_backing_left[c] -= 1
 			if craft_backing_left[c] <= 0:
+				# Out between its lane and the next, clear of craft running
+				# in, then across to its berth.
+				var between: float = lanes_z[craft_lane[c]] + 0.5 * float(landing_numbers.lane_m)
+				var off: float = float(landing_numbers.off_beach_m)
 				_free_lane(c)
 				craft_doing[c] = Craft.SAILING_BACK
-				var off := Vector2(ship.ground_x - float(landing_numbers.off_beach_m), ship.ground_z)
-				craft_helms[c].sail_route([[ship.ground_x, ship.ground_z], [off.x, off.y], [berth.x, berth.y]], ship)
+				craft_helms[c].sail_route([[ship.ground_x, ship.ground_z], [ship.ground_x - off, between],
+						[berth.x + off, between], [berth.x, berth.y]], ship)
 		elif craft_doing[c] == Craft.SAILING_BACK and absf(ship.speed) < 1e-6 \
 				and Vector2(ship.ground_x, ship.ground_z).distance_to(berth) <= Helmsman.HOLD_M:
 			craft_doing[c] = Craft.WAITING
@@ -387,14 +428,24 @@ func _free_lane(c: int) -> void:
 		craft_lane[c] = -1
 
 
-## The line along the beach where a landing's vehicles come ashore, from the
-## lane of its last craft that beached (z) to its lead's: ashore_m up the
-## beach from where the sand is dry anywhere along it, [x, z] at each end.
-func ashore_line(last_z: float, lead_z: float) -> Array:
-	var dry: float = -INF
-	var from_i: int = clampi(int(floor((minf(last_z, lead_z) - float(beach.from_z)) / DRY_STEP_M)), 0, dry_line.size() - 1)
-	var to_i: int = clampi(int(ceil((maxf(last_z, lead_z) - float(beach.from_z)) / DRY_STEP_M)), 0, dry_line.size() - 1)
-	for i in range(from_i, to_i + 1):
-		dry = maxf(dry, dry_line[i])
-	var x: float = dry + float(landing_numbers.ashore_m)
-	return [[x, last_z], [x, lead_z]]
+## The line along the beach where a landing's vehicles come ashore, lane by
+## lane from that of its last craft that beached to its lead's: a point in
+## front of each lane, ashore_m up the beach from where the sand is dry
+## anywhere within a lane of it, so the line is dry all along. [x, z] points.
+func ashore_line(last_lane: int, lead_lane: int) -> Array:
+	var line: Array = []
+	var step: int = 1 if lead_lane >= last_lane else -1
+	var lane_m: float = float(landing_numbers.lane_m)
+	var from_z: float = float(beach.from_z)
+	for lane in range(last_lane, lead_lane + step, step):
+		var z: float = lanes_z[lane]
+		var lo: int = clampi(int(floor((z - lane_m - from_z) / DRY_STEP_M)), 0, dry_line.size() - 1)
+		var hi: int = clampi(int(ceil((z + lane_m - from_z) / DRY_STEP_M)), 0, dry_line.size() - 1)
+		var dry: float = -INF
+		for i in range(lo, hi + 1):
+			dry = maxf(dry, dry_line[i])
+		line.append([dry + float(landing_numbers.ashore_m), z])
+	if line.size() == 1:
+		# One craft: the line runs along the beach from in front of it.
+		line.push_front([line[0][0], line[0][1] - step * lane_m])
+	return line
