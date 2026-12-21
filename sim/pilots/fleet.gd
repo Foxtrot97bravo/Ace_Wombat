@@ -79,8 +79,10 @@ var craft_berth := PackedInt32Array()
 var craft_lane := PackedInt32Array()
 var craft_backing: Array = []
 var craft_backing_left := PackedInt32Array()
-## Its supply runs along the supply lane (supply_run.gd), or null.
+## Its supply runs along the supply lane (supply_run.gd), or null, and a
+## script for them, for tests.
 var supply: RefCounted = null
+var supply_script: GDScript = SupplyRun
 ## Its landings: each a wave at sea, {"road", "level", "loads": its
 ## vehicles' kinds a craft's load at a time, in marching order, "craft": the
 ## craft carrying each load, "beached", "sunk": each one's, "sent": whether
@@ -114,7 +116,7 @@ func configure_group(world: RefCounted, fleet: Dictionary, map: Dictionary, flee
 	if not landing_numbers.is_empty() and not beach.is_empty():
 		_cut_lanes(world)
 	if fleet.has("supply_run") and map.get("front_line", {}).has("supply_lane"):
-		supply = SupplyRun.new().configure(world, fleet.supply_run, map, side)
+		supply = supply_script.new().configure(world, fleet.supply_run, map, side)
 	return self
 
 
