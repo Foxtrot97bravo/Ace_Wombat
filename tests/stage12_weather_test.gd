@@ -2,8 +2,7 @@
 ## flight solver; storms buffet the airframe; cloud makes low-visibility
 ## corridors; and nothing about the weather runs on a timer.
 ##
-## Not here yet: heat-seeker range inside storm cloud. It waits for the heat
-## seekers, which are on hold with the rest of missile targeting.
+## Heat-seeker range inside storm cloud is measured below.
 extends RefCounted
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
@@ -18,6 +17,8 @@ const ShakenMeterJet = preload("res://tests/controls/shaken_meter_jet.gd")
 const ClockGustWind = preload("res://tests/controls/clock_gust_wind.gd")
 const SoakingWeatherWind = preload("res://tests/controls/soaking_weather_wind.gd")
 const HazeOnlyWind = preload("res://tests/controls/haze_only_wind.gd")
+const VaporBlindWorld = preload("res://tests/controls/vapor_blind_world.gd")
+const SimWorld = preload("res://sim/sim_world.gd")
 
 const STAGE: String = "Stage 12: Weather"
 const TESTS: Array[String] = [
@@ -25,6 +26,7 @@ const TESTS: Array[String] = [
 	"test_storms_buffet",
 	"test_no_timers",
 	"test_cloud_hides",
+	"test_vapor_range",
 ]
 
 const KMH: float = 1.0 / 3.6
@@ -489,3 +491,59 @@ static func _span(lo: float, hi: float, places: int) -> String:
 	var a: String = fmt % lo
 	var b: String = fmt % hi
 	return a if a == b else "%s to %s" % [a, b]
+
+
+# --- Heat-seeker range inside storm cloud ---
+
+## Clear air: a heat-seeker locks a jet at 8 km.
+## Full storm cell between them: locks at about 4 km (45–55%).
+## Control (vapor_blind_world) ignores cloud and locks at 8 km inside the storm; it is caught.
+func test_vapor_range() -> Dictionary:
+	var clear: float = _lock_range(null, false)
+	var storm: float = _lock_range(null, true)
+	var control: float = _lock_range(VaporBlindWorld, true)
+	var storm_ratio: float = storm / clear if clear > 0.0 else 0.0
+	var ok: bool = clear >= 7500.0 and storm_ratio >= 0.45 and storm_ratio <= 0.55 and control >= 7500.0
+	return {
+		"name": "Heat-seeker range inside storm cloud",
+		"passed": ok,
+		"detail": "clear air locks at %.1f km; full storm locks at %.1f km (%.0f%%); control locks at %.1f km inside the storm and was %s" % [
+			clear / 1000.0, storm / 1000.0, 100.0 * storm_ratio, control / 1000.0,
+			"caught" if control >= 7500.0 else "NOT caught"],
+	}
+
+
+## Returns the farthest range (m) at which a heat-seeker still acquires the target.
+## storm=true places a full storm cell on the line between them.
+static func _lock_range(world_script: GDScript, storm: bool) -> float:
+	var world: RefCounted = world_script.new() if world_script != null else SimWorld.new()
+	world.terrain.make_flat(0.0)
+	if storm:
+		var weather: Dictionary = {
+			"wind": {"layers": []},
+			"features": [{
+				"kind": "storm",
+				"centre": [4000.0, 0.0],
+				"radius": 3000.0,
+				"top": 8000.0,
+				"visibility": 200.0,
+			}],
+		}
+		world.wind.configure_weather(weather)
+	var target: RefCounted = _make_jet("light_fighter", null)
+	target.place(Vector3(8000.0, 3000.0, 0.0), Vector3.ZERO, Quaternion.IDENTITY)
+	target.core_spool = 1.0
+	target.afterburner = 1.0
+	world.add_jet(target)
+	var type_index: int = world.missile_type_index("light_fighter_base")
+	var best: float = 0.0
+	for range_m in [2000.0, 4000.0, 6000.0, 8000.0]:
+		world.missiles.clear()
+		var missile: RefCounted = world.launch_missile(type_index, -1, Vector3.ZERO, Vector3(200.0, 0.0, 0.0), Vector3.RIGHT)
+		missile.target = -1
+		missile.lock_lost = false
+		# One tick of seeker scan
+		world._step_missiles()
+		if missile.target >= 0:
+			best = range_m
+	return best
