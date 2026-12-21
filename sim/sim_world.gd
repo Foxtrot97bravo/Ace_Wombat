@@ -518,6 +518,9 @@ func step_flat(flat: PackedFloat32Array) -> void:
 					_fire_from_pod(i, jet, shot[0], shot[1])
 			jet.rockets_to_fire = []
 	_resupply()
+	# What was wrecked or crashed this tick catches fire, and its smoke hangs
+	# in the air from the next.
+	wind.smoke.catch_fires(self)
 	tick += 1
 
 
@@ -842,7 +845,8 @@ func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
 
 
 ## How much light a line from a to b keeps through what's on it: the
-## weather's cloud (Stage 12), and smoke once there is any. 1 is clear.
+## weather's cloud (Stage 12) and the burning wrecks' smoke (wind_field.gd's
+## sight). 1 is clear.
 func sight_through(a: Vector3, b: Vector3, at_tick: int) -> float:
 	return wind.sight(a, b, at_tick)
 
@@ -857,7 +861,8 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 
 ## The whole world's state as one array: the tick, every jet in order, every
 ## missile in flight, the rounds, the flares and chaff, every bomb falling,
-## every rocket flying, then every truck, then every vehicle, then the craters.
+## every rocket flying, then every truck, then every vehicle, then the craters,
+## then the burning wrecks' smoke.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -903,6 +908,7 @@ func snapshot() -> PackedFloat64Array:
 	for vehicle in vehicles:
 		vehicle.write_state(out)
 	structures.craters.write_state(out)
+	wind.smoke.write_state(out)
 	return out
 
 
@@ -976,6 +982,7 @@ func restore(state: PackedFloat64Array) -> void:
 	for vehicle in vehicles:
 		offset = vehicle.read_state(state, offset)
 	offset = structures.craters.read_state(state, offset)
+	offset = wind.smoke.read_state(state, offset)
 
 
 ## Radar locks and launches warn. A heat-seeker warns only a jet with the part.
