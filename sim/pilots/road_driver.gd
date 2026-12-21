@@ -45,11 +45,11 @@ const TURN_ABOUT_SPEED: float = 4.0
 ## how many rings of cells it searches before falling back to every segment.
 const GRID_CELL_M: float = 250.0
 const GRID_RINGS: int = 24
-## The parts of control the native follower (route_follower.cpp) does as this
-## script does them: a driver whose script changes any works its controls in
-## GDScript.
+## The parts of control and nearest_along the native follower
+## (route_follower.cpp) does as this script does them: a driver whose script
+## changes any works them in GDScript.
 const NATIVE_CONTROL_PARTS: Array = ["_project", "bend", "point_at", "heading_at", "length", "_find",
-		"_steer_for", "_turns_of"]
+		"_steer_for", "_turns_of", "_build_grid"]
 
 ## One native follower for every driver, set up with these numbers, or null
 ## without the module; and whether it has been looked for.
@@ -345,10 +345,16 @@ func _project(p: Vector2, first: int, last: int) -> float:
 ## Where along the route a point lies, projected on its nearest segment:
 ## the same answer as projecting it on every segment (the first of any that
 ## tie), found through a grid of the segments, ring by ring of cells outward
-## until nothing farther can be nearer.
+## until nothing farther can be nearer; natively, where the module is loaded
+## and its script works this as this one does, by projecting it on every
+## segment, to the same answer.
 func nearest_along(p: Vector2) -> float:
 	if route.size() < 2:
 		return along
+	if _along.size() == route.size() and _follows_natively():
+		var out: PackedFloat64Array = _follower.nearest(route, _along, p.x, p.y, along, _segment)
+		_segment = int(out[1])
+		return out[0]
 	if _grid.is_empty():
 		_build_grid()
 	var home := Vector2i(floori(p.x / GRID_CELL_M), floori(p.y / GRID_CELL_M))
