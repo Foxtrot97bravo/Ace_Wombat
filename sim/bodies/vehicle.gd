@@ -157,8 +157,12 @@ var stock_rounds: int = 0
 ## Shots fired this tick, for the world to send out after its step.
 var shells_to_fire: int = 0
 var rounds_to_fire: int = 0
-## The ground's upward normal under it.
-var up := Vector3.UP
+## The ground's upward normal under it. Setting it, like setting its heading,
+## counts in _turn_count (truck.gd).
+var up := Vector3.UP:
+	set(value):
+		up = value
+		_turn_count += 1
 var controls := DriveInput.new()
 ## The share of its height behind the earth: 0 in the open, hull_down_share
 ## hull-down, up to dug_in_share dug in. Its cover numbers, or none (then it
@@ -177,6 +181,15 @@ var _drive_parts_changed: int = -1
 var _drive_terrain: Object = null
 var _drive_terrain_same: bool = false
 var _drive_walker: Object = null
+## Its orientation and the way it faces along the ground under it
+## (_ahead(up)), as worked out when _turn_count was _turned_at: they stand
+## until its heading or up is set again. Whether its script changes how
+## either is worked out from them (1 or 0, -1 until asked): then they're
+## worked out every time.
+var _turned := Quaternion.IDENTITY
+var _turned_ahead := Vector3.ZERO
+var _turned_at: int = -1
+var _turn_parts_changed: int = -1
 
 
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
@@ -248,9 +261,21 @@ func place(world: RefCounted, x: float, z: float, toward: float) -> void:
 
 ## Its heading turned to lie on the ground under it.
 func orientation() -> Quaternion:
-	var ahead: Vector3 = _ahead(up)
-	var right: Vector3 = ahead.cross(up).normalized()
-	return Basis(right, up, -ahead).get_rotation_quaternion()
+	if _turned_at != _turn_count or _turn_parts_changed != 0:
+		_turn()
+	return _turned
+
+
+## Works out its orientation and the way it faces along the ground from its
+## heading and up, kept until either is set again.
+func _turn() -> void:
+	if _turn_parts_changed < 0:
+		_turn_parts_changed = 1 if Native.changes(get_script(), "_ahead") \
+				or Native.changes(get_script(), "level_ahead") else 0
+	_turned_ahead = _ahead(up)
+	var right: Vector3 = _turned_ahead.cross(up).normalized()
+	_turned = Basis(right, up, -_turned_ahead).get_rotation_quaternion()
+	_turned_at = _turn_count
 
 
 ## The middle of its box: half its height up from the ground, along its own
@@ -291,7 +316,9 @@ func level_ahead() -> Vector3:
 
 ## Its velocity, along the ground.
 func velocity() -> Vector3:
-	return _ahead(up) * speed
+	if _turned_at != _turn_count or _turn_parts_changed != 0:
+		_turn()
+	return _turned_ahead * speed
 
 
 ## The part of its box above the earth: its half extents, a world point in
