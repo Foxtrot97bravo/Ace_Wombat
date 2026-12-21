@@ -168,13 +168,14 @@ func _hear(landed: Dictionary, members: Array, seen: Dictionary) -> void:
 
 
 ## Whether it can answer fire that landed: its shooter is one its crews see,
-## within reach of one of its guns that could hurt it.
+## within reach of one of its guns that could hurt it and has something left
+## to fire.
 static func answers(heard: Dictionary, members: Array, seen: Dictionary) -> bool:
 	if heard.by == "" or not seen.has(heard.by):
 		return false
 	var at: Vector3 = seen[heard.by].at
 	for member in members:
-		if member.wrecked or not member.has_gun:
+		if member.wrecked or not member.has_gun or member.ammo == 0:
 			continue
 		var hurts: bool = member.fires_shells if heard.by_kind == "vehicle" else not member.fires_shells
 		if hurts and member.position.distance_to(at) <= float(member.gun.reach_m):
