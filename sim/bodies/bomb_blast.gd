@@ -28,14 +28,17 @@ static func at_distance(type: RefCounted, distance: float) -> float:
 
 ## How far a truck's or vehicle's box is from a burst, by the blast's
 ## measure, with the box where it stood `share` of the way through the tick.
+## Only the part above the earth counts: a vehicle in cover has the earth
+## between the burst and the rest.
 static func truck_distance(truck: RefCounted, burst: Vector3, up_share: float, share: float = 1.0) -> float:
-	# The burst in the box's own axes (its up: the world's for a truck, the
-	# ground's for a vehicle).
-	var p: Vector3 = truck.local_at(burst, share)
-	var across: float = maxf(absf(p.x) - truck.half.x, 0.0)
-	var along: float = maxf(absf(p.z) - truck.half.z, 0.0)
-	var below: float = -truck.half.y - p.y
-	var above: float = p.y - truck.half.y
+	# The burst in the exposed part's own axes (its up: the world's for a
+	# truck, the ground's for a vehicle).
+	var p: Vector3 = truck.exposed_local_at(burst, share)
+	var half: Vector3 = truck.exposed_half()
+	var across: float = maxf(absf(p.x) - half.x, 0.0)
+	var along: float = maxf(absf(p.z) - half.z, 0.0)
+	var below: float = -half.y - p.y
+	var above: float = p.y - half.y
 	var up: float = 0.0
 	if below > 0.0:
 		# The whole box is above the burst.
