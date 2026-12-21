@@ -7,6 +7,7 @@
 
 #include "ground_surfaces.h"
 #include "rounds_stepper.h"
+#include "route_follower.h"
 #include "sight_looker.h"
 #include "terrain_walker.h"
 #include "vehicle_drive.h"
@@ -22,6 +23,7 @@ static void initialize_ace_wombat_native(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SightLooker);
 	GDREGISTER_CLASS(GroundSurfaces);
 	GDREGISTER_CLASS(VehicleDrive);
+	GDREGISTER_CLASS(RouteFollower);
 }
 
 static void uninitialize_ace_wombat_native(ModuleInitializationLevel p_level) {
