@@ -95,6 +95,20 @@ static func _supply(script: GDScript, until: String, sink_s: int = -1) -> Dictio
 	var ticks: int = LIMIT_S * 120
 	for t in ticks:
 		base.update(world)
+		# Each run as it leaves: how formed up its escorts are, as it saw them.
+		if run.runs > runs:
+			runs = run.runs
+			left_at = t
+			var leaving: RefCounted = world.vehicles[run.ship]
+			var worst: float = 0.0
+			var afloat: int = 0
+			for i in run.escorts.size():
+				var escort: RefCounted = world.vehicles[run.escorts[i]]
+				if escort.wrecked:
+					continue
+				afloat += 1
+				worst = maxf(worst, _off_station(escort, leaving, numbers.sea_wave[i]))
+			out.left.append({"s": t / 120.0, "formed": worst, "escorts": afloat})
 		drives.resize(world.vehicles.size())
 		fleet.control(world, drives)
 		world.step([], drives)
@@ -115,19 +129,6 @@ static func _supply(script: GDScript, until: String, sink_s: int = -1) -> Dictio
 			tickets = base.tickets
 			if at_end and out.arrived_s < 0.0:
 				out.arrived_s = t / 120.0
-		# Each run as it leaves: how formed up its escorts are.
-		if run.runs > runs:
-			runs = run.runs
-			left_at = t
-			var worst: float = 0.0
-			var afloat: int = 0
-			for i in run.escorts.size():
-				var escort: RefCounted = world.vehicles[run.escorts[i]]
-				if escort.wrecked:
-					continue
-				afloat += 1
-				worst = maxf(worst, _off_station(escort, supply, numbers.sea_wave[i]))
-			out.left.append({"s": t / 120.0, "formed": worst, "escorts": afloat})
 		var sailing_in: bool = left_at >= 0 and not supply.wrecked and out.arrived_s < 0.0
 		if sailing_in:
 			out.off_route = maxf(out.off_route, _off_line(Vector2(supply.ground_x, supply.ground_z), way_in))
