@@ -1,6 +1,6 @@
 ## Prototype missions, Front Line's waves (sim/pilots/base_command.gd and the
 ## column's fight in sim/pilots/column.gd; the True Star's Front Line): each
-## base sends its troops out in waves, battalion after battalion, and each
+## base sends its troops out in waves, wave after wave, and each
 ## side's troops get better as the war goes. Waves that meet set up and fight
 ## it out with their gunners, and things finish: a winning wave drives into
 ## the gap if it's fresh, or digs in on the ground it took if it's spent.
@@ -30,14 +30,14 @@ const HOPE_FILE: String = "res://data/ground/hope.json"
 
 ## The schedule is watched this long into the war, minutes.
 const WAR_MINUTES: int = 31
-## A battalion's vehicles must stand within this of their road's centre line
+## A wave's vehicles must stand within this of their road's centre line
 ## (its half width), m, facing along it within this, degrees, and its lead
 ## where it should be within this, m.
 const ON_ROAD_M: float = 5.0
 const FACING_DEG: float = 5.0
 const LEAD_M: float = 1.0
 
-## The meetings: two battalions marching at each other on a level road,
+## The meetings: two waves marching at each other on a level road,
 ## their leads 4.5 to 6 km apart, the second's road up to 200 m to one side.
 ## Even ones on even numbers; in the rest the second is a remnant of a
 ## scout car, a tank and a supply truck. Each runs until its winner has dug
@@ -58,14 +58,14 @@ const DRIVE_ON_M: float = 50.0
 
 ## Bases send waves: both bases' commands on the Front Line map, the war
 ## watched 31 minutes, the clock alone moving. With nothing lost, each sent a
-## battalion down each of its roads at 0 and 10 minutes and held back the
-## next two, having its two on each road. With each road's first battalion
+## wave down each of its roads at 0 and 10 minutes and held back the
+## next two, having its two on each road. With each road's first wave
 ## knocked out at 15 minutes and its second at 25, it sent at 0, 10, 20 and
-## 30 minutes. Every battalion came from its base's own end of its road, in
+## 30 minutes. Every wave came from its base's own end of its road, in
 ## marching order, bunched at the road's start and facing along it, on its
 ## side; the first two waves came as rookies, the third as veterans and the
 ## fourth as aces, each crew spotting and seeing as its level says, every gun
-## manned and every battalion with its hope. Control: a base whose troops
+## manned and every wave with its hope. Control: a base whose troops
 ## never get better is caught.
 func test_bases_send_waves() -> Dictionary:
 	var held: Dictionary = _send(BaseCommand, false)
@@ -76,17 +76,17 @@ func test_bases_send_waves() -> Dictionary:
 		"name": "Bases send waves",
 		"passed": held.ok and held.per_road == [most, most, most, most] and r.ok and r.per_road == [4, 4, 4, 4]
 				and not flat.ok and flat.wrong_levels > 0,
-		"detail": "with nothing lost, each base sent %s battalions down each road (at most %d on a road), %d out of place; with roads cleared by knockouts, %s, %d battalions in %d minutes, %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, levels by wave %s, %d with the wrong level, %d crews spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
-			held.per_road, most, held.misplaced, r.per_road, r.battalions, WAR_MINUTES, r.misplaced, r.worst_lead,
+		"detail": "with nothing lost, each base sent %s waves down each road (at most %d on a road), %d out of place; with roads cleared by knockouts, %s, %d waves in %d minutes, %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, levels by wave %s, %d with the wrong level, %d crews spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
+			held.per_road, most, held.misplaced, r.per_road, r.waves, WAR_MINUTES, r.misplaced, r.worst_lead,
 			r.worst_off, r.worst_facing, r.misordered, r.unmanned, r.levels, r.wrong_levels, r.wrong_crews,
 			flat.wrong_levels],
 	}
 
 
 ## Runs both bases' commands (from a script) through the war's first minutes,
-## the clock alone moving, knocking out each road's first battalion at 15
+## the clock alone moving, knocking out each road's first wave at 15
 ## minutes and its second at 25 if `knockouts`, and checks what they sent:
-## per_road, the battalions down each road, base by base.
+## per_road, the waves down each road, base by base.
 static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 	var world: RefCounted = TestWorlds.front_line()
 	var waves: Dictionary = DataFiles.load_json(WAVES_FILE)
@@ -119,7 +119,7 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 	while t < WAR_MINUTES * 60 * 120:
 		due.append(t)
 		t += every
-	var r: Dictionary = {"battalions": 0, "per_road": [], "misplaced": 0, "worst_lead": 0.0, "worst_off": 0.0,
+	var r: Dictionary = {"waves": 0, "per_road": [], "misplaced": 0, "worst_lead": 0.0, "worst_off": 0.0,
 		"worst_facing": 0.0, "misordered": 0, "unmanned": 0, "levels": [], "wrong_levels": 0, "wrong_crews": 0}
 	var b: int = 0
 	for name in ["airbase", "carrier"]:
@@ -131,7 +131,7 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 		nth_on_road.fill(0)
 		var levels: Array = []
 		for c in base.columns.size():
-			r.battalions += 1
+			r.waves += 1
 			var column: RefCounted = base.columns[c]
 			var road: int = base.route_of[c]
 			var wave: int = nth_on_road[road]
@@ -163,7 +163,7 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 				r.worst_facing = maxf(r.worst_facing, facing)
 				if off > ON_ROAD_M or facing > FACING_DEG:
 					misplaced = true
-				if vehicle.id != march.battalion[i] or world.vehicle_sides[base.indices[c][i]] != int(orders.side):
+				if vehicle.id != march.wave[i] or world.vehicle_sides[base.indices[c][i]] != int(orders.side):
 					ordered = false
 				var crew: Dictionary = waves.levels[base.level_of[c]]
 				var sight: RefCounted = column.sights[i]
@@ -185,7 +185,7 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 	return r
 
 
-## Waves fight it out: in 8 meetings of two battalions marching at each other
+## Waves fight it out: in 8 meetings of two waves marching at each other
 ## on a level road, both with their gunners, every meeting finished: one side
 ## broke or was wiped out, inside 12 minutes. Then the winner, once none of
 ## its crews had had the enemy close for its 30 s, dug in where it stood if
@@ -261,7 +261,7 @@ static func _meeting(n: int, script: GDScript) -> Dictionary:
 		var x: float = 0.0 if side == 0 else off
 		var way: float = -1.0 if side == 0 else 1.0
 		var points: Array = [[x, -way * ROAD_M], [x, way * ROAD_M]]
-		var kinds: Array = march.battalion if side == 0 or not lopsided else REMNANT
+		var kinds: Array = march.wave if side == 0 or not lopsided else REMNANT
 		var members: Array = []
 		var places: Array = []
 		for i in kinds.size():
