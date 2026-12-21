@@ -63,7 +63,16 @@ func _initialize() -> void:
 			if only != "" and not (only in suite.STAGE or only in test_name):
 				continue
 			var started: int = Time.get_ticks_usec()
-			var result: Dictionary = suite.call(test_name)
+			var raw: Variant = suite.call(test_name)
+			var result: Dictionary
+			if raw is Dictionary and raw.has("passed") and raw.has("name") and raw.has("detail"):
+				result = raw
+			else:
+				result = {
+					"name": test_name,
+					"passed": false,
+					"detail": "the test stopped before it returned a result",
+				}
 			result["seconds"] = (Time.get_ticks_usec() - started) / 1000000.0
 			result["stage"] = suite.STAGE
 			result["test"] = test_name
