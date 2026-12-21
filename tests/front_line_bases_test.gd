@@ -52,8 +52,11 @@ const LATER_S: float = 60.0
 const RUN_IN_FROM := Vector2(-14000.0, 1500.0)
 const RUN_IN_TO := Vector2(-9600.0, 1500.0)
 ## The coastal guns must hold their fire until within their reach, and open
-## within this of it, m.
+## within this of it, m. They lay for where the craft will be when the shell
+## lands, about 3 s on, so they may open with it up to this much farther off
+## than their reach, m.
 const OPENS_WITHIN_M: float = 400.0
+const LEAD_SLACK_M: float = 50.0
 ## The flight lines: heavy bombs dropped from this high over their points.
 const DROP_M: float = 100.0
 ## The stalemate runs this long, s: over three hours.
@@ -166,8 +169,8 @@ static func _run_in(script: GDScript) -> Dictionary:
 ## fires at it and their rounds strike it; the coastal guns, whose shells are
 ## for ships and ground targets, fire none at it. An enemy landing craft
 ## sailing in for the beach: the coastal guns hold their fire until it's
-## within their reach, open within 400 m of it, and sink it before it
-## beaches. Control: defenses with no crews at their guns fire nothing, and
+## within their reach (give or take the 50 m it sails while a shell flies),
+## open within 400 m of it, and sink it before it beaches. Control: defenses with no crews at their guns fire nothing, and
 ## the landing craft beaches, caught.
 func test_defenses_fire_on_what_they_see() -> Dictionary:
 	var raid: Dictionary = _raid(Defenses, true)
@@ -182,7 +185,7 @@ func test_defenses_fire_on_what_they_see() -> Dictionary:
 	var held: bool = not run.opened_m.is_empty()
 	var opened: Array = []
 	for d in run.opened_m:
-		held = held and d > 0.0 and d <= run.reach_m and d >= run.reach_m - OPENS_WITHIN_M
+		held = held and d > 0.0 and d <= run.reach_m + LEAD_SLACK_M and d >= run.reach_m - OPENS_WITHIN_M
 		opened.append("%.0f" % d)
 	var passed: bool = all_fired and raid.hits > 0 and raid.shells == 0 and held and run.sunk_s >= 0.0
 	var unmanned_rounds: int = 0
