@@ -28,9 +28,13 @@
 ## wave that is spent, having lost a share of its strength or with its hope
 ## fallen that far, digs in where it is: every vehicle not out on a verge yet
 ## pulls off, alternately left and right, a short way up the road, and all of
-## them hold their places there and dig in, ready for the counterattack. A
-## fresher one drives on into the gap, back on the road, its scouts back out
-## in front.
+## them hold their places there and dig in, ready for the counterattack, while
+## its convoy brings up ammunition: each supply truck with stock drives up
+## the road to the nearest vehicle ahead of it that is short and that no
+## other truck is bringing to, stops abreast of it until it is full or the
+## truck is out (the world hands it over, resupply.gd), and then pulls onto
+## the verge where it is. A fresher one drives on into the gap, back on the
+## road, its scouts back out in front.
 ##
 ## Given hope (hope.gd, from its crews' sights), the column breaks when its
 ## hope is gone or it has lost 30 to 40 percent, and the break is when the
@@ -74,8 +78,10 @@ var contact: float = INF
 var bounding: bool = false
 ## Whether it has dug in, spent, where its fight ended.
 var dug_in: bool = false
-## Dug in: the line along the route each vehicle holds at, m.
+## Dug in: the line along the route each vehicle holds at, m, and for each
+## supply truck the vehicle it is bringing ammunition to, or -1.
 var hold_at: Array = []
+var bringing: Array = []
 ## Whether its own crews have seen the enemy since it last moved off, and
 ## when last they had a live one close (or it set up, if later).
 var _sighted: bool = false
@@ -466,39 +472,88 @@ func _drive_on() -> void:
 
 
 ## Digging in: every vehicle not out on its verge yet pulls off, alternately
-## left and right if it has no verge of its own, moving up to verge_in_m
-## along the road to get there, never closer than VERGE_ROOM_M behind the
-## next vehicle ahead on that side, and holds there; the rest hold where they
-## are.
+## left and right if it has no verge of its own, and holds there; the rest
+## hold where they are.
 func _dig_in() -> void:
 	dug_in = true
 	hold_at = []
+	bringing = []
 	var verge: float = float(numbers.verge_m)
 	var turn: float = 1.0
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
 		hold_at.append(driver.along)
+		bringing.append(-1)
 		if vehicles[i].wrecked or driver.pulled_off:
 			continue
 		if driver.lane == 0.0:
 			driver.lane = verge * turn
 			turn = -turn
 	for i in vehicles.size():
-		var driver: RefCounted = drivers[i]
-		if vehicles[i].wrecked or driver.pulled_off or absf(driver.off_line(vehicles[i]) - driver.lane) <= ON_VERGE_M:
+		_move_to_verge(i)
+
+
+## Sends vehicle i out to its verge if it isn't there yet: moving up to
+## verge_in_m along the road to get there, never closer than VERGE_ROOM_M
+## behind the next vehicle ahead on that side.
+func _move_to_verge(i: int) -> void:
+	var driver: RefCounted = drivers[i]
+	if vehicles[i].wrecked or driver.pulled_off or absf(driver.off_line(vehicles[i]) - driver.lane) <= ON_VERGE_M:
+		return
+	var to: float = driver.along + float(numbers.verge_in_m)
+	for j in vehicles.size():
+		var other: RefCounted = drivers[j]
+		if j == i or vehicles[j].wrecked or other.pulled_off or signf(other.lane) != signf(driver.lane) \
+				or other.along <= driver.along:
 			continue
-		var to: float = driver.along + float(numbers.verge_in_m)
-		for j in vehicles.size():
-			var other: RefCounted = drivers[j]
-			if j == i or vehicles[j].wrecked or other.pulled_off or signf(other.lane) != signf(driver.lane) \
-					or other.along <= driver.along:
-				continue
-			to = minf(to, hold_at[j] - vehicles[j].half.z - vehicles[i].half.z - VERGE_ROOM_M)
-		hold_at[i] = maxf(to, driver.along)
+		to = minf(to, hold_at[j] - vehicles[j].half.z - vehicles[i].half.z - VERGE_ROOM_M)
+	hold_at[i] = maxf(to, driver.along)
 
 
-## Dug in: every living vehicle holds its place.
+## The convoy bringing up ammunition, dug in: each supply truck keeps on to
+## the vehicle it is bringing to while that one is short and it has stock
+## for it, or takes the nearest one ahead of it that is short and no other
+## truck has, and drives up the road to stop abreast of it; with none left,
+## a truck that was bringing pulls onto the verge where it is.
+func _bring_up_ammunition() -> void:
+	for i in vehicles.size():
+		if roles[i] != Role.TRUCK or vehicles[i].wrecked:
+			continue
+		var was: int = bringing[i]
+		var client: int = was
+		if client >= 0 and not _wants_from(i, client):
+			client = -1
+		if client < 0:
+			var nearest: float = INF
+			for j in vehicles.size():
+				if j == i or bringing.has(j) or not _wants_from(i, j):
+					continue
+				var ahead: float = drivers[j].along - drivers[i].along
+				if ahead >= -ON_VERGE_M and ahead < nearest:
+					nearest = ahead
+					client = j
+		bringing[i] = client
+		if client >= 0:
+			drivers[i].lane = 0.0
+			hold_at[i] = maxf(drivers[client].along, drivers[i].along)
+		elif was >= 0:
+			drivers[i].lane = float(numbers.verge_m) * (1.0 if i % 2 == 0 else -1.0)
+			_move_to_verge(i)
+
+
+## Whether vehicle j of the wave is short of its load and truck i has stock
+## for its gun.
+func _wants_from(i: int, j: int) -> bool:
+	var vehicle: RefCounted = vehicles[j]
+	if vehicle.wrecked or vehicle.load_full <= 0 or vehicle.ammo >= vehicle.load_full:
+		return false
+	return vehicles[i].stock_shells > 0 if vehicle.fires_shells else vehicles[i].stock_rounds > 0
+
+
+## Dug in: every living vehicle holds its place, but the convoy bringing up
+## ammunition.
 func _hold() -> Array:
+	_bring_up_ammunition()
 	var drives: Array = []
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
