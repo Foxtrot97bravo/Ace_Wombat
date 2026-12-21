@@ -14,8 +14,13 @@ const AIPilot = preload("res://sim/pilots/ai/ai_pilot.gd")
 const Skill = preload("res://sim/pilots/ai/skill.gd")
 const Radio = preload("res://sim/pilots/ai/radio.gd")
 const AIFights = preload("res://tests/ai_fights.gd")
+const ProfilingWorld = preload("res://wip/profiling_world.gd")
+const ProfilingRounds = preload("res://wip/profiling_rounds.gd")
 
 const PARTS: Array[String] = ["sending", "looking", "driving and gunning", "AI pilots", "the step"]
+## The step's parts the profiling world times; the rest is the jets' and
+## vehicles' own steps.
+const STEP_PARTS: Array[String] = ["missiles", "rounds", "falling", "resupply"]
 
 
 func _initialize() -> void:
@@ -23,7 +28,11 @@ func _initialize() -> void:
 	var minutes: float = float(args[0]) if args.size() > 0 else 12.0
 	var per_side: int = int(args[1]) if args.size() > 1 else 8
 	var show: int = int(args[2]) if args.size() > 2 else 12
-	var world: RefCounted = TestWorlds.front_line()
+	var world: RefCounted = ProfilingWorld.new()
+	world.terrain = TestWorlds.front_line_terrain()
+	world.structures.configure(DataFiles.load_json(TestWorlds.FRONT_LINE_MAP))
+	world.rounds = ProfilingRounds.new()
+	ProfilingWorld.clear()
 	var waves: Dictionary = DataFiles.load_json("res://data/ground/waves.json")
 	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
 	var march: Dictionary = DataFiles.load_json("res://data/ground/columns.json")
@@ -67,8 +76,8 @@ func _initialize() -> void:
 	var drives: Array = []
 	var ticks: Array = []
 	var total := [0, 0, 0, 0, 0]
+	var step_total: Dictionary = {}
 	var count: int = roundi(minutes * 60.0 * 120.0)
-	var most_rounds: int = 0
 	for tick in count:
 		var t := [Time.get_ticks_usec(), 0, 0, 0, 0, 0]
 		for base in bases:
@@ -85,15 +94,18 @@ func _initialize() -> void:
 		for p in pilots:
 			inputs.append(p.fly())
 		t[4] = Time.get_ticks_usec()
+		ProfilingWorld.clear()
 		world.step(inputs, drives)
 		t[5] = Time.get_ticks_usec()
+		var step_parts: Dictionary = ProfilingWorld.spent.duplicate()
+		for key in step_parts:
+			step_total[key] = step_total.get(key, 0) + step_parts[key]
 		var parts: Array = []
 		for p in 5:
 			parts.append(t[p + 1] - t[p])
 			total[p] += t[p + 1] - t[p]
-		var in_air: int = world.rounds.count() if world.rounds.has_method("count") else 0
-		most_rounds = maxi(most_rounds, in_air)
-		ticks.append([t[5] - t[0], tick, parts, world.vehicles.size()])
+		ticks.append([t[5] - t[0], tick, parts, world.vehicles.size(), step_parts, world.missiles.size(),
+			world.rounds.count()])
 	ticks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	var line: String = "%d ticks, %d jets, %d vehicles at the end; average per tick" % [count, world.jets.size(), world.vehicles.size()]
 	var sum: float = 0.0
@@ -101,6 +113,10 @@ func _initialize() -> void:
 		line += " %.3f ms %s," % [total[p] / 1000.0 / count, PARTS[p]]
 		sum += total[p] / 1000.0 / count
 	print(line + " %.3f ms in all" % sum)
+	var in_step: String = "  of the step:"
+	for key in STEP_PARTS:
+		in_step += " %s %.3f ms," % [key, step_total.get(key, 0) / 1000.0 / count]
+	print(in_step)
 	var over: int = 0
 	for e in ticks:
 		if e[0] > 8333:
@@ -111,5 +127,9 @@ func _initialize() -> void:
 		var s: String = "tick %6d (%.1f s), %3d vehicles: %.2f ms =" % [e[1], e[1] / 120.0, e[3], e[0] / 1000.0]
 		for p in 5:
 			s += " %s %.2f," % [PARTS[p], e[2][p] / 1000.0]
+		s += " (of the step:"
+		for key in STEP_PARTS:
+			s += " %s %.2f," % [key, e[4].get(key, 0) / 1000.0]
+		s += " %d missiles, %d rounds in the air)" % [e[5], e[6]]
 		print(s)
 	quit()
