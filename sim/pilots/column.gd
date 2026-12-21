@@ -129,9 +129,10 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 	drivers = []
 	roles = []
 	sights = []
+	var line: Array = RoadDriver.line_of(points)
 	for vehicle in vehicles:
 		var driver: RefCounted = RoadDriver.new()
-		driver.follow(points, vehicle)
+		driver.follow_line(line, vehicle)
 		drivers.append(driver)
 		roles.append(ROLES[vehicle.id])
 		var sight: RefCounted = Sight.new()
@@ -141,7 +142,7 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 		sight.phase = (look_offset + (sights.size() * Sight.LOOK_TICKS) / members.size()) % Sight.LOOK_TICKS
 		sights.append(sight)
 	if not vehicles.is_empty():
-		_line.follow(points, vehicles[0])
+		_line.follow_line(line, vehicles[0])
 	pairs = []
 	var waiting: int = -1
 	for i in vehicles.size():
