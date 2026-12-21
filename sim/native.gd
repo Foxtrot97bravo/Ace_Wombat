@@ -7,6 +7,8 @@ extends RefCounted
 const EXTENSION: String = "res://native/ace_wombat_native.gdextension"
 
 static var _tried: bool = false
+## changes()' answers: "script path method" -> bool.
+static var _changed: Dictionary = {}
 
 
 ## Whether the module is loaded, loading it the first time it is asked.
@@ -41,3 +43,18 @@ static func sight_looker() -> Object:
 ## without the module or in a build of it from before it had them.
 static func ground_surfaces() -> Object:
 	return ClassDB.instantiate("GroundSurfaces") if loaded() and ClassDB.class_exists("GroundSurfaces") else null
+
+
+## Whether a script, or one it extends, changes a method its first base has
+## (it's listed more than once): such an object's work stays in GDScript,
+## since the native code does what the base script does. Worked out once a
+## script and method.
+static func changes(script: Script, method: String) -> bool:
+	var key: String = "%s %s" % [script.resource_path, method]
+	if not _changed.has(key):
+		var count: int = 0
+		for m in script.get_script_method_list():
+			if m.name == method:
+				count += 1
+		_changed[key] = count > 1
+	return _changed[key]
