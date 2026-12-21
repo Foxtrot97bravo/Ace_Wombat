@@ -49,7 +49,7 @@ const AIRFRAMES: Array[String] = ["light_fighter", "heavy_interceptor"]
 const AI_DIR: String = "res://sim/pilots/ai/"
 const BRAIN_FILES: Array[String] = [
 	"brain.gd", "memory.gd", "decision.gd", "fight_read.gd", "maneuvers.gd", "hands.gd", "flight_command.gd",
-	"skill.gd", "contact.gd", "picture.gd", "instruments.gd", "radio_call.gd", "moving_map.gd",
+	"skill.gd", "contact.gd", "picture.gd", "instruments.gd", "radio_call.gd", "moving_map.gd", "weapons.gd",
 ]
 const FORBIDDEN: Array[String] = [
 	"world", "jets", "missiles", "rounds", "structures", "terrain", "wind", "flares", "chaff",

@@ -41,6 +41,7 @@ const FORK_WINDOW_S: float = 20.0
 ## allows and the blind spots are a little smaller, so that only a pilot that
 ## truly knew too much is ever caught.
 const EYE_M: float = 5000.0 * 1.2 * 1.05
+const MISSILE_EYE_M: float = 1500.0 * 1.2 * 1.05
 const SUN_CONE: float = deg_to_rad(13.0)
 const SUN_FACTOR: float = 0.25 * 1.25
 const CLOUD_SLACK: float = 1.2
@@ -196,6 +197,8 @@ static func fly(setup: Setup, forked: bool = false, against: Dictionary = {}) ->
 	var kills: Array = []  # [tick, jet, by]
 	var crashes: Array = []  # [tick, jet]
 	var aim: Array = []  # [tick, shooter, error rad, range]
+	var warnings: Array = []  # per tick: PackedByteArray, per jet 1 for its lock warning, 2 for its launch warning
+	var missile_marks: Array = []  # per tick: PackedFloat64Array of every missile in flight's id, x, y, z
 	var fired: PackedInt32Array = PackedInt32Array()
 	fired.resize(n)
 	var gone := PackedByteArray()
@@ -205,6 +208,7 @@ static func fly(setup: Setup, forked: bool = false, against: Dictionary = {}) ->
 	if not against.is_empty():
 		compare = _start_compare(setup, against, made)
 	var end_tick: int = ticks
+	var settled: bool = false
 	var t: int = 0
 	while t < ticks:
 		if forked and t == setup.fork_tick and setup.fork_slot >= 0:
@@ -224,6 +228,9 @@ static func fly(setup: Setup, forked: bool = false, against: Dictionary = {}) ->
 				tick_inputs.append(p.fly(world.jets[i]))
 			else:
 				tick_inputs.append(p.fly())
+		var held := PackedFloat64Array()
+		for jet in world.jets:
+			held.append(_structure_left(jet))
 		var flat: PackedFloat32Array = world.step(tick_inputs)
 		inputs.append_array(flat)
 		var state := PackedFloat64Array()
@@ -231,9 +238,29 @@ static func fly(setup: Setup, forked: bool = false, against: Dictionary = {}) ->
 			state.append_array([jet.position.x, jet.position.y, jet.position.z, jet.velocity.x, jet.velocity.y, jet.velocity.z,
 				jet.orientation.x, jet.orientation.y, jet.orientation.z, jet.orientation.w])
 		states.append(state)
+		var gun_damage := PackedFloat64Array()
+		gun_damage.resize(n)
 		for end in world.rounds.ends:
 			if end.has("jet"):
 				hits.append([t, int(end["shooter"]), int(end["jet"]), float(end["damage"])])
+				gun_damage[int(end["jet"])] += float(end["damage"])
+		# A missile that burst on a jet: what the jet lost this tick, less
+		# what the gun took.
+		for end in world.missile_ends:
+			var struck: int = int(end["jet"])
+			if struck >= 0:
+				var lost: float = maxf(held[struck] - _structure_left(world.jets[struck]) - gun_damage[struck], 0.0)
+				hits.append([t, int(end["launcher"]), struck, lost])
+				gun_damage[struck] += lost
+		var warn := PackedByteArray()
+		warn.resize(n)
+		for i in n:
+			warn[i] = (1 if world.jets[i].lock_warning else 0) | (2 if world.jets[i].launch_warning else 0)
+		warnings.append(warn)
+		var marks := PackedFloat64Array()
+		for missile in world.missiles:
+			marks.append_array([float(missile.id), missile.position.x, missile.position.y, missile.position.z])
+		missile_marks.append(marks)
 		for i in n:
 			var jet: RefCounted = world.jets[i]
 			if gone[i] == 0 and (jet.killed or jet.crashed):
@@ -264,17 +291,20 @@ static func fly(setup: Setup, forked: bool = false, against: Dictionary = {}) ->
 		if not compare.is_empty():
 			if _compare_tick(compare, world, flat, t):
 				end_tick = t + 1
+				settled = true
 				break
 		t += 1
 		if setup.to_the_end and _one_team_left(world, team_of, gone):
 			# Fly on a second so the last moments are on the record.
 			ticks = mini(ticks, t + SimConstants.TICK_RATE)
-	if end_tick == ticks:
+	# Flown to the end, or cut short once one side was gone: as far as it went.
+	if not settled:
 		end_tick = t
 	var logs: Array = []
 	for i in n:
 		logs.append(pilots[i].brain.log if skills[i] != null else [])
 	return {"inputs": inputs, "states": states, "hits": hits, "kills": kills, "crashes": crashes, "aim": aim,
+		"warnings": warnings, "missile_marks": missile_marks,
 		"ticks": end_tick, "team_of": team_of, "skills": skills, "radio": radio.log, "logs": logs,
 		"compare": compare, "fired": fired}
 
@@ -296,6 +326,14 @@ static func replay(setup: Setup, record: Dictionary) -> int:
 			if _differs(world, state, j):
 				return t
 	return -1
+
+
+## All the structure a jet has left, over its parts.
+static func _structure_left(jet: RefCounted) -> float:
+	var left: float = 0.0
+	for part in jet.structure.size():
+		left += jet.structure[part]
+	return left
 
 
 static func _one_team_left(world: RefCounted, team_of: PackedInt32Array, gone: PackedByteArray) -> bool:
@@ -356,9 +394,16 @@ static func _compare_tick(c: Dictionary, world: RefCounted, flat: PackedFloat32A
 	if c["could_know"] < 0:
 		var now: int = t + 1
 		var before: PackedFloat64Array = against["states"][t]
+		var heard: int = (1 if world.jets[o].lock_warning else 0) | (2 if world.jets[o].launch_warning else 0)
 		if c["parted"] < 0 and _differs(world, before, o):
 			c["could_know"] = now
 			c["how"] = "its own jet moved"
+		elif heard != int(against["warnings"][t][o]):
+			c["could_know"] = now
+			c["how"] = "its warnings"
+		elif _missile_differs_near(world, against["missile_marks"][t], o):
+			c["could_know"] = now
+			c["how"] = "its senses"
 		else:
 			for j in world.jets.size():
 				if j == o or not _differs(world, before, j):
@@ -387,6 +432,27 @@ static func _compare_tick(c: Dictionary, world: RefCounted, flat: PackedFloat32A
 		return true
 	if known >= 0 and t > known + c["reaction"] + 3 * SimConstants.TICK_RATE:
 		return true
+	return false
+
+
+## Whether a missile in flight differs from the recording (there in one and
+## not the other, or somewhere else) within the generous reach of the eyes
+## of jet `o`: no blind spots, past the keep range.
+static func _missile_differs_near(world: RefCounted, marks: PackedFloat64Array, o: int) -> bool:
+	var eye: Vector3 = world.jets[o].position
+	var was: Dictionary = {}
+	for k in range(0, marks.size(), 4):
+		was[int(marks[k])] = Vector3(marks[k + 1], marks[k + 2], marks[k + 3])
+	for missile in world.missiles:
+		var then: Variant = was.get(int(missile.id))
+		was.erase(int(missile.id))
+		if then != null and then == missile.position:
+			continue
+		if missile.position.distance_to(eye) < MISSILE_EYE_M or (then != null and (then as Vector3).distance_to(eye) < MISSILE_EYE_M):
+			return true
+	for id in was:
+		if (was[id] as Vector3).distance_to(eye) < MISSILE_EYE_M:
+			return true
 	return false
 
 
@@ -454,8 +520,8 @@ static func could_detect(world: RefCounted, o: int, point: Vector3, t: int, rada
 # --- Reading a recorded fight ---
 
 ## Whether a crash was forced: in the seconds before it, an enemy had the
-## jet in its gun (within 2 km, behind it, its nose on it), or it had been
-## hit.
+## jet in its gun (within 2 km, behind it, its nose on it), a missile was
+## locked on it, or it had been hit.
 static func forced(record: Dictionary, crash: Array) -> bool:
 	var t: int = crash[0]
 	var j: int = crash[1]
@@ -463,6 +529,10 @@ static func forced(record: Dictionary, crash: Array) -> bool:
 	var from: int = maxi(0, t - int(FORCED_S * SimConstants.TICK_RATE))
 	for h in record["hits"]:
 		if h[2] == j and h[0] >= from and h[0] <= t:
+			return true
+	var warnings: Array = record["warnings"]
+	for k in range(from, mini(t + 1, warnings.size())):
+		if int(warnings[k][j]) & 1:
 			return true
 	var states: Array = record["states"]
 	for k in range(from, mini(t + 1, states.size())):
