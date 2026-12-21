@@ -33,6 +33,14 @@ var g_min: float = -3.0
 ## attack limit: what a "G available" cue on the HUD shows.
 var g_available: float = 9.0
 var roll_rate_max: float = 4.0
+## How the jet rolls at this speed, as its pilot knows it: the roll rate the
+## ailerons can hold (rad/s), the fastest a roll can build or stop on the
+## ailerons alone (rad/s²), and how fast it builds with the rudder following
+## it (rad/s² at an angle of attack whose tangent is 1: at a higher angle of
+## attack a roll builds and stops slower, as roll_build / tan(alpha)).
+var roll_rate_available: float = 4.0
+var roll_accel_max: float = 30.0
+var roll_build: float = 1.5
 var sideslip_per_pedal: float = 0.14
 
 ## The pilot's body: how deep the G vignette is and how hard it's straining.

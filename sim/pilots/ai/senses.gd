@@ -276,6 +276,17 @@ func _instruments(jet: RefCounted, now: int) -> RefCounted:
 	o.g_available = minf(jet.fbw_g_max, jet.dynamic_pressure * jet.wing_area * _lift_at_limit * jet.lift_mach.at(jet.mach) / (jet.mass * SimConstants.GRAVITY))
 	o.g_min = jet.fbw_g_min
 	o.roll_rate_max = jet.fbw_roll_rate_max
+	# How the jet rolls at this speed: the ailerons' full throw (less where the
+	# air loads won't let them reach it) holds a roll rate that grows with
+	# speed, up to the fly-by-wire's limit; and the fly-by-wire builds a roll
+	# only as fast as the rudder can swing the nose to follow it.
+	var q: float = jet.dynamic_pressure
+	var aileron_reach: float = jet.aileron_max if q <= jet.aileron_force_limit_q else jet.aileron_max * jet.aileron_force_limit_q / q
+	var rudder_reach: float = jet.rudder_max if q <= jet.rudder_force_limit_q else jet.rudder_max * jet.rudder_force_limit_q / q
+	var power: float = jet._roll_power
+	o.roll_rate_available = minf(jet.fbw_roll_rate_max * power, aileron_reach * jet.roll_per_aileron * power * 2.0 * maxf(jet.airspeed, 30.0) / maxf(-jet.roll_damping * jet.span, 1e-3))
+	o.roll_accel_max = q * jet.wing_area * jet.span * jet.roll_per_aileron * aileron_reach * power / maxf(jet.inertia.z.z, 1.0)
+	o.roll_build = 0.5 * q * jet.wing_area * jet.span * jet.yaw_per_rudder * rudder_reach / maxf(jet.inertia.y.y, 1.0)
 	o.sideslip_per_pedal = jet.fbw_sideslip_per_pedal
 	o.vignette = jet.pilot.vignette()
 	o.strain = jet.pilot.strain()
