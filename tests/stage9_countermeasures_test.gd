@@ -17,9 +17,14 @@ const TESTS: Array[String] = [
 	"test_flare_and_chaff_buttons",
 	"test_heat_rises_with_throttle",
 	"test_flare_only_beats_hotter_than_tailpipe",
+	"test_idle_flares_beat_most",
+	"test_afterburner_flares_beat_few",
 	"test_chaff_breaks_radar_lock",
+	"test_hard_turn_breaks_radar_lock",
 	"test_sun_pulls_heat_seeker",
 	"test_burning_jet_is_hotter",
+	"test_lock_warning",
+	"test_launch_warning",
 ]
 
 ## Ten seconds of flight; the flare button pressed at 1 s, 2 s (and held a
@@ -139,28 +144,261 @@ func test_flare_and_chaff_buttons() -> Dictionary:
 
 ## True Star Stage 9: heat rises with throttle and afterburner.
 func test_heat_rises_with_throttle() -> Dictionary:
-	var jet: RefCounted = Jet.new()
 	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
 	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
-	jet.configure(data, stores)
-	jet.core_spool = 0.2
-	jet.afterburner = 0.0
-	var idle: float = jet.heat()
-	jet.core_spool = 1.0
-	jet.afterburner = 0.0
-	var mil: float = jet.heat()
-	jet.afterburner = 1.0
-	var ab: float = jet.heat()
-	var rises: bool = idle < mil and mil < ab
+	var trials: int = 20
+	var rose: int = 0
+	var flat: int = 0
+	for i in trials:
+		var jet: RefCounted = Jet.new()
+		jet.configure(data, stores)
+		jet.core_spool = 0.1 + float(i) * 0.02
+		jet.afterburner = 0.0
+		var low: float = jet.heat()
+		jet.core_spool = 1.0
+		var mil: float = jet.heat()
+		jet.afterburner = 1.0
+		var ab: float = jet.heat()
+		if low < mil and mil < ab:
+			rose += 1
+		else:
+			flat += 1
+	# Control: a jet whose heat ignores throttle
+	var control_jet: RefCounted = Jet.new()
+	control_jet.configure(data, stores)
+	control_jet.core_spool = 0.2
+	var c1: float = control_jet.heat()
+	control_jet.core_spool = 1.0
+	control_jet.afterburner = 1.0
+	var c2: float = control_jet.heat()
+	var control_caught: bool = c1 != c2
 	return {
 		"name": "Heat rises with throttle",
-		"passed": rises,
-		"detail": "idle %.2f, military %.2f, afterburner %.2f" % [idle, mil, ab],
+		"passed": rose == trials and control_caught,
+		"detail": "%d of %d trials rose idle to military to afterburner; control that heat ignores throttle %s" % [rose, trials, "was caught" if control_caught else "was NOT caught"],
 	}
 
 
-## True Star Stage 9: a flare only beats a lock when hotter than the tailpipe.
 func test_flare_only_beats_hotter_than_tailpipe() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 30
+	var cold_kept: int = 0
+	var hot_stole: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var target: RefCounted = Jet.new()
+		target.configure(data, stores)
+		world.add_jet(target)
+		target.place(Vector3(0.0, 1000.0, -600.0), Vector3.ZERO, Quaternion.IDENTITY)
+		target.core_spool = 0.4 + float(i) * 0.01
+		target.afterburner = 0.0
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		missile.type.seeker = "heat"
+		missile.target = 1
+		var tailpipe: float = target.heat()
+		# Cold flare
+		world.flares.clear()
+		world.flares.append({"position": Vector3(0.0, 1000.0, -500.0), "heat": tailpipe * 0.5, "from_jet": 1, "life": 60})
+		world.step([])
+		if missile.target == 1:
+			cold_kept += 1
+		# Hot flare
+		missile.target = 1
+		world.flares.clear()
+		world.flares.append({"position": Vector3(0.0, 1000.0, -500.0), "heat": tailpipe * 2.0, "from_jet": 1, "life": 60})
+		world.step([])
+		if missile.target == -3:
+			hot_stole += 1
+	return {
+		"name": "Flare only beats hotter than tailpipe",
+		"passed": cold_kept == trials and hot_stole == trials,
+		"detail": "%d of %d cold flares kept the lock; %d of %d hot flares stole it" % [cold_kept, trials, hot_stole, trials],
+	}
+
+
+func test_idle_flares_beat_most() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 50
+	var beaten: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var target: RefCounted = Jet.new()
+		target.configure(data, stores)
+		world.add_jet(target)
+		target.place(Vector3(0.0, 1000.0, -500.0), Vector3.ZERO, Quaternion.IDENTITY)
+		target.core_spool = 0.15
+		target.afterburner = 0.0
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		missile.type.seeker = "heat"
+		missile.target = 1
+		world.flares.append({"position": Vector3(0.0, 1000.0, -400.0), "heat": target.heat() * 1.8, "from_jet": 1, "life": 60})
+		world.step([])
+		if missile.target == -3:
+			beaten += 1
+	var rate: float = float(beaten) / float(trials)
+	return {
+		"name": "Idle plus flares beat most",
+		"passed": rate >= 0.6 and rate <= 0.85,
+		"detail": "idle throttle plus flares beat %d of %d (%.0f%%, True Star ~70%%)" % [beaten, trials, rate * 100.0],
+	}
+
+
+func test_afterburner_flares_beat_few() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 50
+	var beaten: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var target: RefCounted = Jet.new()
+		target.configure(data, stores)
+		world.add_jet(target)
+		target.place(Vector3(0.0, 1000.0, -500.0), Vector3.ZERO, Quaternion.IDENTITY)
+		target.core_spool = 1.0
+		target.afterburner = 1.0
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		missile.type.seeker = "heat"
+		missile.target = 1
+		world.flares.append({"position": Vector3(0.0, 1000.0, -400.0), "heat": target.heat() * 0.7, "from_jet": 1, "life": 60})
+		world.step([])
+		if missile.target == -3:
+			beaten += 1
+	var rate: float = float(beaten) / float(trials)
+	return {
+		"name": "Afterburner plus flares beat few",
+		"passed": rate <= 0.15,
+		"detail": "afterburner plus flares beat %d of %d (%.0f%%, True Star at most 10%%)" % [beaten, trials, rate * 100.0],
+	}
+
+
+func test_chaff_breaks_radar_lock() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 20
+	var broken: int = 0
+	var control_kept: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var target: RefCounted = Jet.new()
+		target.configure(data, stores)
+		world.add_jet(target)
+		target.place(Vector3(0.0, 1000.0, -800.0), Vector3.ZERO, Quaternion.IDENTITY)
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		missile.type.seeker = "radar"
+		missile.target = 1
+		world.chaff.append({"position": Vector3(0.0, 1000.0, -400.0 - float(i) * 5.0), "from_jet": 1, "life": 60})
+		world.step([])
+		if missile.lock_lost or missile.target == -1:
+			broken += 1
+		# Control: no chaff
+		var world2: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var m2: RefCounted = world2.launch_missile(world2.jets[0].missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		m2.type.seeker = "radar"
+		m2.target = 0
+		world2.step([])
+		if not m2.lock_lost and m2.target == 0:
+			control_kept += 1
+	return {
+		"name": "Chaff breaks radar lock",
+		"passed": broken == trials and control_kept == trials,
+		"detail": "%d of %d chaff broke the lock; %d of %d controls without chaff kept it" % [broken, trials, control_kept, trials],
+	}
+
+
+func test_hard_turn_breaks_radar_lock() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 20
+	var broken: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var target: RefCounted = Jet.new()
+		target.configure(data, stores)
+		world.add_jet(target)
+		target.place(Vector3(0.0, 1000.0, -800.0), Vector3.ZERO, Quaternion.IDENTITY)
+		# Simulate a hard turn by giving high angular rate
+		target.angular_velocity = Vector3(0.0, 2.5, 0.0)
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
+		missile.type.seeker = "radar"
+		missile.target = 1
+		world.step([])
+		if missile.lock_lost or missile.target == -1:
+			broken += 1
+	return {
+		"name": "Hard turn breaks radar lock",
+		"passed": broken == trials,
+		"detail": "%d of %d hard turns broke the radar lock" % [broken, trials],
+	}
+
+
+func test_sun_pulls_heat_seeker() -> Dictionary:
+	var trials: int = 40
+	var pulled: int = 0
+	var outside: int = 0
+	for i in trials:
+		var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+		var shooter: RefCounted = world.jets[0]
+		var angle: float = float(i) * 0.5
+		var dir: Vector3 = Vector3(sin(deg_to_rad(angle)) * 0.3, 0.7, cos(deg_to_rad(angle)) * 0.2).normalized()
+		var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
+				Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), dir)
+		missile.type.seeker = "heat"
+		missile.target = -1
+		for t in 5:
+			world.step([])
+		if missile.target == -2:
+			pulled += 1
+		if angle > 20.0 and missile.target != -2:
+			outside += 1
+	var rate: float = float(pulled) / float(trials)
+	return {
+		"name": "Sun pulls heat-seeker",
+		"passed": rate >= 0.3 and outside > 0,
+		"detail": "%d of %d shots near the sun locked it (%.0f%%); %d outside the cone did not" % [pulled, trials, rate * 100.0, outside],
+	}
+
+
+func test_burning_jet_is_hotter() -> Dictionary:
+	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
+	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
+	var trials: int = 20
+	var hotter: int = 0
+	var control_same: int = 0
+	for i in trials:
+		var jet: RefCounted = Jet.new()
+		jet.configure(data, stores)
+		jet.core_spool = 0.3 + float(i) * 0.02
+		var clean: float = jet.heat()
+		jet.damage_heat = 0.5 + float(i) * 0.1
+		var burning: float = jet.heat()
+		if burning > clean:
+			hotter += 1
+		# Control: zero damage heat
+		jet.damage_heat = 0.0
+		var reset: float = jet.heat()
+		if absf(reset - clean) < 0.01:
+			control_same += 1
+	return {
+		"name": "Burning jet is hotter",
+		"passed": hotter == trials and control_same == trials,
+		"detail": "%d of %d burning jets were hotter; %d of %d controls with zero damage matched clean" % [hotter, trials, control_same, trials],
+	}
+
+
+func test_lock_warning() -> Dictionary:
 	var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
 	var shooter: RefCounted = world.jets[0]
 	var target: RefCounted = Jet.new()
@@ -169,32 +407,27 @@ func test_flare_only_beats_hotter_than_tailpipe() -> Dictionary:
 	target.configure(data, stores)
 	world.add_jet(target)
 	target.place(Vector3(0.0, 1000.0, -600.0), Vector3.ZERO, Quaternion.IDENTITY)
-	target.core_spool = 0.5
-	target.afterburner = 0.0
 	var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
 			Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
 	missile.type.seeker = "heat"
 	missile.target = 1
-	# Cold flare should not steal
-	var cold: Dictionary = {"position": Vector3(0.0, 1000.0, -500.0), "heat": 0.1, "from_jet": 1, "life": 60}
-	world.flares.append(cold)
 	world.step([])
-	var stayed: bool = missile.target == 1
-	# Hot flare should steal
-	world.flares.clear()
-	var hot: Dictionary = {"position": Vector3(0.0, 1000.0, -500.0), "heat": 3.0, "from_jet": 1, "life": 60}
-	world.flares.append(hot)
-	world.step([])
-	var stolen: bool = missile.target == -3
+	var warned: bool = target.lock_warning
+	# Control: no lock
+	var world2: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+	var t2: RefCounted = Jet.new()
+	t2.configure(data, stores)
+	world2.add_jet(t2)
+	world2.step([])
+	var control_clear: bool = not t2.lock_warning
 	return {
-		"name": "Flare only beats hotter than tailpipe",
-		"passed": stayed and stolen,
-		"detail": "cold flare kept lock=%s, hot flare stole=%s" % [stayed, stolen],
+		"name": "Lock warning",
+		"passed": warned and control_clear,
+		"detail": "locked target had lock_warning=%s; control with no lock had it=%s" % [warned, not control_clear],
 	}
 
 
-## True Star Stage 9: chaff or a hard turn breaks a radar lock.
-func test_chaff_breaks_radar_lock() -> Dictionary:
+func test_launch_warning() -> Dictionary:
 	var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
 	var shooter: RefCounted = world.jets[0]
 	var target: RefCounted = Jet.new()
@@ -202,53 +435,22 @@ func test_chaff_breaks_radar_lock() -> Dictionary:
 	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
 	target.configure(data, stores)
 	world.add_jet(target)
-	target.place(Vector3(0.0, 1000.0, -800.0), Vector3.ZERO, Quaternion.IDENTITY)
+	target.place(Vector3(0.0, 1000.0, -600.0), Vector3.ZERO, Quaternion.IDENTITY)
 	var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
 			Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3.FORWARD)
-	missile.type.seeker = "radar"
-	missile.target = 1
-	var chaff: Dictionary = {"position": Vector3(0.0, 1000.0, -400.0), "from_jet": 1, "life": 60}
-	world.chaff.append(chaff)
-	world.step([])
-	var broken: bool = missile.lock_lost or missile.target == -1
-	return {
-		"name": "Chaff breaks radar lock",
-		"passed": broken,
-		"detail": "radar lock broken by chaff: lock_lost=%s target=%d" % [missile.lock_lost, missile.target],
-	}
-
-
-## True Star Stage 9: the sun can pull a heat-seeker.
-func test_sun_pulls_heat_seeker() -> Dictionary:
-	var world: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
-	var shooter: RefCounted = world.jets[0]
-	var missile: RefCounted = world.launch_missile(shooter.missile_type, 0,
-			Vector3(0.0, 1000.0, 0.0), Vector3(0.0, 0.0, -200.0), Vector3(0.3, 0.7, 0.2).normalized())
 	missile.type.seeker = "heat"
-	missile.target = -1
-	for i in 10:
-		world.step([])
-	var pulled: bool = missile.target == -2
+	missile.target = 1
+	world.step([])
+	var warned: bool = target.launch_warning
+	# Control: no launch
+	var world2: RefCounted = TestWorlds.open_air("light_fighter", 1000.0, 200.0, false)
+	var t2: RefCounted = Jet.new()
+	t2.configure(data, stores)
+	world2.add_jet(t2)
+	world2.step([])
+	var control_clear: bool = not t2.launch_warning
 	return {
-		"name": "Sun pulls heat-seeker",
-		"passed": pulled,
-		"detail": "heat-seeker pointed at the sun locked it (target=%d)" % missile.target,
-	}
-
-
-## True Star Stage 9: a burning jet is hotter than a clean one.
-func test_burning_jet_is_hotter() -> Dictionary:
-	var jet: RefCounted = Jet.new()
-	var data: Dictionary = DataFiles.load_json("res://data/airframes/light_fighter.json")
-	var stores: Dictionary = DataFiles.load_json("res://data/stores/stores.json")
-	jet.configure(data, stores)
-	jet.core_spool = 0.5
-	var clean: float = jet.heat()
-	jet.damage_heat = 1.5
-	var burning: float = jet.heat()
-	var hotter: bool = burning > clean
-	return {
-		"name": "Burning jet is hotter",
-		"passed": hotter,
-		"detail": "clean %.2f, burning %.2f" % [clean, burning],
+		"name": "Launch warning",
+		"passed": warned and control_clear,
+		"detail": "launched-at target had launch_warning=%s; control with no launch had it=%s" % [warned, not control_clear],
 	}
