@@ -27,7 +27,9 @@
 ##
 ## A base with defenses (defenses.gd) has its sites' crews look out and lay
 ## their guns along with its waves. It has fallen once its core is gone: the
-## airbase's core buildings all wrecked, or the carrier sunk.
+## airbase's core buildings all wrecked, or the carrier sunk. A base with a
+## flight line (airfield.gd) can't launch or rearm jets while its runway is
+## cratered or its deck hit.
 ##
 ## Not yet in the world's state: a replay or rewind of a match needs the
 ## world to make the same waves at the same ticks (Bases and the win).
@@ -66,6 +68,8 @@ var fleet: RefCounted = null
 ## Its defenses, the sites it holds and its core buildings (defenses.gd), or
 ## null.
 var defenses: RefCounted = null
+## Its flight line, its runway or its carrier's deck (airfield.gd), or null.
+var airfield: RefCounted = null
 
 
 ## Takes command of a base in the wave numbers, on a map (its roads), with
@@ -98,6 +102,8 @@ func level_at(tick: int) -> int:
 ## Sends its waves when they're due: one down each route, unless it already
 ## has most_on_road waves there with anyone alive.
 func update(world: RefCounted) -> void:
+	if airfield != null:
+		airfield.update(world)
 	if world.tick >= next_tick:
 		var level: int = level_at(world.tick)
 		for r in routes.size():
@@ -301,6 +307,16 @@ func control(drives: Array) -> void:
 			drives[places[i]] = out[i]
 	if defenses != null:
 		defenses.control(drives)
+
+
+## Whether its base can launch jets now, and rearm them: not with its runway
+## cratered or its deck hit (airfield.gd). A base with no flight line can't.
+func can_launch(world: RefCounted) -> bool:
+	return airfield != null and airfield.can_launch(world)
+
+
+func can_rearm(world: RefCounted) -> bool:
+	return airfield != null and airfield.can_rearm(world)
 
 
 ## Whether its base has fallen: the airbase once every core building is
