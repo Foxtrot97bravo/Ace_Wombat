@@ -11,7 +11,8 @@ const GroundCover = preload("res://sim/world/ground_cover.gd")
 const Native = preload("res://sim/native.gd")
 
 ## Setting any of the runway's or the deck's numbers drops what was worked
-## out from them (the hull's box, the native surfaces).
+## out from them (the hull's box, the native surfaces); so does a new cover,
+## or the cover set up anew.
 var has_runway: bool = false:
 	set(value):
 		has_runway = value
@@ -91,6 +92,10 @@ var _hull_bound_stale: bool = true
 var _surfaces: Object = null
 var _surfaces_stale: bool = true
 var _surfaces_cover: int = -1
+var _surfaces_cover_object: RefCounted = null
+## Whether the surfaces come from the native copy: there is one, and neither
+## this script nor the cover's changes how a surface is found.
+var _surfaces_native: bool = false
 var wire_positions := PackedFloat64Array()  # along the deck, from the centre, toward the bow
 var wire_span: float = 0.0
 var wire_height: float = 0.0
@@ -172,9 +177,9 @@ func on_runway(x: float, z: float) -> bool:
 func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 	var walker: Object = terrain.get("_walker")
 	if walker != null:
-		if _surfaces_stale or _surfaces_cover != cover.version:
+		if _surfaces_stale or _surfaces_cover != cover.version or not is_same(_surfaces_cover_object, cover):
 			_set_up_surfaces()
-		if _surfaces != null:
+		if _surfaces_native:
 			return _surfaces.surface_at(x, z, walker)
 	return walk_surface_at(x, z, terrain)
 
@@ -239,9 +244,13 @@ func first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 func _set_up_surfaces() -> void:
 	_surfaces_stale = false
 	_surfaces_cover = cover.version
+	_surfaces_cover_object = cover
 	if _surfaces == null:
 		_surfaces = Native.ground_surfaces()
-	if _surfaces == null:
+	_surfaces_native = _surfaces != null and not Native.changes(get_script(), "over_deck") \
+		and not Native.changes(get_script(), "on_runway") and not Native.changes(cover.get_script(), "on_road") \
+		and not Native.changes(cover.get_script(), "on_sand")
+	if not _surfaces_native:
 		return
 	var deck: Array = []
 	if has_carrier:
