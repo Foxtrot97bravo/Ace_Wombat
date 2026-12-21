@@ -3,6 +3,9 @@
 ## by default) flown by AI pilots, too tough to shoot down, fighting over the
 ## middle of the canyon road where the first waves meet. Times every part of
 ## every tick and prints the averages and the worst ticks part by part.
+## Also estimates each tick with the gunners' target search spread over its
+## 24 ticks (each tick's driving and gunning swapped for its window's average),
+## as it would be once each gunner searches on its own tick.
 ## Run: godot --headless --path . --script res://wip/war_probe.gd -- [minutes] [jets a side] [worst to show]
 extends SceneTree
 
@@ -15,12 +18,13 @@ const Skill = preload("res://sim/pilots/ai/skill.gd")
 const Radio = preload("res://sim/pilots/ai/radio.gd")
 const AIFights = preload("res://tests/ai_fights.gd")
 const ProfilingWorld = preload("res://wip/profiling_world.gd")
-const ProfilingRounds = preload("res://wip/profiling_rounds.gd")
 
 const PARTS: Array[String] = ["sending", "looking", "driving and gunning", "AI pilots", "the step"]
-## The step's parts the profiling world times; the rest is the jets' and
-## vehicles' own steps.
-const STEP_PARTS: Array[String] = ["missiles", "rounds", "falling", "resupply"]
+## The step's parts the profiling world times.
+const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles", "missiles", "launches",
+	"rounds", "firing", "falling", "shells", "stores", "resupply"]
+## The gunners search for targets once every this many ticks.
+const SEARCH_TICKS: int = 24
 
 
 func _initialize() -> void:
@@ -31,7 +35,6 @@ func _initialize() -> void:
 	var world: RefCounted = ProfilingWorld.new()
 	world.terrain = TestWorlds.front_line_terrain()
 	world.structures.configure(DataFiles.load_json(TestWorlds.FRONT_LINE_MAP))
-	world.rounds = ProfilingRounds.new()
 	ProfilingWorld.clear()
 	var waves: Dictionary = DataFiles.load_json("res://data/ground/waves.json")
 	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
@@ -106,6 +109,53 @@ func _initialize() -> void:
 			total[p] += t[p + 1] - t[p]
 		ticks.append([t[5] - t[0], tick, parts, world.vehicles.size(), step_parts, world.missiles.size(),
 			world.rounds.count()])
+	# Each tick with the gunners' search spread: its driving and gunning
+	# swapped for the average over its window of SEARCH_TICKS ticks.
+	var spread := PackedInt32Array()
+	spread.resize(count)
+	for w in range(0, count, SEARCH_TICKS):
+		var end: int = mini(w + SEARCH_TICKS, count)
+		var dg: int = 0
+		for k in range(w, end):
+			dg += ticks[k][2][2]
+		for k in range(w, end):
+			spread[k] = ticks[k][0] - ticks[k][2][3] - ticks[k][2][2] + dg / (end - w)
+	# Minute by minute, as every seat a player's: the average, the worst, and
+	# the worst with the search spread.
+	for m in range(0, count, 7200):
+		var end: int = mini(m + 7200, count)
+		var sum_m: int = 0
+		var worst_m: int = 0
+		var worst_spread: int = 0
+		var over_spread: int = 0
+		for k in range(m, end):
+			var without: int = ticks[k][0] - ticks[k][2][3]
+			sum_m += without
+			worst_m = maxi(worst_m, without)
+			worst_spread = maxi(worst_spread, spread[k])
+			if spread[k] > 8333:
+				over_spread += 1
+		print("minute %2d: %3d vehicles, %4d rounds at its end; without AI %.2f ms average, worst %.2f ms; gunners spread: worst %.2f ms, %d ticks over 8.3 ms" % [
+			m / 7200 + 1, ticks[end - 1][3], ticks[end - 1][6], sum_m / 1000.0 / (end - m), worst_m / 1000.0,
+			worst_spread / 1000.0, over_spread])
+	var by_spread: Array = []
+	for k in count:
+		by_spread.append([spread[k], ticks[k]])
+	by_spread.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var over_spread_all: int = 0
+	for e in by_spread:
+		if e[0] > 8333:
+			over_spread_all += 1
+	print("with the gunners' search spread and every seat a player's: %d ticks over 8.3 ms (%.2f%%)" % [over_spread_all, 100.0 * over_spread_all / count])
+	for i in mini(show, by_spread.size()):
+		var e: Array = by_spread[i][1]
+		var s3: String = "  spread: tick %6d (%.1f s), %3d vehicles: %.2f ms = sending %.2f, looking %.2f, the step %.2f (" % [
+			e[1], e[1] / 120.0, e[3], by_spread[i][0] / 1000.0, e[2][0] / 1000.0, e[2][1] / 1000.0, e[2][4] / 1000.0]
+		for key in STEP_PARTS:
+			if e[4].get(key, 0) >= 100:
+				s3 += "%s %.2f, " % [key, e[4][key] / 1000.0]
+		s3 += "%d rounds in the air)" % e[6]
+		print(s3)
 	ticks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	var line: String = "%d ticks, %d jets, %d vehicles at the end; average per tick" % [count, world.jets.size(), world.vehicles.size()]
 	var sum: float = 0.0
