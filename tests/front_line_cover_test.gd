@@ -62,7 +62,7 @@ const ROAD_AGREE_M: float = 2.5
 ## this long; driving on, this long; digging in, this long.
 const CONTACT_AHEAD_M: float = 1400.0
 const SET_UP_S: int = 120
-const DRIVE_ON_S: int = 40
+const DRIVE_ON_S: int = 90
 const DIG_S: int = 60
 
 
