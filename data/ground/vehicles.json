@@ -1,5 +1,5 @@
 {
-	"note": "Ground vehicles that drive (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the box in metres (width, height, length) and its structure, the damage that wrecks it; the mass; the engine's power and the share of it that reaches the tracks or wheels; the most the gears can push, as a share of the weight; the share of the power in reverse; the drag area (drag coefficient times frontal area, m²); how much rolling resistance grows per m/s; how it steers (tracked vehicles pivot on the spot, at most pivot_turn_dps; wheeled ones turn their front wheels at most steer_max_deg, on a wheelbase); and on each surface its rolling resistance and grip. No top speed is set anywhere: each vehicle's comes from its power against rolling, slope and drag. With these, on the level at sea level: the tank does about 72 km/h on a road, 50 on open ground and 30 on sand; the anti-air vehicle 61, 41 and 24; the scout car 117, 84 and 29; the supply truck 101, 60 and 21.",
+	"note": "Ground vehicles that drive (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the box in metres (width, height, length) and its structure, the damage that wrecks it; the mass; the engine's power and the share of it that reaches the tracks or wheels; the most the gears can push, as a share of the weight; the share of the power in reverse; the drag area (drag coefficient times frontal area, m²); how much rolling resistance grows per m/s; how it steers (tracked vehicles pivot on the spot, at most pivot_turn_dps; wheeled ones turn their front wheels at most steer_max_deg, on a wheelbase); and on each surface its rolling resistance and grip. No top speed is set anywhere: each vehicle's comes from its power against rolling, slope and drag. With these, on the level at sea level: the tank does about 72 km/h on a road, 50 on open ground and 30 on sand; the anti-air vehicle 61, 41 and 24; the scout car 117, 84 and 29; the supply truck 101, 60 and 21. A crater a burst left (craters.gd) is a surface of its own, a little harder going than sand (placeholders until Kish decides): through broken ground that long the tank would do about 23 km/h, the anti-air vehicle 19, the scout car 23 and the supply truck 17.",
 	"tank": {
 		"name": "Tank",
 		"size_m": [3.7, 2.4, 7.9],
@@ -18,7 +18,8 @@
 			"runway": {"rolling": 0.04, "grip": 0.7},
 			"deck": {"rolling": 0.04, "grip": 0.6},
 			"ground": {"rolling": 0.08, "grip": 0.8},
-			"sand": {"rolling": 0.15, "grip": 0.6}
+			"sand": {"rolling": 0.15, "grip": 0.6},
+			"crater": {"rolling": 0.2, "grip": 0.6}
 		}
 	},
 	"anti_air_vehicle": {
@@ -39,7 +40,8 @@
 			"runway": {"rolling": 0.04, "grip": 0.7},
 			"deck": {"rolling": 0.04, "grip": 0.6},
 			"ground": {"rolling": 0.08, "grip": 0.8},
-			"sand": {"rolling": 0.15, "grip": 0.6}
+			"sand": {"rolling": 0.15, "grip": 0.6},
+			"crater": {"rolling": 0.2, "grip": 0.6}
 		}
 	},
 	"scout_car": {
@@ -61,7 +63,8 @@
 			"runway": {"rolling": 0.012, "grip": 0.8},
 			"deck": {"rolling": 0.012, "grip": 0.7},
 			"ground": {"rolling": 0.05, "grip": 0.6},
-			"sand": {"rolling": 0.2, "grip": 0.35}
+			"sand": {"rolling": 0.2, "grip": 0.35},
+			"crater": {"rolling": 0.25, "grip": 0.35}
 		}
 	},
 	"supply_truck": {
@@ -83,7 +86,8 @@
 			"runway": {"rolling": 0.012, "grip": 0.75},
 			"deck": {"rolling": 0.012, "grip": 0.65},
 			"ground": {"rolling": 0.06, "grip": 0.55},
-			"sand": {"rolling": 0.2, "grip": 0.3}
+			"sand": {"rolling": 0.2, "grip": 0.3},
+			"crater": {"rolling": 0.25, "grip": 0.3}
 		}
 	}
 }
