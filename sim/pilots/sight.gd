@@ -10,7 +10,8 @@
 ## their eyes reach for something that size, the True Star's 5 km for a
 ## fighter in clear air, scaled by a vehicle's length against a fighter's,
 ## and by their optics (a scout's are better), and never past the weather's
-## visibility. They look again five times a second, and a new contact counts
+## visibility. A vehicle in cover shows only its part above the earth: they
+## look for that, and see it only as far as that smaller size allows. They look again five times a second, and a new contact counts
 ## as spotted only once they've had it in sight for a reaction time. What
 ## they lose sight of they remember: where they last saw it and which way it
 ## was going. They can be wrong.
@@ -125,8 +126,8 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		# they remember as it was.
 		if other.wrecked and not contacts.has(key):
 			continue
-		var at: Vector3 = other.centre()
-		var seen: bool = sees(world, eyes, at, 2.0 * other.half.z, visibility)
+		var at: Vector3 = other.exposed_centre()
+		var seen: bool = sees(world, eyes, at, shown(other), visibility)
 		if seen and other.wrecked:
 			contacts.erase(key)
 			continue
@@ -183,6 +184,12 @@ static func shooter(world: RefCounted, launcher: int) -> Array:
 	return ["", "", -1]
 
 
+## The size of a vehicle that shows, by which eyes reach for it: its length,
+## cut to the share of it above the earth.
+static func shown(other: RefCounted) -> float:
+	return 2.0 * other.half.z * (1.0 - other.covered)
+
+
 ## Which of their own side's vehicles and jets outside their unit are in sight.
 func _look_for_friends(world: RefCounted, vehicle: RefCounted, side: int, eyes: Vector3, visibility: float) -> void:
 	friends = {}
@@ -192,8 +199,8 @@ func _look_for_friends(world: RefCounted, vehicle: RefCounted, side: int, eyes: 
 		var other: RefCounted = world.vehicles[k]
 		if other == vehicle or other.wrecked or unit.has(other):
 			continue
-		var at: Vector3 = other.centre()
-		if sees(world, eyes, at, 2.0 * other.half.z, visibility):
+		var at: Vector3 = other.exposed_centre()
+		if sees(world, eyes, at, shown(other), visibility):
 			friends["vehicle %d" % k] = {"kind": "vehicle", "at": at}
 	for j in mini(world.jets.size(), world.jet_sides.size()):
 		if world.jet_sides[j] != side or world.jets[j].crashed:
