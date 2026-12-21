@@ -38,7 +38,7 @@ const PeekingPilot = preload("res://tests/controls/peeking_ai_pilot.gd")
 const THREADS: int = 2
 const FIGHTS: int = 1000
 const SUN := Vector3(0.321394, 0.766044, 0.55667)
-const TEMPERAMENTS: Array[String] = ["turn_fighter", "boom_and_zoom", "missile_sniper", "loyal_wingman"]
+const TEMPERAMENTS: Array[String] = ["turn_fighter", "boom_and_zoom", "missile_sniper", "loyal_wingman", "gun_duelist"]
 const AIRFRAMES: Array[String] = ["light_fighter", "heavy_interceptor"]
 
 ## The sensor-only audit. The brain's files: none may name any way into the
@@ -190,8 +190,8 @@ static func _duel(seed: int, rng: RandomNumberGenerator) -> Dictionary:
 	at_b.y = maxf(alt + rng.randf_range(-300.0, 300.0), floor_b)
 	var airframe: String = AIRFRAMES[rng.randi_range(0, 1)]
 	s.sides = [
-		_fighter(rng.randi_range(0, 2), 0, at_a, h_a, TEMPERAMENTS[rng.randi_range(0, 3)], airframe),
-		_fighter(rng.randi_range(0, 2), 1, at_b, h_b, TEMPERAMENTS[rng.randi_range(0, 3)], airframe),
+		_fighter(rng.randi_range(0, 2), 0, at_a, h_a, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)], airframe),
+		_fighter(rng.randi_range(0, 2), 1, at_b, h_b, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)], airframe),
 	]
 	var forked: int = rng.randi_range(0, 1)
 	_fork(s, rng, forked, 1 - forked, 2.0, 12.0)
@@ -242,9 +242,9 @@ static func _bounce(seed: int, rng: RandomNumberGenerator) -> Dictionary:
 			me = Vector3(rng.randf_range(2000.0, 3200.0), rng.randf_range(450.0, 650.0), -2800.0)
 			them = Vector3(rng.randf_range(2500.0, 4500.0), rng.randf_range(450.0, 650.0), -5200.0)
 			h_them = -PI * 0.5 + rng.randf_range(-0.25, 0.25)
-	var pilot: RefCounted = _fighter(rng.randi_range(0, 2), 0, me, h, TEMPERAMENTS[rng.randi_range(0, 3)])
+	var pilot: RefCounted = _fighter(rng.randi_range(0, 2), 0, me, h, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
 	pilot.job = {"kind": "sweep", "point": me + _ahead(h) * 40000.0, "altitude": me.y}
-	var attacker: RefCounted = _fighter(rng.randi_range(0, 2), 1, them, h_them, TEMPERAMENTS[rng.randi_range(0, 3)])
+	var attacker: RefCounted = _fighter(rng.randi_range(0, 2), 1, them, h_them, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
 	attacker.job = {"kind": "sweep", "point": me, "altitude": me.y}
 	s.sides = [pilot, attacker]
 	_fork(s, rng, 1, 0, 2.0, 6.0)
@@ -259,15 +259,15 @@ static func _pair(seed: int, rng: RandomNumberGenerator) -> Dictionary:
 	s.seed = seed
 	s.seconds = 50.0
 	var alt: float = rng.randf_range(3000.0, 5500.0)
-	var lead: RefCounted = _fighter(rng.randi_range(1, 2), 0, Vector3(0.0, alt, 5000.0), 0.0, TEMPERAMENTS[rng.randi_range(0, 3)])
-	var wing: RefCounted = _fighter(rng.randi_range(0, 2), 0, Vector3(600.0, alt, 5300.0), 0.0, TEMPERAMENTS[rng.randi_range(0, 3)])
+	var lead: RefCounted = _fighter(rng.randi_range(1, 2), 0, Vector3(0.0, alt, 5000.0), 0.0, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
+	var wing: RefCounted = _fighter(rng.randi_range(0, 2), 0, Vector3(600.0, alt, 5300.0), 0.0, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
 	lead.flight = PackedInt32Array([0, 1])
 	wing.flight = PackedInt32Array([0, 1])
 	var x: float = rng.randf_range(-1500.0, 1500.0)
-	var bandit: RefCounted = _fighter(rng.randi_range(0, 2), 1, Vector3(x, alt + rng.randf_range(-400.0, 400.0), -5000.0), PI, TEMPERAMENTS[rng.randi_range(0, 3)])
+	var bandit: RefCounted = _fighter(rng.randi_range(0, 2), 1, Vector3(x, alt + rng.randf_range(-400.0, 400.0), -5000.0), PI, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
 	s.sides = [lead, wing, bandit]
 	if rng.randf() < 0.5:
-		var second: RefCounted = _fighter(rng.randi_range(0, 2), 1, Vector3(x + 600.0, bandit.at.y, -5300.0), PI, TEMPERAMENTS[rng.randi_range(0, 3)])
+		var second: RefCounted = _fighter(rng.randi_range(0, 2), 1, Vector3(x + 600.0, bandit.at.y, -5300.0), PI, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)])
 		bandit.flight = PackedInt32Array([2, 3])
 		second.flight = PackedInt32Array([2, 3])
 		s.sides.append(second)
@@ -290,8 +290,8 @@ static func _low(seed: int, rng: RandomNumberGenerator) -> Dictionary:
 	at_a.y = _highest_near(at_a) + rng.randf_range(300.0, 600.0)
 	at_b.y = _highest_near(at_b) + rng.randf_range(300.0, 600.0)
 	s.sides = [
-		_fighter(rng.randi_range(0, 2), 0, at_a, h, TEMPERAMENTS[rng.randi_range(0, 3)]),
-		_fighter(rng.randi_range(0, 2), 1, at_b, h + PI, TEMPERAMENTS[rng.randi_range(0, 3)]),
+		_fighter(rng.randi_range(0, 2), 0, at_a, h, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)]),
+		_fighter(rng.randi_range(0, 2), 1, at_b, h + PI, TEMPERAMENTS[rng.randi_range(0, TEMPERAMENTS.size() - 1)]),
 	]
 	var forked: int = rng.randi_range(0, 1)
 	_fork(s, rng, forked, 1 - forked, 2.0, 12.0)
