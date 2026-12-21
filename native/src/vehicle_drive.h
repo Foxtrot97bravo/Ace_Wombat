@@ -75,11 +75,6 @@ public:
 			double p_ground_z, double p_half_z, double p_up_x, double p_up_y, double p_up_z, double p_throttle,
 			double p_steer, double p_brake, int64_t p_buttons, Object *p_surfaces, Object *p_walker,
 			double p_dt) const;
-	// The same without its up, for vehicle.gd from before drive_with_up:
-	// its up always counts as changed.
-	PackedFloat64Array drive(double p_speed, double p_heading, double p_covered, double p_ground_x,
-			double p_ground_z, double p_half_z, double p_throttle, double p_steer, double p_brake,
-			int64_t p_buttons, Object *p_surfaces, Object *p_walker, double p_dt) const;
 };
 
 } // namespace godot

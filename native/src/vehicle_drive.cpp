@@ -61,9 +61,6 @@ void VehicleDrive::_bind_methods() {
 								 "up_x", "up_y", "up_z", "throttle", "steer", "brake", "buttons", "surfaces", "walker",
 								 "dt"),
 			&VehicleDrive::drive_with_up);
-	ClassDB::bind_method(D_METHOD("drive", "speed", "heading", "covered", "ground_x", "ground_z", "half_z",
-								 "throttle", "steer", "brake", "buttons", "surfaces", "walker", "dt"),
-			&VehicleDrive::drive);
 }
 
 void VehicleDrive::setup(const PackedFloat64Array &p_numbers, const PackedFloat64Array &p_ground,
@@ -170,15 +167,6 @@ double VehicleDrive::take_cover(double p_covered, double p_speed, double p_turn,
 		return gd_minf(p_covered + (deepest - hull_down) / dig_in_s * p_dt, deepest);
 	}
 	return p_covered;
-}
-
-PackedFloat64Array VehicleDrive::drive(double p_speed, double p_heading, double p_covered, double p_ground_x,
-		double p_ground_z, double p_half_z, double p_throttle, double p_steer, double p_brake, int64_t p_buttons,
-		Object *p_surfaces, Object *p_walker, double p_dt) const {
-	PackedFloat64Array out = drive_with_up(p_speed, p_heading, p_covered, p_ground_x, p_ground_z, p_half_z, NAN,
-			NAN, NAN, p_throttle, p_steer, p_brake, p_buttons, p_surfaces, p_walker, p_dt);
-	out.set(11, 1.0);
-	return out;
 }
 
 PackedFloat64Array VehicleDrive::drive_with_up(double p_speed, double p_heading, double p_covered, double p_ground_x,
