@@ -35,9 +35,9 @@ const ON_THE_BEACH: Array = [[-9450.0, 1300.0], [-9450.0, 1500.0], [-9450.0, 170
 ## The shown test: three enemy tanks on the coast road from this point on,
 ## two road points apart, behind the cliffs; and the troops, two tanks, sent
 ## up the road toward them from this point to this one.
-const HIDDEN_FROM: int = 140
-const TROOPS_FROM: int = 90
-const TROOPS_TO: int = 130
+const HIDDEN_FROM: int = 170
+const TROOPS_FROM: int = 120
+const TROOPS_TO: int = 160
 ## Each is watched this long at most, s, and ends this long after the last
 ## enemy is wrecked.
 const LIMIT_S: int = 150
@@ -189,10 +189,10 @@ func test_ships_fire_on_what_they_see() -> Dictionary:
 	return {
 		"name": "Ships fire on what they see",
 		"passed": passed and caught,
-		"detail": "three enemy tanks on the beach, %s; the ships fired %d shells, the first at %.1f s, bursting %.1f m from a tank at the nearest and %.0f m at the median; the tanks wrecked at %s s; the round-firing guns fired %d; control: a fleet with no crews at its guns fired %d shells and wrecked none, caught" % [
+		"detail": "three enemy tanks on the beach, %s; the ships fired %d shells, the first at %.1f s, bursting %.1f m from a tank at the nearest and %.0f m at the median; the tanks wrecked at %s s; the round-firing guns fired %d; control: a fleet with no crews at its guns fired %d shells, %s" % [
 			"in sight of the sea" if not r.hidden else "NOT in sight of any ship", r.ship_fired.size(),
 			r.ship_fired[0] if not r.ship_fired.is_empty() else -1.0, _least(r.ship_bursts), _median(r.ship_bursts),
-			_seconds(r.wrecked_s), r.round_ships_fired, control.ship_fired.size()],
+			_seconds(r.wrecked_s), r.round_ships_fired, control.ship_fired.size(), "caught" if caught else "NOT caught"],
 	}
 
 
@@ -232,10 +232,12 @@ func test_troops_show_the_ships_a_target() -> Dictionary:
 	return {
 		"name": "Troops show the ships a target",
 		"passed": passed and caught_silent and caught_sticky,
-		"detail": "three enemy tanks on the coast road, %s; the troops' fire first burst by one at %.1f s, the ships first fired at %.1f s and fired %d shells, bursting %.1f m from a tank at the nearest and %.0f m at the median; the tanks wrecked at %s s, the ships' last shot %.1f s after the last; controls: troops never showing a target left the ships firing %d shells, caught; troops keeping a target shown had the ships still firing %.1f s after the last wreck, caught" % [
+		"detail": "three enemy tanks on the coast road, %s; the troops' fire first burst by one at %.1f s, the ships first fired at %.1f s and fired %d shells, bursting %.1f m from a tank at the nearest and %.0f m at the median; the tanks wrecked at %s s, the ships' last shot %.1f s after the last; controls: troops never showing a target left the ships firing %d shells, %s; troops keeping a target shown had the ships still firing %.1f s after the last wreck, %s" % [
 			"out of every armed ship's sight" if r.hidden else "IN some ship's sight", r.troops_near_s,
 			r.ship_fired[0] if not r.ship_fired.is_empty() else -1.0, r.ship_fired.size(), _least(r.ship_bursts),
 			_median(r.ship_bursts), _seconds(r.wrecked_s),
 			(r.ship_fired[-1] - last_wreck) if not r.ship_fired.is_empty() else -1.0, silent.ship_fired.size(),
-			(sticky.ship_fired[-1] - sticky_last) if not sticky.ship_fired.is_empty() else -1.0],
+			"caught" if caught_silent else "NOT caught",
+			(sticky.ship_fired[-1] - sticky_last) if not sticky.ship_fired.is_empty() else -1.0,
+			"caught" if caught_sticky else "NOT caught"],
 	}
