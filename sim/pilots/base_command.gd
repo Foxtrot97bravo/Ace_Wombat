@@ -21,7 +21,8 @@
 ## beach (fleet.gd), and the base puts the vehicles that got there in
 ## marching order along the line on the sand where they come ashore, formed
 ## into a column bound along it and up the beach to the road it was sent
-## down. A wave at sea counts as on its road.
+## down. A wave at sea counts as on its road. A supply ship of its fleet that
+## gets through adds its tickets to its side's pile (supply_run.gd).
 ##
 ## Not yet in the world's state: a replay or rewind of a match needs the
 ## world to make the same waves at the same ticks (Bases and the win).
@@ -105,6 +106,11 @@ func update(world: RefCounted) -> void:
 				fleet.embark(world, march.wave, send[0], send[1])
 			else:
 				_send(world, send[0], send[1])
+	# Its fleet's supply ship brings tickets when it gets through.
+	if fleet != null:
+		var brought: int = fleet.resupply(world)
+		if brought > 0 and tickets >= 0:
+			tickets += brought
 	# Waves come ashore once every craft carrying them has beached or sunk.
 	if fleet != null:
 		for landed in fleet.come_ashore(world):
