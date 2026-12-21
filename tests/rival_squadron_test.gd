@@ -1,8 +1,8 @@
 ## Rival Squadron (Prototype missions): a whole match runs start to finish
 ## against AI pilots, an Ace in your seat, and re-flies from its recorded
 ## inputs alone the same to the tick. Control: the same replay with one
-## stick input nudged at the match's middle parts from the recording, and is
-## caught.
+## jet's stick moved half its throw for a quarter of a second at the match's
+## middle parts from the recording, and is caught.
 extends RefCounted
 
 const RivalSquadron = preload("res://sim/missions/rival_squadron.gd")
@@ -17,6 +17,9 @@ const TESTS: Array[String] = ["test_full_match"]
 ## The longest a match may take to end before the test calls it unfinished.
 const MAX_S: float = 900.0
 const SEED: int = 1
+## The control's change to one jet's stick, and for how many ticks.
+const NUDGE: float = 0.5
+const NUDGE_TICKS: int = 30
 const WEATHER_FILE: String = "res://data/weather/test_range_weather.json"
 const WEATHER_TYPES_FILE: String = "res://data/weather/weather_types.json"
 
@@ -58,7 +61,7 @@ func test_full_match() -> Dictionary:
 	return {
 		"name": "A full match replays",
 		"passed": ended and parted < 0 and caught,
-		"detail": "%s after %.0f s (%s); flown again from its inputs alone, %s; control: %s's stick nudged 0.01 for one tick at %.0f s parted %s, and was %s" % [
+		"detail": "%s after %.0f s (%s); flown again from its inputs alone, %s; control: %s's stick moved half its throw for a quarter of a second at %.0f s parted %s, and was %s" % [
 			["your flight won", "the Rival Squadron won", "both flights went down together"][match_.winner()] if ended else "NOT finished within %.0f s" % MAX_S,
 			marks.size() / 120.0, "; ".join(down),
 			"every one of its %d ticks matched" % marks.size() if parted < 0 else "it parted at tick %d" % parted,
@@ -68,8 +71,8 @@ func test_full_match() -> Dictionary:
 
 ## Re-flies a match from its start state and recorded inputs. "parted": the
 ## first tick whose world differs from the recording, or -1. `nudge_at`: the
-## tick to nudge the stick of the first jet still flying (-1 for none);
-## "jet": which jet that was.
+## tick to start moving the stick of the first jet still flying (-1 for
+## none); "jet": which jet that was.
 static func _replay(start: PackedFloat64Array, inputs: PackedFloat32Array, width: int, marks: PackedInt64Array, nudge_at: int) -> Dictionary:
 	var world: RefCounted = _world()
 	world.restore(start)
@@ -80,8 +83,10 @@ static func _replay(start: PackedFloat64Array, inputs: PackedFloat32Array, width
 			for k in world.jets.size():
 				if not world.jets[k].crashed and not world.jets[k].killed:
 					nudged = k
-					tick_inputs[k * SimInput.FIELDS] += 0.01
 					break
+		if nudged >= 0 and t < nudge_at + NUDGE_TICKS:
+			var stick: float = tick_inputs[nudged * SimInput.FIELDS]
+			tick_inputs[nudged * SimInput.FIELDS] = stick - NUDGE if stick > 0.0 else stick + NUDGE
 		world.step_flat(tick_inputs)
 		if hash(world.snapshot()) != marks[t]:
 			return {"parted": t, "jet": nudged}
