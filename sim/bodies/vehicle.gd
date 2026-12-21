@@ -48,30 +48,72 @@ extends "res://sim/bodies/truck.gd"
 const DriveInput = preload("res://sim/drive_input.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
+const Native = preload("res://sim/native.gd")
 
 const VEHICLE_STATE_SIZE: int = 21
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
 const CREEP: float = 0.01
+## The surfaces the native drive knows, in its order (ground_surfaces.h), and
+## the parts of the drive it does as this script does them: a vehicle whose
+## script changes any of them drives in GDScript.
+const NATIVE_SURFACES: Array = ["deck", "sea", "runway", "road", "sand", "ground"]
+const NATIVE_DRIVE_PARTS: Array = ["cover", "_normal", "_ahead", "level_ahead", "next_speed", "forces",
+		"turn_rate", "_take_cover", "_flood"]
 
-var mass: float = 1.0
+## Its driving numbers. Setting one sets the native drive up again; change a
+## table by setting it whole.
+var mass: float = 1.0:
+	set(value):
+		mass = value
+		_drive_core = null
 ## Power reaching the tracks or wheels, W.
-var power: float = 0.0
-var tractive_share: float = 0.5
-var reverse_share: float = 0.3
+var power: float = 0.0:
+	set(value):
+		power = value
+		_drive_core = null
+var tractive_share: float = 0.5:
+	set(value):
+		tractive_share = value
+		_drive_core = null
+var reverse_share: float = 0.3:
+	set(value):
+		reverse_share = value
+		_drive_core = null
 ## Drag coefficient times frontal area, m².
-var drag_area: float = 1.0
+var drag_area: float = 1.0:
+	set(value):
+		drag_area = value
+		_drive_core = null
 ## Rolling resistance added per m/s of speed.
-var rolling_per_ms: float = 0.0
-var tracked: bool = true
+var rolling_per_ms: float = 0.0:
+	set(value):
+		rolling_per_ms = value
+		_drive_core = null
+var tracked: bool = true:
+	set(value):
+		tracked = value
+		_drive_core = null
 ## Tracked: the fastest pivot, rad/s. Wheeled: the wheelbase, m, and the
 ## front wheels' furthest turn, radians.
-var pivot_rate: float = 0.5
-var wheelbase: float = 3.0
-var steer_max: float = 0.5
+var pivot_rate: float = 0.5:
+	set(value):
+		pivot_rate = value
+		_drive_core = null
+var wheelbase: float = 3.0:
+	set(value):
+		wheelbase = value
+		_drive_core = null
+var steer_max: float = 0.5:
+	set(value):
+		steer_max = value
+		_drive_core = null
 ## Surface name -> {"rolling", "grip"}.
-var ground_table: Dictionary = {}
+var ground_table: Dictionary = {}:
+	set(value):
+		ground_table = value
+		_drive_core = null
 
 ## m/s along the way it faces: forward positive, reverse negative.
 var speed: float = 0.0
@@ -122,7 +164,19 @@ var controls := DriveInput.new()
 ## hull-down, up to dug_in_share dug in. Its cover numbers, or none (then it
 ## takes no cover).
 var covered: float = 0.0
-var cover_numbers: Dictionary = {}
+var cover_numbers: Dictionary = {}:
+	set(value):
+		cover_numbers = value
+		_drive_core = null
+## The native drive (vehicle_drive.cpp) set up with its numbers, or null until
+## next wanted; whether its script changes a part of the drive (1 or 0, -1
+## until asked); and the terrain last checked for changing how it finds the
+## ground, and whether it doesn't.
+var _drive_core: Object = null
+var _drive_parts_changed: int = -1
+var _drive_terrain: Object = null
+var _drive_terrain_same: bool = false
+var _drive_walker: Object = null
 
 
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
@@ -307,6 +361,10 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	controls.clamp_ranges()
 	if has_gun:
 		_work_gun(dt)
+	var surfaces: Object = _native_ground(world)
+	if surfaces != null:
+		_drive_natively(surfaces, _drive_walker, dt)
+		return
 	var under: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
 	if under[1] == "sea":
 		_flood()
@@ -332,6 +390,77 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	position = Vector3(ground_x, after[0], ground_z)
 	up = after_up
 	if after[1] == "sea":
+		_flood()
+
+
+## The structures' native surfaces, where this tick's drive from the ground
+## under it on can run natively (vehicle_drive.cpp) to the same answers: the
+## module is loaded, the terrain has its native walk (then in _drive_walker)
+## and its script finds heights and normals as terrain.gd does, the
+## structures find surfaces natively, and this script drives as vehicle.gd
+## does. Otherwise null.
+func _native_ground(world: RefCounted) -> Object:
+	if _drive_parts_changed < 0:
+		_drive_parts_changed = 0
+		for part in NATIVE_DRIVE_PARTS:
+			if Native.changes(get_script(), part):
+				_drive_parts_changed = 1
+	if _drive_parts_changed == 1:
+		return null
+	var terrain: RefCounted = world.terrain
+	if not is_same(terrain, _drive_terrain):
+		_drive_terrain = terrain
+		_drive_terrain_same = not Native.changes(terrain.get_script(), "normal_at") \
+				and not Native.changes(terrain.get_script(), "height_at")
+	if not _drive_terrain_same:
+		return null
+	_drive_walker = terrain.get("_walker")
+	var surfaces: Object = world.structures.native_surfaces(_drive_walker)
+	if surfaces == null:
+		return null
+	if _drive_core == null:
+		_drive_core = _new_drive_core()
+	return surfaces if _drive_core != null else null
+
+
+## A native drive set up with its numbers, or null without one in the module.
+func _new_drive_core() -> Object:
+	var core: Object = Native.vehicle_drive()
+	if core == null:
+		return null
+	var ground := PackedFloat64Array()
+	for surface in NATIVE_SURFACES:
+		var on: Variant = ground_table.get(surface, ground_table.get("ground"))
+		ground.append(float(on["rolling"]) if on != null else NAN)
+		ground.append(float(on["grip"]) if on != null else NAN)
+	var cover_parts := PackedFloat64Array()
+	if not cover_numbers.is_empty():
+		cover_parts = PackedFloat64Array([float(cover_numbers.moving_m_s), float(cover_numbers.hull_down_share),
+				float(cover_numbers.hull_down_s), float(cover_numbers.dug_in_share), float(cover_numbers.dig_in_s)])
+		for surface in NATIVE_SURFACES:
+			cover_parts.append(1.0 if cover_numbers.cover_on.has(surface) else 0.0)
+	core.setup(PackedFloat64Array([mass, power, tractive_share, reverse_share, drag_area, rolling_per_ms,
+			1.0 if tracked else 0.0, pivot_rate, wheelbase, steer_max, SimConstants.GRAVITY, CREEP,
+			DriveInput.COVER, DriveInput.DIG]), ground, cover_parts)
+	return core
+
+
+## The rest of drive, natively: from the ground under it to the ground it
+## ends on.
+func _drive_natively(surfaces: Object, walker: Object, dt: float) -> void:
+	var out: PackedFloat64Array = _drive_core.drive(speed, heading, covered, ground_x, ground_z, half.z,
+			controls.throttle, controls.steer, controls.brake, controls.buttons, surfaces, walker, dt)
+	if out[0] == 1.0:
+		_flood()
+		return
+	speed = out[1]
+	heading = out[2]
+	covered = out[3]
+	ground_x = out[4]
+	ground_z = out[5]
+	position = Vector3(ground_x, out[6], ground_z)
+	up = Vector3(out[7], out[8], out[9])
+	if out[0] == 2.0:
 		_flood()
 
 
