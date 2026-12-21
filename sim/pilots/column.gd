@@ -1,4 +1,4 @@
-## A land wave on the march: a battalion's vehicles in marching order along
+## A land wave on the march: its vehicles in marching order along
 ## one route, scouts out front, the tanks with their anti-air vehicle in the
 ## main body and the convoy behind (res://data/ground/columns.json). Each
 ## vehicle has its own road driver (road_driver.gd); the column only tells
