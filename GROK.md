@@ -42,6 +42,7 @@ Missiles (Grok):
 - Grok's special weapons plan.
 - Front Line surface-to-air missile sites (piece 9, Bases and the win): firing Kish's missiles from a site, and deciding when a site has a lock and fires. The sites themselves, their crews' sights and the radar are Claude's and are built (data/ground/sites.json, sim/pilots/defenses.gd).
 - Front Line ship missiles: the Build plan says ships fire Kish's Stage 7 and Stage 8 missiles too.
+- Missile craters (Front Line piece 10, the mess): bombs, rockets and shells that burst on the ground leave craters (sim/world/craters.gd, crater_m in their blasts), but missiles don't. A missile that should dig one needs a crater_m in data/missiles/blasts.json and its ground bursts handed to craters.leave. Burning wrecks' smoke already cuts what a seeker sees, through the world's sight_through.
 
 The gunner, sim/pilots/gunner.gd (Kish):
 - Its aim and lead. Claude never edits this file.
