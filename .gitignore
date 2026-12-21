@@ -9,3 +9,4 @@ native/src/*.obj
 native/bin/*.exp
 native/bin/*.lib
 native/bin/*.a
+build/
