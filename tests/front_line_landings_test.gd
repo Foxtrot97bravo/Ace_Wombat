@@ -104,6 +104,7 @@ static func _land(script: GDScript, until: String, beach: Dictionary = {}, sink:
 		"early": 0, "wet": 0, "near_exit": [], "beyond_exit": [], "home": 0, "spent": 0, "ended_s": 0.0}
 	var tickets: int = base.tickets
 	var aground_at: Dictionary = {}
+	var wet_ones: Dictionary = {}
 	var ashore_at: Array = []
 	var drives: Array = []
 	var ticks: int = LIMIT_S * 120
@@ -116,7 +117,7 @@ static func _land(script: GDScript, until: String, beach: Dictionary = {}, sink:
 			out.beyond_exit.append(0.0)
 			for vehicle in base.columns[c].vehicles:
 				if world.structures.surface_at(vehicle.ground_x, vehicle.ground_z, world.terrain)[1] == "sea":
-					out.wet += 1
+					wet_ones[vehicle] = true
 		drives.resize(world.vehicles.size())
 		base.look(world)
 		base.control(drives)
@@ -152,7 +153,7 @@ static func _land(script: GDScript, until: String, beach: Dictionary = {}, sink:
 			if t == ashore_at[c] + WHOLE_S * 120:
 				for vehicle in base.columns[c].vehicles:
 					if vehicle.wrecked:
-						out.wet += 1
+						wet_ones[vehicle] = true
 		var settled: bool = ashore_at.size() >= 2 and t >= ashore_at.max() + WHOLE_S * 120
 		if settled and until == "home":
 			for c in base.columns.size():
@@ -164,6 +165,7 @@ static func _land(script: GDScript, until: String, beach: Dictionary = {}, sink:
 		if settled or t == ticks - 1:
 			out.ended_s = (t + 1) / 120.0
 			break
+	out.wet = wet_ones.size()
 	out.craft = fleet.craft.size()
 	out.spent = tickets - base.tickets
 	for c in fleet.craft.size():
