@@ -51,6 +51,11 @@ const Hope = preload("res://sim/pilots/hope.gd")
 const Gunner = preload("res://sim/pilots/gunner.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 
+## Digging in, a vehicle within this of its verge is out on it, and one
+## pulling off keeps at least this far behind the next one ahead on its side.
+const ON_VERGE_M: float = 1.5
+const VERGE_ROOM_M: float = 10.0
+
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its front tank moving up a bound, or its rear tank
 ## closing up.
@@ -460,9 +465,11 @@ func _drive_on() -> void:
 			drivers[i].pulled_off = false
 
 
-## Digging in: every vehicle still on the road pulls off, alternately left
-## and right, moving up to verge_in_m along it to get there, and holds there;
-## the rest hold where they are.
+## Digging in: every vehicle not out on its verge yet pulls off, alternately
+## left and right if it has no verge of its own, moving up to verge_in_m
+## along the road to get there, never closer than VERGE_ROOM_M behind the
+## next vehicle ahead on that side, and holds there; the rest hold where they
+## are.
 func _dig_in() -> void:
 	dug_in = true
 	hold_at = []
@@ -471,11 +478,23 @@ func _dig_in() -> void:
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
 		hold_at.append(driver.along)
-		if vehicles[i].wrecked or driver.pulled_off or driver.lane != 0.0:
+		if vehicles[i].wrecked or driver.pulled_off:
 			continue
-		driver.lane = verge * turn
-		turn = -turn
-		hold_at[i] = driver.along + float(numbers.verge_in_m)
+		if driver.lane == 0.0:
+			driver.lane = verge * turn
+			turn = -turn
+	for i in vehicles.size():
+		var driver: RefCounted = drivers[i]
+		if vehicles[i].wrecked or driver.pulled_off or absf(driver.off_line(vehicles[i]) - driver.lane) <= ON_VERGE_M:
+			continue
+		var to: float = driver.along + float(numbers.verge_in_m)
+		for j in vehicles.size():
+			var other: RefCounted = drivers[j]
+			if j == i or vehicles[j].wrecked or other.pulled_off or signf(other.lane) != signf(driver.lane) \
+					or other.along <= driver.along:
+				continue
+			to = minf(to, hold_at[j] - vehicles[j].half.z - vehicles[i].half.z - VERGE_ROOM_M)
+		hold_at[i] = maxf(to, driver.along)
 
 
 ## Dug in: every living vehicle holds its place.
