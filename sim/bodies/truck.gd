@@ -85,6 +85,17 @@ func nearest_point_at(point: Vector3, share: float) -> Vector3:
 	return nearest_point(point)
 
 
+## The part of its box out in the open, all of it for a truck drone, which
+## takes no cover: its half extents, and a world point in that part's own
+## axes, from its middle, as it stood `share` of the way through this tick.
+func exposed_half() -> Vector3:
+	return half
+
+
+func exposed_local_at(point: Vector3, share: float) -> Vector3:
+	return local_at(point, share)
+
+
 ## Where a straight path between two points in the box's own axes first
 ## enters the box: the fraction of the way, or -1.
 func enters(start: Vector3, end: Vector3) -> float:
