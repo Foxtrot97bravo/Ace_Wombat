@@ -27,6 +27,15 @@
 ## button is held, from each barrel in turn. The world sends them on their
 ## way once the tick's step is done.
 ##
+## It takes cover as real crews do (res://data/ground/cover.json). Stopped
+## with its cover control held, on ground or sand, it settles hull-down: the
+## lower part of its box goes behind the earth, a berm in front and to the
+## sides, open at the rear where its crew drives in and out. Also told to dig
+## in, it digs deeper. It keeps its cover while its hull sits still, and once
+## the hull moves, it has left it. A path that meets its box below the earth's
+## line, through the front or a side, meets the earth instead (strikes_earth),
+## and a blast is measured to the part above the earth (exposed_half).
+##
 ## Where it is on the map is kept in 64-bit numbers (ground_x, ground_z): a
 ## slow vehicle moves only a few centimetres a tick, and adding that to a
 ## 32-bit position kilometres from the middle of the map would round away
@@ -37,7 +46,7 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 
-const VEHICLE_STATE_SIZE: int = 17
+const VEHICLE_STATE_SIZE: int = 18
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
@@ -100,6 +109,11 @@ var rounds_to_fire: int = 0
 ## The ground's upward normal under it.
 var up := Vector3.UP
 var controls := DriveInput.new()
+## The share of its height behind the earth: 0 in the open, hull_down_share
+## hull-down, up to dug_in_share dug in. Its cover numbers, or none (then it
+## takes no cover).
+var covered: float = 0.0
+var cover_numbers: Dictionary = {}
 
 
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
@@ -215,6 +229,56 @@ func velocity() -> Vector3:
 	return _ahead(up) * speed
 
 
+## The part of its box above the earth: its half extents, a world point in
+## that part's own axes, from its middle, as it stood `share` of the way
+## through this tick, and its middle now.
+func exposed_half() -> Vector3:
+	return Vector3(half.x, half.y * (1.0 - covered), half.z)
+
+
+func exposed_local_at(point: Vector3, share: float) -> Vector3:
+	return local_at(point, share) - Vector3(0.0, half.y * covered, 0.0)
+
+
+func exposed_centre() -> Vector3:
+	return position + orientation() * Vector3(0.0, half.y * (1.0 + covered), 0.0)
+
+
+## Whether a path from a to b that first enters its box `t` of the way along
+## (first_hit) meets the earth around it, not the vehicle: it entered below
+## the earth's line through the front or a side. The rear is open.
+func strikes_earth(a: Vector3, b: Vector3, t: float) -> bool:
+	if covered <= 0.0:
+		return false
+	var start: Vector3 = local_at(a, 0.0)
+	var end: Vector3 = local(b)
+	var at: Vector3 = start.lerp(end, t)
+	if at.y >= half.y * (2.0 * covered - 1.0):
+		return false
+	# Local +z is its rear.
+	return not (at.z >= half.z - 1e-3 and end.z < start.z)
+
+
+## Settles into cover, digs deeper, or leaves it, by its controls and how its
+## hull moved this tick: moving faster than moving_m_s, or turning its ends
+## that fast, it has left its cover.
+func _take_cover(surface: String, turn: float, dt: float) -> void:
+	if cover_numbers.is_empty():
+		return
+	var still: float = float(cover_numbers.moving_m_s)
+	if absf(speed) > still or absf(turn) * half.z > still:
+		covered = 0.0
+		return
+	if not (controls.buttons & DriveInput.COVER) or not cover_numbers.cover_on.has(surface):
+		return
+	var hull_down: float = float(cover_numbers.hull_down_share)
+	if covered < hull_down:
+		covered = minf(covered + hull_down / float(cover_numbers.hull_down_s) * dt, hull_down)
+	elif controls.buttons & DriveInput.DIG:
+		var deepest: float = float(cover_numbers.dug_in_share)
+		covered = minf(covered + (deepest - hull_down) / float(cover_numbers.dig_in_s) * dt, deepest)
+
+
 ## The rolling resistance and grip of a surface for this vehicle. Surfaces it
 ## has no numbers for drive like open ground.
 func cover(surface: String) -> Dictionary:
@@ -240,7 +304,9 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	var normal: Vector3 = _normal(world, ground_x, ground_z, under[1])
 	var ahead: Vector3 = _ahead(normal)
 	speed = next_speed(speed, controls, on, normal, ahead, under[0], dt)
-	heading = wrapf(heading + turn_rate(controls.steer, speed, on, normal) * dt, -PI, PI)
+	var turn: float = turn_rate(controls.steer, speed, on, normal)
+	heading = wrapf(heading + turn * dt, -PI, PI)
+	_take_cover(under[1], turn, dt)
 	# It moves along the ground, and sits on it.
 	ground_x += ahead.x * speed * dt
 	ground_z += ahead.z * speed * dt
@@ -341,7 +407,7 @@ func _flood() -> void:
 func write_state(out: PackedFloat64Array) -> void:
 	super.write_state(out)
 	for value in [speed, up.x, up.y, up.z, ground_x, ground_z, turret, gun_pitch, float(reload_left), round_debt,
-			float(rounds_fired)]:
+			float(rounds_fired), covered]:
 		out.append(value)
 
 
@@ -356,4 +422,5 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	reload_left = int(src[offset + 8])
 	round_debt = src[offset + 9]
 	rounds_fired = int(src[offset + 10])
+	covered = src[offset + 11]
 	return offset + VEHICLE_STATE_SIZE - STATE_SIZE
