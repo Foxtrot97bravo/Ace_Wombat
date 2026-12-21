@@ -332,7 +332,7 @@ static func _pair_watch(column: RefCounted, from_tick: int) -> Array:
 						seen.bounds.append(moved)
 						if p == 0:
 							seen.lead_bounds.append(moved)
-						elif absf(moved - float(column.numbers.bound_m)) > BOUND_AGREE_M and not column.drivers[which].closed_up(front):
+						elif absf(moved - float(column.numbers.bound_m)) > BOUND_AGREE_M and not _closed_up(column.drivers[which], front):
 							# A short bound must end closed up behind the vehicle ahead.
 							seen.short_wrong += 1
 					else:
@@ -340,6 +340,16 @@ static func _pair_watch(column: RefCounted, from_tick: int) -> Array:
 								else column.drivers[pair.front].along - column.drivers[which].along - front.half.z - rear.half.z)
 				seen.moving[which] = moving
 	return [seen, watch]
+
+
+## Whether a driver's vehicle ended closed up behind the vehicle it follows:
+## at its gap, to within BOUND_AGREE_M (a tank creeping behind one closing up
+## slowly stops a little short of the driver's own 1 m).
+static func _closed_up(driver: RefCounted, vehicle: RefCounted) -> bool:
+	if driver.leader == null or driver.leader_driver == null:
+		return false
+	var room: float = driver.leader_driver.along - driver.along - (driver.leader.half.z + vehicle.half.z) - driver.gap
+	return room <= BOUND_AGREE_M
 
 
 ## Tanks bound near contact: three minutes after the wave forms up, it's
