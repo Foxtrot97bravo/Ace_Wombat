@@ -35,3 +35,9 @@ static func rounds_stepper() -> Object:
 ## in a build of it from before it had one.
 static func sight_looker() -> Object:
 	return ClassDB.instantiate("SightLooker") if loaded() and ClassDB.class_exists("SightLooker") else null
+
+
+## Native surfaces for what lies under a point (structures.gd), or null
+## without the module or in a build of it from before it had them.
+static func ground_surfaces() -> Object:
+	return ClassDB.instantiate("GroundSurfaces") if loaded() and ClassDB.class_exists("GroundSurfaces") else null
