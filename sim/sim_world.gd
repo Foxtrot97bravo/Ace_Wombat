@@ -30,6 +30,7 @@ const ROCKETS_FILE: String = "res://data/stores/rockets.json"
 const TRUCKS_FILE: String = "res://data/ground/trucks.json"
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
 const GUNNERY_FILE: String = "res://data/ground/gunnery.json"
+const COVER_FILE: String = "res://data/ground/cover.json"
 const SHELLS_FILE: String = "res://data/ground/shells.json"
 ## Shells' spread is drawn from their id with this added, so no shell spreads
 ## like the round or rocket with the same id.
@@ -93,6 +94,7 @@ var _rocket_catalog: Dictionary = {}
 var _truck_catalog: Dictionary = {}
 var _vehicle_catalog: Dictionary = {}
 var _gunnery_catalog: Dictionary = {}
+var _cover_numbers: Dictionary = {}
 var _shell_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
@@ -206,6 +208,9 @@ func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -
 	assert(_vehicle_catalog.has(kind), "No vehicle '%s' in %s" % [kind, VEHICLES_FILE])
 	var vehicle: RefCounted = Vehicle.new().configure(kind, _vehicle_catalog[kind])
 	vehicle.place(self, x, z, heading)
+	if _cover_numbers.is_empty():
+		_cover_numbers = DataFiles.load_json(COVER_FILE)
+	vehicle.cover_numbers = _cover_numbers
 	if _gunnery_catalog.is_empty():
 		_gunnery_catalog = DataFiles.load_json(GUNNERY_FILE)
 	if _gunnery_catalog.has(kind):
@@ -800,7 +805,9 @@ func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
 		if t >= 0.0 and (hit < 0.0 or t <= hit):
 			hit = t
 			struck = -1
-			struck_vehicle = k
+			# Low through the front or a side of a vehicle in cover, it bursts
+			# on the earth.
+			struck_vehicle = -1 if vehicle.strikes_earth(from, to, t) else k
 	var on_jet: Vector3 = _jet_strike(bomb, from, to)
 	if on_jet.x >= 0.0 and (hit < 0.0 or on_jet.x <= hit):
 		hit = on_jet.x
