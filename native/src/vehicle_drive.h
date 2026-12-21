@@ -34,6 +34,8 @@ class VehicleDrive : public RefCounted {
 	double creep = 0.01;
 	int64_t cover_button = 0;
 	int64_t dig_button = 0;
+	// Its half width, m, for the wrecks in its way (0 until set up with it).
+	double half_x = 0.0;
 	double rolling[SURFACE_COUNT] = {};
 	double grip[SURFACE_COUNT] = {};
 	bool takes_cover = false;
@@ -57,7 +59,8 @@ protected:
 public:
 	// numbers: [mass, power, tractive_share, reverse_share, drag_area,
 	// rolling_per_ms, tracked (1 or 0), pivot_rate, wheelbase, steer_max,
-	// gravity, creep, the cover button, the dig button]. ground: rolling and
+	// gravity, creep, the cover button, the dig button, and its half width,
+	// for the wrecks in its way]. ground: rolling and
 	// grip for each surface, in GroundSurfaces' order. cover: empty for a
 	// vehicle that takes no cover, or [moving_m_s, hull_down_share,
 	// hull_down_s, dug_in_share, dig_in_s, then 1 or 0 for each surface, in

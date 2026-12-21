@@ -79,6 +79,7 @@ void VehicleDrive::setup(const PackedFloat64Array &p_numbers, const PackedFloat6
 	creep = p_numbers[11];
 	cover_button = (int64_t)p_numbers[12];
 	dig_button = (int64_t)p_numbers[13];
+	half_x = p_numbers.size() > 14 ? p_numbers[14] : 0.0;
 	// A surface the numbers stop short of drives as open ground, as
 	// vehicle.gd's cover finds one missing from its ground table.
 	const int64_t given = p_ground.size() / 2;
@@ -189,14 +190,22 @@ PackedFloat64Array VehicleDrive::drive_with_up(double p_speed, double p_heading,
 	}
 	const Vector3 normal = normal_of(walker, p_ground_x, p_ground_z, under);
 	const Vector3 ahead = ahead_of(p_heading, normal);
-	const double speed = next_speed(p_speed, p_throttle, p_brake, under, normal, ahead, height, p_dt);
+	double speed = next_speed(p_speed, p_throttle, p_brake, under, normal, ahead, height, p_dt);
 	const double turn = turn_rate(p_steer, speed, under, normal);
-	const double heading = UtilityFunctions::wrapf(p_heading + turn * p_dt, -Math_PI, Math_PI);
+	double heading = UtilityFunctions::wrapf(p_heading + turn * p_dt, -Math_PI, Math_PI);
 	const double covered = take_cover(p_covered, speed, turn, p_half_z, p_buttons, under, p_dt);
 	// It moves along the ground, and sits on it. Standing still, the ground
 	// under it is the ground it started the tick on.
-	const double ground_x = p_ground_x + (double)ahead.x * speed * p_dt;
-	const double ground_z = p_ground_z + (double)ahead.z * speed * p_dt;
+	double ground_x = p_ground_x + (double)ahead.x * speed * p_dt;
+	double ground_z = p_ground_z + (double)ahead.z * speed * p_dt;
+	// Into a wreck it wasn't touching, it doesn't go: it stays as it was, and
+	// stops dead.
+	if (surfaces->in_the_way(p_ground_x, p_ground_z, p_heading, ground_x, ground_z, heading, half_x, p_half_z)) {
+		ground_x = p_ground_x;
+		ground_z = p_ground_z;
+		heading = p_heading;
+		speed = 0.0;
+	}
 	double after_height = height;
 	int after = under;
 	Vector3 after_up = normal;
