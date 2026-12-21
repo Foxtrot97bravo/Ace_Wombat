@@ -70,11 +70,14 @@ const BATTERY_RELOAD_S: float = 8.0
 const BATTERY_SPREAD_M: float = 30.0
 ## A tank's spread, one standard deviation each way, as a share of the range.
 const SPREAD_SHARE: float = 0.001
-## A holding wave's places, m back from the end of its road, and a
-## marching one's, m back from its lead, both in marching order (the march
-## gaps of columns.json).
-const HOLD_BACK_M: Array[float] = [0.0, 25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 300.0, 330.0, 360.0]
-const MARCH_BACK_M: Array[float] = [0.0, 86.0, 693.0, 741.0, 788.0, 836.0, 884.0, 1192.0, 1230.0, 1268.0]
+## A holding wave's places, m back from the end of its road, in marching
+## order: its fighting vehicles HOLD_GAP_M apart, and its convoy from
+## HOLD_CONVOY_M behind the last of them, its trucks HOLD_TRUCK_GAP_M apart.
+## A marching wave keeps its march gaps (_march_back).
+const HOLD_GAP_M: float = 25.0
+const HOLD_CONVOY_M: float = 150.0
+const HOLD_TRUCK_GAP_M: float = 30.0
+const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
 ## Every road runs back this far behind where its wave starts, m.
 const ROAD_BACK_M: float = 6000.0
 ## A fight ends this long after its first break, once no gun has fired for
@@ -227,16 +230,17 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	var sight_numbers: Dictionary = DataFiles.load_json(SIGHTS_FILE)
 	var hope_numbers: Dictionary = DataFiles.load_json(HOPE_FILE)
 	var units: Array = []
-	units.append(_unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M, HOLD_BACK_M, 0,
+	var hold_back: Array = _hold_back(march)
+	units.append(_unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M, hold_back, 0,
 			Role.HOLDS, column_script))
 	if even:
 		var apart: float = rng.randf_range(APART_LEAST_M, APART_MOST_M)
 		units.append(_unit(world, march, sight_numbers, [[0.0, -apart - ROAD_BACK_M], [0.0, -apart]], ROAD_BACK_M,
-				HOLD_BACK_M, 1, Role.HOLDS_EVEN, column_script))
+				hold_back, 1, Role.HOLDS_EVEN, column_script))
 	else:
 		for x in [-COMING_OFF_M, COMING_OFF_M]:
 			units.append(_unit(world, march, sight_numbers, [[x, -COMING_FROM_M - ROAD_BACK_M], [x, -COMING_SHORT_M]],
-					ROAD_BACK_M, MARCH_BACK_M, 1, Role.COMES_ON, column_script))
+					ROAD_BACK_M, _march_back(march), 1, Role.COMES_ON, column_script))
 	for u in units.size():
 		units[u].column.give_hope(hope_numbers, 4 * n + u + 1, hope_script)
 	var shell: int = world.shell_type_index("tank_shell")
@@ -295,6 +299,38 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 		out_units.append({"role": unit.role, "strength": hope.strength, "broke": hope.broken,
 			"at_break": hope.lost_at_break, "end": end, "fought_on": unit.fought_on})
 	return {"seconds": tick / 120.0, "units": out_units}
+
+
+## A holding wave's places, m back from the end of its road, in marching
+## order.
+static func _hold_back(march: Dictionary) -> Array:
+	var out: Array = []
+	var last_body: float = 0.0
+	var trucks: int = 0
+	for i in march.wave.size():
+		if march.wave[i] == "supply_truck":
+			out.append(last_body + HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks)
+			trucks += 1
+		else:
+			last_body = HOLD_GAP_M * i
+			out.append(last_body)
+	return out
+
+
+## A marching wave's places, m back from its lead, in marching order: the
+## gaps its column keeps on the march (column.gd, columns.json) between its
+## vehicles' ends.
+static func _march_back(march: Dictionary) -> Array:
+	var sizes: Dictionary = DataFiles.load_json(VEHICLES_FILE)
+	var column: RefCounted = Column.new()
+	column.numbers = march
+	var out: Array = [0.0]
+	for i in range(1, march.wave.size()):
+		var front: String = march.wave[i - 1]
+		var behind: String = march.wave[i]
+		out.append(float(out[i - 1]) + 0.5 * float(sizes[front].size_m[2])
+				+ column._gap(Column.ROLES[front], Column.ROLES[behind]) + 0.5 * float(sizes[behind].size_m[2]))
+	return out
 
 
 ## A wave on a straight road from points[0] to points[1], on a side, its
