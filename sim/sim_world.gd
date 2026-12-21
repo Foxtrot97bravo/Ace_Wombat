@@ -519,8 +519,9 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			jet.rockets_to_fire = []
 	_resupply()
 	# What was wrecked or crashed this tick catches fire, and its smoke hangs
-	# in the air from the next.
-	wind.smoke.catch_fires(self)
+	# in the air from the next; a new wreck is in the way from the next.
+	if wind.smoke.catch_fires(self):
+		structures.wrecks.gather(vehicles)
 	tick += 1
 
 
@@ -983,6 +984,7 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = vehicle.read_state(state, offset)
 	offset = structures.craters.read_state(state, offset)
 	offset = wind.smoke.read_state(state, offset)
+	structures.wrecks.gather(vehicles)
 
 
 ## Radar locks and launches warn. A heat-seeker warns only a jet with the part.
