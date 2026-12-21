@@ -73,15 +73,30 @@ var _segment: int = 0
 
 ## Sets the route from [x, z] points, and finds where along it a vehicle is.
 func follow(points: Array, vehicle: RefCounted) -> void:
-	route = PackedVector2Array()
-	_along = PackedFloat64Array()
+	follow_line(line_of(points), vehicle)
+
+
+## A route's line from [x, z] points: [its points, each one's distance along
+## it]. Drivers on the same route can share one (follow_line).
+static func line_of(points: Array) -> Array:
+	var at := PackedVector2Array()
+	var alongs := PackedFloat64Array()
+	at.resize(points.size())
+	alongs.resize(points.size())
 	var total: float = 0.0
 	for i in points.size():
 		var p := Vector2(float(points[i][0]), float(points[i][1]))
 		if i > 0:
-			total += p.distance_to(route[i - 1])
-		route.append(p)
-		_along.append(total)
+			total += p.distance_to(at[i - 1])
+		at[i] = p
+		alongs[i] = total
+	return [at, alongs]
+
+
+## Sets the route from a line (line_of), and finds where along it a vehicle is.
+func follow_line(line: Array, vehicle: RefCounted) -> void:
+	route = line[0]
+	_along = line[1]
 	_segment = 0
 	along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
 	_trim = 0.0
