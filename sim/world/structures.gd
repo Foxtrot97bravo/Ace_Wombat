@@ -24,13 +24,42 @@ var surfaces: Dictionary = {
 ## The map's roads and sand.
 var cover: RefCounted = GroundCover.new()
 
-var has_carrier: bool = false
-var deck_centre := Vector3.ZERO
-var deck_forward := Vector3.FORWARD  # toward the bow, level
-var deck_right := Vector3.RIGHT
-var deck_length: float = 0.0
-var deck_width: float = 0.0
-var hull_bottom: float = 0.0
+var has_carrier: bool = false:
+	set(value):
+		has_carrier = value
+		_hull_bound_stale = true
+var deck_centre := Vector3.ZERO:
+	set(value):
+		deck_centre = value
+		_hull_bound_stale = true
+var deck_forward := Vector3.FORWARD:  # toward the bow, level
+	set(value):
+		deck_forward = value
+		_hull_bound_stale = true
+var deck_right := Vector3.RIGHT:
+	set(value):
+		deck_right = value
+		_hull_bound_stale = true
+var deck_length: float = 0.0:
+	set(value):
+		deck_length = value
+		_hull_bound_stale = true
+var deck_width: float = 0.0:
+	set(value):
+		deck_width = value
+		_hull_bound_stale = true
+var hull_bottom: float = 0.0:
+	set(value):
+		hull_bottom = value
+		_hull_bound_stale = true
+## The hull's box in the world, a metre larger all round: a path whose own box
+## stays clear of it, grown by its clearance (twice across, for a hull turned
+## any way), can't reach the hull (first_hit's quick check). Worked out again
+## whenever the hull changes; boundless for a deck that isn't level and
+## square, which the quick check can't bound this simply.
+var _hull_low := Vector3(-INF, -INF, -INF)
+var _hull_high := Vector3(INF, INF, INF)
+var _hull_bound_stale: bool = true
 var wire_positions := PackedFloat64Array()  # along the deck, from the centre, toward the bow
 var wire_span: float = 0.0
 var wire_height: float = 0.0
@@ -133,6 +162,13 @@ func top() -> float:
 func first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 	if not has_carrier:
 		return -1.0
+	if _hull_bound_stale:
+		_bound_hull()
+	var across: float = 2.0 * clearance
+	if minf(p0.x, p1.x) > _hull_high.x + across or maxf(p0.x, p1.x) < _hull_low.x - across \
+			or minf(p0.z, p1.z) > _hull_high.z + across or maxf(p0.z, p1.z) < _hull_low.z - across \
+			or minf(p0.y, p1.y) > _hull_high.y + clearance or maxf(p0.y, p1.y) < _hull_low.y - clearance:
+		return -1.0
 	var a: Vector3 = deck_local(p0)
 	var b: Vector3 = deck_local(p1)
 	var lo := Vector3(-deck_width * 0.5 - clearance, hull_bottom - deck_centre.y - clearance, -deck_length * 0.5 - clearance)
@@ -153,3 +189,20 @@ func first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 		if t0 > t1:
 			return -1.0
 	return t0
+
+
+## Works out the hull's box in the world for first_hit's quick check: the
+## deck's frame is level and square, so the hull spans its half width along
+## the right and half length along the forward in x and z, and from the hull's
+## bottom to the deck in height.
+func _bound_hull() -> void:
+	_hull_bound_stale = false
+	_hull_low = Vector3(-INF, -INF, -INF)
+	_hull_high = Vector3(INF, INF, INF)
+	if deck_right.y != 0.0 or deck_forward.y != 0.0 or absf(deck_right.dot(deck_forward)) > 1e-4 \
+			or absf(deck_right.length() - 1.0) > 1e-4 or absf(deck_forward.length() - 1.0) > 1e-4:
+		return
+	var half_x: float = absf(deck_right.x) * deck_width * 0.5 + absf(deck_forward.x) * deck_length * 0.5
+	var half_z: float = absf(deck_right.z) * deck_width * 0.5 + absf(deck_forward.z) * deck_length * 0.5
+	_hull_low = Vector3(deck_centre.x - half_x - 1.0, minf(hull_bottom, deck_centre.y) - 1.0, deck_centre.z - half_z - 1.0)
+	_hull_high = Vector3(deck_centre.x + half_x + 1.0, maxf(hull_bottom, deck_centre.y) + 1.0, deck_centre.z + half_z + 1.0)
