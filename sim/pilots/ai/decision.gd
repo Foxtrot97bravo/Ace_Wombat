@@ -46,7 +46,7 @@ func decide(brain: RefCounted, own: RefCounted, seen: RefCounted, now: int) -> v
 		and top_threat.nose_off < deg_to_rad(25.0) and top_threat.range < 2000.0
 	if head_on:
 		danger = minf(danger, 0.3)
-	if seen.own.launch_warning:
+	if seen.own.launch_warning or _plume_seen(seen):
 		danger = maxf(danger, 0.9)
 	var reckless: bool = brain.morale < 0.35 and skill.low_morale == "reckless"
 	var caution: float = 0.0 if reckless else skill.caution
@@ -181,7 +181,7 @@ func _defend(brain: RefCounted, own: RefCounted, threat: RefCounted, seen: RefCo
 	var move: int = Maneuvers.Move.BREAK
 	if threat == null:
 		move = Maneuvers.Move.BREAK
-	elif threat.kind == Contact.Kind.MISSILE or (seen.own.launch_warning and not threat.in_its_guns):
+	elif threat.kind == Contact.Kind.MISSILE or ((seen.own.launch_warning or _plume_seen(seen)) and not threat.in_its_guns):
 		move = Maneuvers.Move.NOTCH if skill.knows("notching") and threat.range > 2500.0 else Maneuvers.Move.BREAK
 	elif threat.in_its_guns and threat.range < 600.0 and threat.its_nose_off < 0.12:
 		# A gun that's really tracking, close in: jink, or break if that's
@@ -509,3 +509,12 @@ func _radio_contacts(brain: RefCounted, enemies: Array, friends: Array, now: int
 			call.velocity = b.velocity
 			call.seen_tick = b.seen_tick
 			call.subject_team = b.team
+
+
+## A heat-seeker stays silent. The pilot treats a plume in sight as the warning.
+func _plume_seen(seen: RefCounted) -> bool:
+	for c in seen.contacts:
+		if c.kind == Contact.Kind.MISSILE:
+			return true
+	return false
+

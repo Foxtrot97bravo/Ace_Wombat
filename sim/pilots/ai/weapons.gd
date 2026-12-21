@@ -65,6 +65,14 @@ func buttons(brain: RefCounted, own: RefCounted, seen: RefCounted, now: int) -> 
 	return pressed
 
 
+## A heat-seeker stays silent. The pilot is warned once the plume is in sight.
+func _plume_seen(seen: RefCounted) -> bool:
+	for c in seen.contacts:
+		if c.kind == Contact.Kind.MISSILE:
+			return true
+	return false
+
+
 ## The most throttle to use now: an Ace dropping flares stays out of
 ## afterburner.
 func throttle_cap(own: RefCounted, now: int) -> float:
@@ -141,7 +149,7 @@ static func reach(own: RefCounted, closure: float, numbers: Dictionary) -> float
 
 func _decoys(skill: RefCounted, seen: RefCounted, now: int) -> int:
 	var numbers: Dictionary = skill.missile_numbers
-	if seen.own.launch_warning:
+	if seen.own.launch_warning or _plume_seen(seen):
 		_launch_heard = seen.tick
 	if seen.own.lock_warning:
 		if _lock_since < 0:

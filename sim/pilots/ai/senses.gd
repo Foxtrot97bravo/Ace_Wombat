@@ -2,7 +2,8 @@
 ## Every tick they build a Picture of what the pilot's eyes, radar, avionics
 ## and radio give it, by the True Star's rules, and nothing more:
 ##
-## - Eyes see a fighter out to about 5 km in clear air (a missile to 1.5 km),
+## - Eyes see a fighter out to about 5 km in clear air (a missile to 1.5 km,
+##   and a missile's bright plume, while its motor burns, as far as a fighter),
 ##   and a vehicle that far for every 10 m of its length. Cloud and smoke on
 ##   the sight line shorten that by the share of light that gets through, and
 ##   looking into the sun cuts it to a quarter. Terrain hides everything
@@ -172,7 +173,10 @@ func _sweep(jet: RefCounted, now: int) -> void:
 			found[j] = sources
 	for missile in _world.missiles:
 		var id: int = Contact.MISSILE_IDS + int(missile.id)
-		if _eyes_see(eye, back, missile.position, _missile_m, _found.has(id), now, vignette):
+		# A burning motor's plume is spotted as far as a fighter. Once it
+		# coasts, only the missile itself is seen, and only close in.
+		var spot_m: float = _fighter_m if missile.burning() else _missile_m
+		if _eyes_see(eye, back, missile.position, spot_m, _found.has(id), now, vignette):
 			found[id] = Contact.EYES
 	# Noticing takes longer under G: a contact the eyes alone have only just
 	# picked up joins the picture once it has stayed in sight that long.

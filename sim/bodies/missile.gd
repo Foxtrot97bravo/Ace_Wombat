@@ -36,8 +36,8 @@ const LINE_GAIN: float = 6.0
 ## What a hard turn asks for: more than any missile can turn, so it turns at
 ## its limit.
 const HARD_TURN_ASK: float = 10000.0
-## Fixed sun direction used by heat-seekers (Stage 8). Pre-normalized.
-const SUN_DIR := Vector3(0.37139, 0.86658, 0.24759)
+## The same sun the rest of the sim uses.
+const SUN_DIR := SimConstants.SUN
 
 var type: RefCounted
 var type_index: int = 0
@@ -210,15 +210,20 @@ func _steering(way: Vector3, speed: float) -> Vector3:
 		var off: Vector3 = aim - way * aim.dot(way)
 		var sag: Vector3 = GRAVITY - way * GRAVITY.dot(way)
 		return off * (LINE_GAIN * speed) - sag
-	# Flare lock: pull toward the nearest active flare from the world.
+	# Flare lock: pull toward the hottest flare still in the seeker cone.
 	if target == -3 and type.seeker == "heat" and _world != null:
 		var best_flare_pos: Vector3 = position
 		var found: bool = false
-		var best_dist: float = 1e9
+		var best_heat: float = -1.0
 		for f in _world.flares:
-			var d: float = position.distance_to(f.position)
-			if d < best_dist:
-				best_dist = d
+			var to_f: Vector3 = f.position - position
+			var dist_f: float = to_f.length()
+			if dist_f < 1.0:
+				continue
+			if way.dot(to_f / dist_f) < type.seeker_cone_cos:
+				continue
+			if float(f.heat) > best_heat:
+				best_heat = float(f.heat)
 				best_flare_pos = f.position
 				found = true
 		if not found:
