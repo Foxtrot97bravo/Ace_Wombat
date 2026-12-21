@@ -107,6 +107,7 @@ func _send(world: RefCounted, r: int, level: int) -> void:
 		places.append(k)
 		members.append(world.vehicles[k])
 	var column: RefCounted = column_script.new()
+	column.look_offset = (7 * columns.size() + 3 * side) % 24
 	column.form(members, points, march, sight_numbers, side)
 	var crews: Dictionary = numbers.levels[level]
 	for sight in column.sights:
