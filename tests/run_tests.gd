@@ -50,6 +50,7 @@ const SUITES: Array = [
 	preload("res://tests/front_line_landings_test.gd"),
 	preload("res://tests/front_line_supply_test.gd"),
 	preload("res://tests/front_line_naval_gunfire_test.gd"),
+	preload("res://tests/front_line_bases_test.gd"),
 ]
 
 
