@@ -163,6 +163,29 @@ func _initialize() -> void:
 				s3 += "%s %.2f, " % [key, e[4][key] / 1000.0]
 		s3 += "%d rounds in the air)" % e[6]
 		print(s3)
+	# The anti-air gunners' calls, timed from outside, by how many enemy jets
+	# their crew had in sight.
+	var by_jets: Dictionary = {}
+	for c in ProfilingWorld.anti_air_calls:
+		var b: int = mini(c[1], 8)
+		if not by_jets.has(b):
+			by_jets[b] = [0, 0, 0, 0, 0]
+		var row: Array = by_jets[b]
+		if c[3]:
+			row[2] += 1
+			row[3] += c[0]
+			row[4] = maxi(row[4], c[0])
+		else:
+			row[0] += 1
+			row[1] += c[0]
+	var keys: Array = by_jets.keys()
+	keys.sort()
+	print("anti-air gunners' calls by enemy jets in their crew's sight (calls under 1 ms sampled 1 in 24):")
+	for b in keys:
+		var row: Array = by_jets[b]
+		print("  %s jets in sight: %d sampled under 1 ms averaging %.2f ms; %d over 1 ms averaging %.2f ms, the most %.2f ms" % [
+			str(b) + ("+" if b == 8 else ""), row[0], row[1] / 1000.0 / maxi(row[0], 1), row[2],
+			row[3] / 1000.0 / maxi(row[2], 1), row[4] / 1000.0])
 	print("%d ticks where one vehicle's drive took over 1 ms; the worst: %s" % [ProfilingWorld.slow_vehicles.size(),
 		str(ProfilingWorld.slow_vehicles.slice(0, 0))])
 	var slow: Array = ProfilingWorld.slow_vehicles.duplicate()

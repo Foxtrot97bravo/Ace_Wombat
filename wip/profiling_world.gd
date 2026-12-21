@@ -8,6 +8,10 @@ extends "res://sim/sim_world.gd"
 static var spent: Dictionary = {}
 ## Whether a gunner is working its controls right now (profiling_column.gd).
 static var gunning: bool = false
+## Anti-air gunners' calls timed from outside, with what their crew had in
+## sight: every call over a millisecond, and one in 24 of the rest. [µs, enemy
+## jets in sight, enemy vehicles in sight, over a millisecond].
+static var anti_air_calls: Array = []
 ## Every tick one vehicle's drive took over a millisecond: [tick, µs, kind,
 ## wrecked, speed, covered, surface, position].
 static var slow_vehicles: Array = []

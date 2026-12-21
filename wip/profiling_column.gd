@@ -45,6 +45,18 @@ func _lay_guns(drives: Array) -> void:
 			gunners[i].control(ticks, drives[i])
 			ProfilingWorld.gunning = false
 			var took: int = Time.get_ticks_usec() - a
+			if vehicles[i].id == "anti_air_vehicle" and (took > 1000 or (ticks + i) % 24 == 0):
+				var jets_seen: int = 0
+				var vehicles_seen: int = 0
+				for key in sights[i].contacts:
+					var c: Dictionary = sights[i].contacts[key]
+					if c.get("in_sight", false):
+						if c.kind == "jet":
+							jets_seen += 1
+						else:
+							vehicles_seen += 1
+				ProfilingWorld.anti_air_calls.append([took, jets_seen, vehicles_seen, took > 1000])
+				a = Time.get_ticks_usec() - took
 			var key: String = "gunners: " + String(vehicles[i].id)
 			ProfilingWorld.spent[key] = ProfilingWorld.spent.get(key, 0) + took
 			ProfilingWorld.spent["one gunner's most"] = maxi(ProfilingWorld.spent.get("one gunner's most", 0), took)
