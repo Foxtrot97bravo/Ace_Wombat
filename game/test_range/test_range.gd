@@ -73,6 +73,10 @@ const HAZE_DENSITY: float = 0.00004
 const HAZE_COLOR := Color(0.62, 0.70, 0.80)
 const CLOUD_FOG_COLOR := Color(0.70, 0.72, 0.76)
 const STORM_FOG_COLOR := Color(0.27, 0.29, 0.33)
+## The flight instruments drawn over the view: green, edged in black so they
+## read against sky, ground and cloud.
+const HUD_GREEN := Color(0.6, 1.0, 0.6)
+const HUD_EDGE := Color(0.0, 0.0, 0.0, 0.7)
 const FOG_RATE: float = 4.0
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
@@ -243,6 +247,7 @@ var _tracers := TracerPaths.new()
 var _tracer_lines: ImmediateMesh
 var _tracer_material: StandardMaterial3D
 var _pipper: Control
+var _flight_hud: Control
 var _pipper_at := Vector2.ZERO
 var _pipper_on: bool = false
 ## Each weather feature's cloud, drawn where the sim has it.
@@ -1273,10 +1278,15 @@ func _build_hud() -> void:
 	add_child(_hud_layer)
 	_hud = Label.new()
 	_hud.position = Vector2(24.0, 24.0)
-	_hud.add_theme_font_size_override("font_size", 22)
+	_hud.add_theme_font_size_override("font_size", 18)
 	_hud.add_theme_constant_override("outline_size", 6)
 	_hud.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
 	_hud_layer.add_child(_hud)
+	_flight_hud = Control.new()
+	_flight_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flight_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flight_hud.draw.connect(_draw_flight_hud)
+	_hud_layer.add_child(_flight_hud)
 	_pipper = Control.new()
 	_pipper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pipper.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1322,14 +1332,9 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: floa
 
 func _update_hud() -> void:
 	var jet: RefCounted = world.jets[0]
-	var speed: float = jet.velocity.length()
-	var ground: float = world.structures.surface_at(jet.position.x, jet.position.z, world.terrain)[0]
-	var afterburner: String = "   Afterburner %d%%" % roundi(jet.afterburner * 100.0) if jet.afterburner > 0.005 else ""
+	# Speed, altitude, G and the throttle are on the flight instruments.
+	_flight_hud.queue_redraw()
 	var lines: PackedStringArray = [
-		"Speed %d km/h   Mach %.2f" % [roundi(speed * 3.6), speed / Atmosphere.speed_of_sound(jet.position.y)],
-		"Altitude %d m   Above ground %d m" % [roundi(jet.position.y), roundi(jet.position.y - ground)],
-		"G %.1f   Angle of attack %.1f°" % [jet.load_factor, rad_to_deg(jet.alpha)],
-		"Throttle %d%%%s" % [roundi(throttle_level * 100.0), afterburner],
 		"Tick %d   %s   %s" % [world.tick, jet.display_name, _mode_line()],
 		"%s   Stick %+.2f pitch, %+.2f roll   (H switches)" % ["Assists on" if jet.assists else "HARDCORE: assists off", player.pitch, player.roll],
 		"Gear %s   Hook %s%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
@@ -1417,6 +1422,123 @@ func _radio_lines() -> PackedStringArray:
 		out.insert(0, "")
 		out.insert(1, "RADIO")
 	return out
+
+
+## The test range's flight instruments, drawn over the view: the horizon and
+## a pitch ladder lined up with the real horizon, the flight path marker where
+## the jet is going, a heading tape, and speed, altitude, G and the throttle
+## either side of the middle. A stand-in for the game's own heads-up display.
+func _draw_flight_hud() -> void:
+	var jet: RefCounted = world.jets[0]
+	if _killcam != null or jet.crashed or jet.killed:
+		return
+	var view: Vector2 = _flight_hud.size
+	var middle: Vector2 = view * 0.5
+	var eye: Vector3 = _camera.global_position
+	var look: Vector3 = -_camera.global_transform.basis.z
+	var speed: float = jet.velocity.length()
+	var path: Vector3 = jet.velocity / speed if speed > 1.0 else jet.orientation * Vector3.FORWARD
+	var heading: float = atan2(path.x, -path.z)
+	# The pitch ladder: a rung every 5 degrees of climb or dive, centred on
+	# the way the jet is going, kept clear of the text in the corner and of
+	# the jet itself. The horizon runs between speed and altitude.
+	var top: float = maxf(view.y * 0.3, _hud.get_global_rect().end.y + 12.0)
+	var ladder := Rect2(Vector2(view.x * 0.35, top), Vector2(view.x * 0.3, view.y * 0.8 - top))
+	var on_jet: Rect2 = Rect2(_camera.unproject_position(_jet_visual.global_position), Vector2.ZERO).grow_individual(200.0, 50.0, 200.0, 50.0)
+	for step in range(-17, 18):
+		var climb: float = deg_to_rad(step * 5.0)
+		var at: Vector3 = _direction(heading, climb)
+		if at.dot(look) < 0.3:
+			continue
+		var mid: Vector2 = _camera.unproject_position(eye + at * 10000.0)
+		var up: Vector2 = (_camera.unproject_position(eye + _direction(heading, climb + 0.01) * 10000.0) - mid).normalized()
+		var across := Vector2(-up.y, up.x)
+		if step == 0:
+			if Rect2(Vector2.ZERO, view).grow(view.x * 0.17).has_point(mid):
+				_hud_line(mid - across * view.x * 0.17, mid - across * 40.0)
+				_hud_line(mid + across * 40.0, mid + across * view.x * 0.17)
+			continue
+		if not ladder.has_point(mid) or on_jet.has_point(mid):
+			continue
+		var reach: float = 80.0 if step % 2 == 0 else 45.0
+		var toward_horizon: Vector2 = -up * signf(step) * 10.0
+		for side in [-1.0, 1.0]:
+			var near_end: Vector2 = mid + across * side * 30.0
+			var far_end: Vector2 = mid + across * side * reach
+			_hud_line(near_end, far_end, step < 0)
+			_hud_line(far_end, far_end + toward_horizon)
+			if step % 2 == 0:
+				_hud_text(far_end + across * side * 12.0 + Vector2(0.0, 6.0), str(absi(step * 5)), 16,
+					HORIZONTAL_ALIGNMENT_LEFT if side > 0.0 else HORIZONTAL_ALIGNMENT_RIGHT)
+	# The flight path marker: where the jet is going.
+	if path.dot(look) > 0.0:
+		var marker: Vector2 = _camera.unproject_position(eye + path * 10000.0)
+		_flight_hud.draw_arc(marker, 9.0, 0.0, TAU, 24, HUD_EDGE, 4.0, true)
+		_flight_hud.draw_arc(marker, 9.0, 0.0, TAU, 24, HUD_GREEN, 2.0, true)
+		_hud_line(marker + Vector2(-26.0, 0.0), marker + Vector2(-9.0, 0.0))
+		_hud_line(marker + Vector2(9.0, 0.0), marker + Vector2(26.0, 0.0))
+		_hud_line(marker + Vector2(0.0, -9.0), marker + Vector2(0.0, -19.0))
+	# The heading tape along the bottom, 6 pixels a degree, the nose's
+	# heading boxed over its middle.
+	var nose: Vector3 = jet.orientation * Vector3.FORWARD
+	var nose_heading: float = fposmod(rad_to_deg(atan2(nose.x, -nose.z)), 360.0)
+	var tape_y: float = view.y - 96.0
+	var first: int = int(ceil((nose_heading - 40.0) / 5.0)) * 5
+	for mark in range(first, int(nose_heading + 40.0) + 1, 5):
+		var x: float = middle.x + (mark - nose_heading) * 6.0
+		var long: bool = mark % 10 == 0
+		_hud_line(Vector2(x, tape_y), Vector2(x, tape_y + (12.0 if long else 6.0)))
+		if mark % 30 == 0:
+			var compass: int = posmod(mark, 360)
+			var label: String = {0: "N", 90: "E", 180: "S", 270: "W"}.get(compass, "%03d" % compass)
+			_hud_text(Vector2(x, tape_y + 34.0), label, 17, HORIZONTAL_ALIGNMENT_CENTER)
+	_hud_line(Vector2(middle.x, tape_y - 4.0), Vector2(middle.x - 6.0, tape_y - 12.0))
+	_hud_line(Vector2(middle.x, tape_y - 4.0), Vector2(middle.x + 6.0, tape_y - 12.0))
+	_hud_text(Vector2(middle.x, tape_y - 18.0), "%03d" % (roundi(nose_heading) % 360), 22, HORIZONTAL_ALIGNMENT_CENTER)
+	# Speed and the throttle to the left of the middle, altitude to the right.
+	var left: float = middle.x - view.x * 0.2
+	var right: float = middle.x + view.x * 0.2
+	var row: float = middle.y + 30.0
+	_hud_text(Vector2(left, row - 64.0), "G %.1f" % jet.load_factor, 22, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hud_text(Vector2(left, row - 42.0), "Angle of attack %d°" % roundi(rad_to_deg(jet.alpha)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hud_text(Vector2(left, row), "%d" % roundi(speed * 3.6), 32, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hud_text(Vector2(left, row + 24.0), "km/h   Mach %.2f" % (speed / Atmosphere.speed_of_sound(jet.position.y)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hud_text(Vector2(left, row + 52.0), "Throttle %d%%" % roundi(throttle_level * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	if jet.afterburner > 0.005:
+		_hud_text(Vector2(left, row + 74.0), "Afterburner %d%%" % roundi(jet.afterburner * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	var ground: float = world.structures.surface_at(jet.position.x, jet.position.z, world.terrain)[0]
+	_hud_text(Vector2(right, row), "%d" % roundi(jet.position.y), 32, HORIZONTAL_ALIGNMENT_LEFT)
+	_hud_text(Vector2(right, row + 24.0), "m   Above ground %d m" % roundi(jet.position.y - ground), 16, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## A line of the flight instruments, edged in black.
+func _hud_line(from: Vector2, to: Vector2, dashed: bool = false) -> void:
+	if dashed:
+		_flight_hud.draw_dashed_line(from, to, HUD_EDGE, 4.0, 8.0, true, true)
+		_flight_hud.draw_dashed_line(from, to, HUD_GREEN, 2.0, 8.0, true, true)
+	else:
+		_flight_hud.draw_line(from, to, HUD_EDGE, 4.0, true)
+		_flight_hud.draw_line(from, to, HUD_GREEN, 2.0, true)
+
+
+## Text on the flight instruments, edged in black; at is the baseline, at the
+## text's left, middle or right as aligned.
+func _hud_text(at: Vector2, text: String, size: int, align: HorizontalAlignment) -> void:
+	var font: Font = ThemeDB.fallback_font
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x: float = at.x
+	if align == HORIZONTAL_ALIGNMENT_RIGHT:
+		x -= width
+	elif align == HORIZONTAL_ALIGNMENT_CENTER:
+		x -= width * 0.5
+	_flight_hud.draw_string_outline(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, HUD_EDGE)
+	_flight_hud.draw_string(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, HUD_GREEN)
+
+
+## The way that's at a compass heading (0 north, along -Z; 90 east, +X) and a
+## climb angle, both in radians.
+static func _direction(heading: float, climb: float) -> Vector3:
+	return Vector3(sin(heading) * cos(climb), sin(climb), -cos(heading) * cos(climb))
 
 
 static func _travel(position: float, going_down: bool) -> String:
