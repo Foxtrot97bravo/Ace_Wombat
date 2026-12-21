@@ -1,13 +1,15 @@
 ## Structures on a map: the runway and its surface, and the carrier, with
 ## its deck, hull and arresting wires, and what covers the rest of the ground
-## (ground_cover.gd: roads and sand). The landing gear and every vehicle read
-## the surface under each wheel or track here; jets and everything else
-## collide with the hull.
+## (ground_cover.gd: roads and sand), and the craters bursts leave in it
+## (craters.gd). The landing gear and every vehicle read the surface under
+## each wheel or track here, a vehicle driving with the craters under it
+## (drive_surface_at); jets and everything else collide with the hull.
 ##
 ## The carrier is anchored for now: its deck doesn't move.
 extends RefCounted
 
 const GroundCover = preload("res://sim/world/ground_cover.gd")
+const Craters = preload("res://sim/world/craters.gd")
 const Native = preload("res://sim/native.gd")
 
 ## Setting any of the runway's or the deck's numbers drops what was worked
@@ -42,6 +44,8 @@ var surfaces: Dictionary = {
 
 ## The map's roads and sand.
 var cover: RefCounted = GroundCover.new()
+## The craters left in it so far.
+var craters: RefCounted = Craters.new()
 
 var has_carrier: bool = false:
 	set(value):
@@ -96,8 +100,14 @@ var _surfaces_cover_object: RefCounted = null
 ## Whether the surfaces come from the native copy: there is one, and neither
 ## this script nor the cover's changes how a surface is found.
 var _surfaces_native: bool = false
-## Whether this script changes surface_at: 1 or 0, or -1 until asked.
+## Whether this script changes surface_at or drive_surface_at, or the
+## craters' script how a crater is found: 1 or 0, or -1 until asked.
 var _surface_at_changed: int = -1
+## Which craters the native surfaces hold: the craters' version and how many
+## of them, handed over in order; version -1 until they're handed over anew.
+var _surfaces_crater_version: int = -1
+var _surfaces_crater_count: int = 0
+var _surfaces_craters_object: RefCounted = null
 var wire_positions := PackedFloat64Array()  # along the deck, from the centre, toward the bow
 var wire_span: float = 0.0
 var wire_height: float = 0.0
@@ -186,10 +196,29 @@ func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 	return walk_surface_at(x, z, terrain)
 
 
-## The native surfaces surface_at answers from over a terrain with this
-## native walker (its _walker), for native code that finds the ground itself
-## (vehicle.gd's drive), or null where it answers in GDScript, or where this
-## script changes surface_at.
+## The surface under a point for a vehicle driving there: surface_at's, but
+## "crater" where a crater lies on a road, sand or open ground. Natively as
+## surface_at is, to the same answers.
+func drive_surface_at(x: float, z: float, terrain: RefCounted) -> Array:
+	var surfaces: Object = native_surfaces(terrain.get("_walker"))
+	if surfaces != null:
+		return surfaces.drive_surface_at(x, z, terrain.get("_walker"))
+	return walk_drive_surface_at(x, z, terrain)
+
+
+## The same in GDScript.
+func walk_drive_surface_at(x: float, z: float, terrain: RefCounted) -> Array:
+	var under: Array = walk_surface_at(x, z, terrain)
+	if Craters.DUG_IN.has(under[1]) and craters.on(x, z):
+		under[1] = "crater"
+	return under
+
+
+## The native surfaces surface_at and drive_surface_at answer from over a
+## terrain with this native walker (its _walker), holding every crater, for
+## native code that finds the ground itself (vehicle.gd's drive), or null
+## where they answer in GDScript: where this script changes surface_at or
+## drive_surface_at, or the craters' script how a crater is found.
 func native_surfaces(walker: Object) -> Object:
 	if walker == null:
 		return null
@@ -197,9 +226,30 @@ func native_surfaces(walker: Object) -> Object:
 		_set_up_surfaces()
 	if not _surfaces_native:
 		return null
-	if _surface_at_changed < 0:
-		_surface_at_changed = 1 if Native.changes(get_script(), "surface_at") else 0
-	return _surfaces if _surface_at_changed == 0 else null
+	if _surface_at_changed < 0 or not is_same(_surfaces_craters_object, craters):
+		_surfaces_craters_object = craters
+		_surfaces_crater_version = -1
+		_surface_at_changed = 1 if Native.changes(get_script(), "surface_at") \
+			or Native.changes(get_script(), "drive_surface_at") or Native.changes(get_script(), "walk_drive_surface_at") \
+			or Native.changes(craters.get_script(), "on") or Native.changes(craters.get_script(), "add") else 0
+	if _surface_at_changed != 0:
+		return null
+	_hand_over_craters()
+	return _surfaces
+
+
+## Hands the native surfaces the craters they don't hold yet: every one over
+## again after the craters were set anew or replaced, or just the newest.
+func _hand_over_craters() -> void:
+	if _surfaces_crater_version != craters.version:
+		_surfaces_crater_version = craters.version
+		_surfaces_crater_count = 0
+		_surfaces.clear_craters(Craters.BUCKET)
+	var n: int = craters.count()
+	while _surfaces_crater_count < n:
+		var disc: Array = craters.disc(_surfaces_crater_count)
+		_surfaces.add_crater(disc[0], disc[1], disc[2])
+		_surfaces_crater_count += 1
 
 
 ## The same in GDScript.
@@ -263,6 +313,7 @@ func _set_up_surfaces() -> void:
 	_surfaces_stale = false
 	_surfaces_cover = cover.version
 	_surfaces_cover_object = cover
+	_surfaces_crater_version = -1
 	if _surfaces == null:
 		_surfaces = Native.ground_surfaces()
 	_surfaces_native = _surfaces != null and not Native.changes(get_script(), "over_deck") \
