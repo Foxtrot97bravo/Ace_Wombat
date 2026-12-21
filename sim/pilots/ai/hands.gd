@@ -109,6 +109,12 @@ func fly(own: RefCounted, cmd: RefCounted) -> RefCounted:
 	return inputs
 
 
+## Where the hands hold the stick side to side now, -1 to 1, without the
+## shake.
+func stick_roll() -> float:
+	return _roll
+
+
 ## With the assists on, the stick asks for G: centre is 1 G, full back the
 ## G limit, full forward the negative limit.
 static func stick_for_g(own: RefCounted, wanted: float) -> float:

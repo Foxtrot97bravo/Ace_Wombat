@@ -34,6 +34,17 @@ const PULL_ONSET_S: float = 0.45
 const EXCESS_ACCEL: float = 3.0
 const PULL_BLEED: float = 0.15
 const GROUND_CHECK_TICKS: int = 6
+## The longest roll the pilot thinks through, s.
+const ROLL_LOOK_S: float = 6.0
+## How quickly the angle of attack follows the hands when they unload or pull
+## while rolling, s.
+const ALPHA_SETTLE_S: float = 0.6
+## A fly-by-wire jet rolls at the full rate its ailerons allow up to the
+## first angle of attack, and loses roll rate steadily up to the second.
+const ROLL_SHARE_FROM: float = deg_to_rad(10.0)
+const ROLL_SHARE_TO: float = deg_to_rad(25.0)
+## What the pilot adds for the roll it can't run through exactly, s.
+const ROLL_MARGIN_S: float = 0.1
 ## A pull-out is flown at least this long past the roll before it's called
 ## safe, so a cliff ahead is met in the reckoning before it's met for real.
 const CLEARANCE_LOOK_S: float = 4.0
@@ -777,7 +788,7 @@ func _clearance(own: RefCounted, delay: float, bank: float, quick: bool = false)
 	var here: float = own.position.y - own.agl
 	var g: float = SimConstants.GRAVITY
 	var pull: float = maxf(own.g_available * 0.85, 1.05)
-	var roll_s: float = _roll_time(own, absf(wrapf(bank - Hands.bank_of(own.orientation), -PI, PI)))
+	var roll_s: float = _roll_time(own, wrapf(bank - Hands.bank_of(own.orientation), -PI, PI))
 	if quick:
 		# A quick bound first: the most height the pull-out could lose,
 		# against the clearance over the highest ground in sight ahead.
@@ -837,20 +848,59 @@ func _clearance(own: RefCounted, delay: float, bank: float, quick: bool = false)
 	return least
 
 
-## How long the hands take to roll the jet through `angle`: full stick while
-## it's far, easing in as it nears, plus the hands' own lag.
-func _roll_time(own: RefCounted, angle: float) -> float:
+## How long the hands take to roll the jet through `error` (rad; positive
+## rolls right) to within a few degrees, for a pull-out at `pull_g` once
+## rolled: the pilot runs the roll through in its head the way its hands and
+## the jet fly it. The stick follows the hands' lag; the fly-by-wire turns
+## stick into roll rate, but a roll going the other way has to be stopped
+## first, at the angle of attack the jet has (and if that carries it past
+## upside down, the hands take the roll on round instead); a long roll is
+## flown with the wing unloaded, so the angle of attack falls and the roll
+## builds faster, up to the rate the ailerons can hold at this speed; nearly
+## there, the hands ease it in as the pull comes on. Slow and at a high angle
+## of attack, all of this takes far longer than the fly-by-wire's roll rate
+## suggests.
+func _roll_time(own: RefCounted, error: float, pull_g: float = -1.0) -> float:
+	if pull_g < 0.0:
+		pull_g = own.g_available
 	var gain: float = 3.0
-	var full: float = maxf(own.roll_rate_max, 0.5)
-	var knee: float = full / gain
+	var dt: float = 0.05
 	var settle: float = deg_to_rad(8.0)
-	var t: float = skill.stick_lag_s + 0.1
-	if angle > knee:
-		t += (angle - knee) / full
-		angle = knee
-	if angle > settle:
-		t += log(angle / settle) / gain
-	return t
+	var full: float = maxf(own.roll_rate_max, 0.1)
+	var rate: float = maxf(own.roll_rate_available, 0.3)
+	var alpha: float = absf(own.alpha)
+	var alpha_1g: float = alpha / own.g if own.g > 0.8 else alpha
+	var alpha_pull: float = alpha_1g * clampf(pull_g, 1.0, maxf(own.g_available, 1.0))
+	var follow: float = 1.0 - exp(-dt / maxf(skill.stick_lag_s, 0.01))
+	var stick: float = hands.stick_roll()
+	var p: float = -own.angular_velocity.z
+	var e: float = error
+	var t: float = 0.0
+	while t < ROLL_LOOK_S and absf(e) > settle:
+		stick += (clampf(gain * e / full, -1.0, 1.0) - stick) * follow
+		var most: float = rate * _roll_share(alpha)
+		var want: float = clampf(stick * full, -most, most)
+		var accel: float = _roll_accel(own, alpha)
+		# The fly-by-wire stops a roll four times as fast as it starts one.
+		if absf(want) < absf(p) and want * p >= 0.0:
+			accel *= 4.0
+		p = move_toward(p, want, accel * dt)
+		var alpha_wanted: float = alpha_1g if absf(e) > Hands.ROLL_UNLOAD else alpha_pull
+		alpha += (alpha_wanted - alpha) * dt / ALPHA_SETTLE_S
+		e = wrapf(e - p * dt, -PI, PI)
+		t += dt
+	return t + ROLL_MARGIN_S
+
+
+## The share of the ailerons' roll rate the jet still gets at angle of
+## attack `alpha`: all of it up to 10°, falling to 60% at 25°.
+static func _roll_share(alpha: float) -> float:
+	return clampf(1.0 - 0.4 * (alpha - ROLL_SHARE_FROM) / (ROLL_SHARE_TO - ROLL_SHARE_FROM), 0.5, 1.0)
+
+
+## How fast a roll builds or stops at angle of attack `alpha`.
+static func _roll_accel(own: RefCounted, alpha: float) -> float:
+	return maxf(minf(own.roll_accel_max, own.roll_build / maxf(tan(clampf(alpha, 0.0, 1.2)), 0.02)), 0.05)
 
 
 ## Straight up from a flight path, square to it.
