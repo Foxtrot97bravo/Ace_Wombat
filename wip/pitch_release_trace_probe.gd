@@ -2,7 +2,8 @@ extends SceneTree
 ## Traces a full pull let go: the light fighter at a speed pulls full back
 ## stick for 2 s, then centres it. Every 0.05 s from just before the let go:
 ## the fly-by-wire's angle-of-attack command, the angle of attack, the G,
-## the pitch rate and the elevator. Args: speed m/s (default 250).
+## the pitch rate and the elevator. Args: speed m/s (default 250), stick
+## (default 1.0).
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
@@ -13,6 +14,7 @@ const SimInput = preload("res://sim/sim_input.gd")
 func _init() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var v: float = float(args[0]) if args.size() > 0 else 250.0
+	var stick: float = float(args[1]) if args.size() > 1 else 1.0
 	var world: RefCounted = TestWorlds.airfield()
 	world.add_jet(JetFactory.create("light_fighter"))
 	var jet: RefCounted = world.jets[0]
@@ -35,13 +37,13 @@ func _init() -> void:
 	for t in 240:
 		inputs.write_to(packed, 0)
 		world.step_flat(packed)
-	inputs.pitch = 1.0
+	inputs.pitch = stick
 	for t in 240 + 180:
 		if t == 240:
 			inputs.pitch = 0.0
 		inputs.write_to(packed, 0)
 		world.step_flat(packed)
-		if (t < 120 and t % 12 == 0) or (t >= 228 and t % 6 == 0 and t < 372):
+		if (t < 90 and t % 3 == 0) or (t >= 228 and t % 6 == 0 and t < 372):
 			print("%5.2f s  %s  alpha command %5.1f  alpha %5.1f  G %4.1f  pitch rate %5.1f deg/s  elevator %5.1f  trim %+.3f" % [t / 120.0, "PULL" if t < 240 else "let go",
 				rad_to_deg(jet.fbw_alpha_command), rad_to_deg(jet.alpha), jet.load_factor, rad_to_deg(jet.angular_velocity.x), rad_to_deg(jet.elevator), jet.fbw_trim])
 	quit()

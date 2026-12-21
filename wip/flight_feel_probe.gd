@@ -138,16 +138,18 @@ func _roll(v: float, stick: float, pull: float) -> void:
 	inputs.roll = 0.0
 	var after: float = 0.0
 	var stop_t: float = -1.0
+	var slip: float = 0.0
 	for t in 240:
 		inputs.write_to(packed, 0)
 		world.step_flat(packed)
-		var b: float = _bank(jet)
-		after += wrapf(b - last, -PI, PI)
-		last = b
+		# The roll after letting go, about the jet's own axis.
+		after += -jet.angular_velocity.z / 120.0
+		var air: Vector3 = jet.orientation.inverse() * jet.velocity
+		slip = maxf(slip, absf(asin(clampf(air.x / jet.velocity.length(), -1.0, 1.0))))
 		if stop_t < 0.0 and absf(jet.angular_velocity.z) < deg_to_rad(3.0):
 			stop_t = (t + 1) / 120.0
-	print("  roll %.1f%s: up to %.0f deg/s, 90%% of that in %.2f s, %.0f deg rolled in 1.5 s, nose swung %.0f deg; let go: stopped in %.2f s, %+.0f deg more" % [
-		stick, " pulling %.1f" % pull if pull > 0.0 else "", rad_to_deg(peak), ninety_t, rad_to_deg(turned), nose_moved, stop_t, rad_to_deg(after)])
+	print("  roll %.1f%s: up to %.0f deg/s, 90%% of that in %.2f s, %.0f deg rolled in 1.5 s, nose swung %.0f deg; let go: stopped in %.2f s, rolled %+.0f deg more, sideslip up to %.1f deg" % [
+		stick, " pulling %.1f" % pull if pull > 0.0 else "", rad_to_deg(peak), ninety_t, rad_to_deg(turned), nose_moved, stop_t, rad_to_deg(after), rad_to_deg(slip)])
 
 
 ## Full right rudder for 2 s.
