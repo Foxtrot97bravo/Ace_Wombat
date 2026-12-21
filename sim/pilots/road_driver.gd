@@ -66,9 +66,16 @@ var pulled_off: bool = false
 ## zero): 0 on the road, out on a verge otherwise.
 var lane: float = 0.0
 
-## The route: points (x, z) and each one's distance along it.
-var route := PackedVector2Array()
+## The route: points (x, z) and each one's distance along it. Setting the
+## points drops the bends worked out for the old ones.
+var route := PackedVector2Array():
+	set(value):
+		route = value
+		_turns = PackedFloat64Array()
 var _along := PackedFloat64Array()
+## How sharply the route turns at each of its points, 1/m (bend), worked out
+## once for the route (0 at its ends).
+var _turns := PackedFloat64Array()
 ## How far along the route it is: its last place, projected on the line.
 var along: float = 0.0
 var _trim: float = 0.0
@@ -84,7 +91,8 @@ func follow(points: Array, vehicle: RefCounted) -> void:
 
 
 ## A route's line from [x, z] points: [its points, each one's distance along
-## it]. Drivers on the same route can share one (follow_line).
+## it, how sharply it turns at each]. Drivers on the same route can share one
+## (follow_line).
 static func line_of(points: Array) -> Array:
 	var at := PackedVector2Array()
 	var alongs := PackedFloat64Array()
@@ -97,13 +105,28 @@ static func line_of(points: Array) -> Array:
 			total += p.distance_to(at[i - 1])
 		at[i] = p
 		alongs[i] = total
-	return [at, alongs]
+	return [at, alongs, _turns_of(at)]
+
+
+## How sharply a route turns at each of its points: the turn there over the
+## spans beside it, 1/m; 0 at its ends.
+static func _turns_of(at: PackedVector2Array) -> PackedFloat64Array:
+	var turns := PackedFloat64Array()
+	turns.resize(at.size())
+	for i in range(1, at.size() - 1):
+		var a: Vector2 = at[i] - at[i - 1]
+		var b: Vector2 = at[i + 1] - at[i]
+		var turn: float = absf(wrapf(atan2(b.x, -b.y) - atan2(a.x, -a.y), -PI, PI))
+		turns[i] = turn / maxf((a.length() + b.length()) * 0.5, 1e-6)
+	return turns
 
 
 ## Sets the route from a line (line_of), and finds where along it a vehicle is.
 func follow_line(line: Array, vehicle: RefCounted) -> void:
 	route = line[0]
 	_along = line[1]
+	if line.size() > 2:
+		_turns = line[2]
 	_grid = {}
 	_segment = 0
 	along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
@@ -137,13 +160,12 @@ func heading_at(distance: float) -> float:
 ## The tightest bend between two distances along the route: its curvature,
 ## 1/m, from how much the route turns at each point over the spans beside it.
 func bend(from: float, to: float) -> float:
+	if _turns.size() != route.size():
+		_turns = _turns_of(route)
 	var tightest: float = 0.0
 	var i: int = maxi(_find(clampf(from, 0.0, length() - 1e-6)), 1)
 	while i < route.size() - 1 and _along[i] <= to:
-		var a: Vector2 = route[i] - route[i - 1]
-		var b: Vector2 = route[i + 1] - route[i]
-		var turn: float = absf(wrapf(atan2(b.x, -b.y) - atan2(a.x, -a.y), -PI, PI))
-		tightest = maxf(tightest, turn / maxf((a.length() + b.length()) * 0.5, 1e-6))
+		tightest = maxf(tightest, _turns[i])
 		i += 1
 	return tightest
 
