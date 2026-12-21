@@ -207,7 +207,7 @@ func look(world: RefCounted) -> void:
 		if sights[i].look(world, vehicles[i], side):
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
-					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
+					report_contact(_line.nearest_along(Vector2(seen.at.x, seen.at.z)))
 					_sighted = true
 					if seen.in_sight and _fights_on(vehicles[i], seen):
 						engaged = true
