@@ -5,10 +5,16 @@ extends RefCounted
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
 const Native = preload("res://sim/native.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+const SimWorld = preload("res://sim/sim_world.gd")
+const JetFactory = preload("res://sim/jet_factory.gd")
+const RoadDriver = preload("res://sim/pilots/road_driver.gd")
+const Rounds = preload("res://sim/bodies/rounds.gd")
 
 const STAGE: String = "Native module"
 const TESTS: Array[String] = [
 	"test_native_terrain_walk_agrees",
+	"test_native_rounds_agree",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -19,6 +25,11 @@ const LENGTHS: Array[float] = [9.2, 120.0, 1500.0, 6000.0]
 const CLEARANCES: Array[float] = [0.0, 0.0, 3.0, 25.0]
 ## The control's walk sits this much higher, m.
 const CONTROL_RAISE_M: float = 0.001
+## Rounds flown in each world, and for how many ticks.
+const ROUNDS: int = 2000
+const ROUND_TICKS: int = 180
+## The control's rounds fly with this much more drag.
+const CONTROL_DRAG: float = 1.000001
 
 
 ## Random paths over a terrain, from a seed: on and off the grid, starting a
@@ -86,4 +97,147 @@ func test_native_terrain_walk_agrees() -> Dictionary:
 		"passed": f[0] == 0 and r[0] == 0 and f[1] > 0 and r[1] > 0 and c[0] > 0,
 		"detail": "%d paths on the Front Line map (%d hitting the ground) and %d on the test range (%d): %d and %d answers differed from the GDScript walk; natively %.2f us a path against %.2f in GDScript; control: the GDScript walk raised 1 mm differed on %d, caught" % [
 			front_paths.size(), f[1], range_paths.size(), r[1], f[0], r[0], native_us, here_us, c[0]],
+	}
+
+
+## A world on the Front Line map for the rounds: 16 jets in a merge 300 m over
+## the middle of the canyon road, turned every way, two of them crashed; the
+## carrier at sea; calm, or in a layered wind.
+static func _rounds_world(windy: bool) -> RefCounted:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = TestWorlds.front_line_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	world.structures.configure(map)
+	if windy:
+		world.wind.configure([{"altitude": 0.0, "wind": [6.0, 0.0, -3.0]}, {"altitude": 3000.0, "wind": [25.0, 0.5, 10.0]}])
+	var line: Array = RoadDriver.line_of(map.roads.canyon_road.points)
+	var road: RefCounted = RoadDriver.new()
+	road.route = line[0]
+	road._along = line[1]
+	var over: Vector2 = road.point_at(road.length() / 2.0)
+	var middle := Vector3(over.x, 0.0, over.y)
+	middle.y = world.terrain.height_at(middle.x, middle.z) + 300.0
+	var sides := PackedInt32Array()
+	for i in 16:
+		var jet: RefCounted = JetFactory.create("light_fighter")
+		var at: Vector3 = middle + Vector3((i % 4) * 300.0 - 450.0, (i / 4) * 60.0, (i / 4) * 250.0 - 375.0)
+		var turn := Quaternion(Vector3(0.3, 1.0, 0.1).normalized(), 0.4 * i)
+		jet.place(at, turn * Vector3(0.0, 0.0, -220.0), turn)
+		world.add_jet(jet)
+		sides.append(i % 2)
+		if i == 5 or i == 11:
+			jet.crashed = true
+	world.jet_sides = sides
+	return world
+
+
+## The same rounds in a world, from a seed: fired at jets close by, at the
+## ground, at the carrier's hull and past the jets, from jets and from
+## vehicles, every seventh about to be spent.
+static func _fill_rounds(world: RefCounted, seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var gun: int = 0
+	var lifetime: int = world.gun_types[gun].lifetime_ticks
+	var structures: RefCounted = world.structures
+	for n in ROUNDS:
+		var shooter: int = rng.randi_range(0, 15) if rng.randf() < 0.9 else SimWorld.vehicle_launcher(rng.randi_range(0, 50))
+		var from: Vector3
+		var to: Vector3
+		match n % 4:
+			0, 1:
+				to = world.jets[rng.randi_range(0, 15)].position + Vector3(rng.randf_range(-6.0, 6.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-6.0, 6.0))
+				from = to + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)).normalized() * rng.randf_range(30.0, 400.0)
+			2:
+				to = world.jets[0].position + Vector3(rng.randf_range(-3000.0, 3000.0), 0.0, rng.randf_range(-3000.0, 3000.0))
+				to.y = world.terrain.height_at(to.x, to.z)
+				from = to + Vector3(rng.randf_range(-300.0, 300.0), rng.randf_range(20.0, 600.0), rng.randf_range(-300.0, 300.0))
+			3:
+				if n % 8 == 3:
+					to = structures.deck_centre + Vector3(rng.randf_range(-20.0, 20.0), rng.randf_range(-15.0, 0.0), rng.randf_range(-120.0, 120.0))
+				else:
+					to = world.jets[rng.randi_range(0, 15)].position + Vector3(rng.randf_range(-200.0, 200.0), rng.randf_range(-200.0, 200.0), rng.randf_range(-200.0, 200.0))
+				from = to + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.2, 1.0), rng.randf_range(-1.0, 1.0)).normalized() * rng.randf_range(100.0, 900.0)
+		world.rounds.add(n + 1, shooter, gun, from, (to - from).normalized() * rng.randf_range(700.0, 1100.0))
+		if n % 7 == 0:
+			world.rounds.ages[world.rounds.ages.size() - 1] = lifetime - rng.randi_range(1, 30)
+
+
+## Flies the same rounds in two worlds, one natively and one through GDScript
+## alone, the GDScript ones with their drag scaled by `drag` (1 for none).
+## Returns {"differ": ticks they differed on, rounds, ends or jets, byte for
+## byte, "how": ends by how, "hull": ends on the carrier's hull, "native",
+## "script": µs a tick}.
+static func _fly_rounds(windy: bool, drag: float) -> Dictionary:
+	var worlds: Array = [_rounds_world(windy), _rounds_world(windy)]
+	worlds[1].rounds.use_native = false
+	worlds[1].gun_types[0].drag_per_m *= drag
+	for w in worlds:
+		_fill_rounds(w, 6103)
+	var structures: RefCounted = worlds[0].structures
+	var differ: int = 0
+	var how := [0, 0, 0]
+	var hull: int = 0
+	var spent := [0, 0]
+	for t in ROUND_TICKS:
+		for k in 2:
+			var w: RefCounted = worlds[k]
+			var froms := PackedVector3Array()
+			var orientations: Array = []
+			for jet in w.jets:
+				froms.append(jet.position)
+				orientations.append(jet.orientation)
+			var t0: int = Time.get_ticks_usec()
+			w.rounds.step(w, froms, orientations)
+			spent[k] += Time.get_ticks_usec() - t0
+			w.tick += 1
+		var a: RefCounted = worlds[0].rounds
+		var b: RefCounted = worlds[1].rounds
+		var same: bool = var_to_bytes([a.ids, a.shooters, a.types, a.ages, a.positions, a.velocities, a.ends]) \
+			== var_to_bytes([b.ids, b.shooters, b.types, b.ages, b.positions, b.velocities, b.ends])
+		for j in worlds[0].jets.size():
+			same = same and var_to_bytes(worlds[0].jets[j].structure) == var_to_bytes(worlds[1].jets[j].structure)
+		if not same:
+			differ += 1
+		for e in a.ends:
+			how[int(e.how)] += 1
+			if int(e.how) == Rounds.End.GROUND and _on_hull(structures, e.at):
+				hull += 1
+	return {"differ": differ, "how": how, "hull": hull, "native": spent[0] / float(ROUND_TICKS),
+		"script": spent[1] / float(ROUND_TICKS)}
+
+
+## Whether a point is on the carrier's hull box (within a centimetre).
+static func _on_hull(structures: RefCounted, at: Vector3) -> bool:
+	var p: Vector3 = structures.deck_local(at)
+	return absf(p.x) <= structures.deck_width * 0.5 + 0.01 and absf(p.z) <= structures.deck_length * 0.5 + 0.01 \
+		and p.y >= structures.hull_bottom - structures.deck_centre.y - 0.01 and p.y <= 0.01
+
+
+## The native rounds agree with the GDScript ones to the bit: 2,000 rounds
+## flown 180 ticks in two worlds on the Front Line map, one natively and one
+## through GDScript alone, calm and in a layered wind, fired at jets close by
+## (two of them crashed), at the ground, at the carrier's hull and past the
+## jets, from jets and vehicles: their rounds, their ends and the jets' damage
+## the same byte for byte after every tick, with rounds ending in every way,
+## and the native ones several times faster. Control: GDScript rounds with a
+## millionth more drag differ, and are caught.
+func test_native_rounds_agree() -> Dictionary:
+	if Native.rounds_stepper() == null:
+		return {"name": "The native rounds agree", "passed": false,
+			"detail": "the native module has no rounds stepper (%s)" % Native.EXTENSION}
+	var calm: Dictionary = _fly_rounds(false, 1.0)
+	var windy: Dictionary = _fly_rounds(true, 1.0)
+	var control: Dictionary = _fly_rounds(false, CONTROL_DRAG)
+	var every_way: bool = true
+	for r in [calm, windy]:
+		every_way = every_way and r.how[Rounds.End.HIT] > 0 and r.how[Rounds.End.GROUND] > r.hull and r.hull > 0 \
+			and r.how[Rounds.End.SPENT] > 0
+	return {
+		"name": "The native rounds agree",
+		"passed": calm.differ == 0 and windy.differ == 0 and every_way and control.differ > 0,
+		"detail": "%d rounds for %d ticks: calm, %d ticks differed (ended %d on jets, %d on the ground, %d on the hull, %d spent; natively %.2f ms a tick against %.2f in GDScript); in a layered wind, %d differed (%d, %d, %d, %d; %.2f ms against %.2f); control: GDScript rounds with a millionth more drag differed on %d ticks, caught" % [
+			ROUNDS, ROUND_TICKS, calm.differ, calm.how[0], calm.how[1] - calm.hull, calm.hull, calm.how[2],
+			calm.native / 1000.0, calm.script / 1000.0, windy.differ, windy.how[0], windy.how[1] - windy.hull,
+			windy.hull, windy.how[2], windy.native / 1000.0, windy.script / 1000.0, control.differ],
 	}
