@@ -96,6 +96,8 @@ var _surfaces_cover_object: RefCounted = null
 ## Whether the surfaces come from the native copy: there is one, and neither
 ## this script nor the cover's changes how a surface is found.
 var _surfaces_native: bool = false
+## Whether this script changes surface_at: 1 or 0, or -1 until asked.
+var _surface_at_changed: int = -1
 var wire_positions := PackedFloat64Array()  # along the deck, from the centre, toward the bow
 var wire_span: float = 0.0
 var wire_height: float = 0.0
@@ -182,6 +184,22 @@ func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 		if _surfaces_native:
 			return _surfaces.surface_at(x, z, walker)
 	return walk_surface_at(x, z, terrain)
+
+
+## The native surfaces surface_at answers from over a terrain with this
+## native walker (its _walker), for native code that finds the ground itself
+## (vehicle.gd's drive), or null where it answers in GDScript, or where this
+## script changes surface_at.
+func native_surfaces(walker: Object) -> Object:
+	if walker == null:
+		return null
+	if _surfaces_stale or _surfaces_cover != cover.version or not is_same(_surfaces_cover_object, cover):
+		_set_up_surfaces()
+	if not _surfaces_native:
+		return null
+	if _surface_at_changed < 0:
+		_surface_at_changed = 1 if Native.changes(get_script(), "surface_at") else 0
+	return _surfaces if _surface_at_changed == 0 else null
 
 
 ## The same in GDScript.
