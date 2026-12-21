@@ -16,6 +16,7 @@ extends RefCounted
 
 const DriveInput = preload("res://sim/drive_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
+const Native = preload("res://sim/native.gd")
 
 ## It takes bends at no more than this share of its grip sideways, and looks
 ## for them this far ahead, at least, or as far as it needs to slow for them.
@@ -44,6 +45,16 @@ const TURN_ABOUT_SPEED: float = 4.0
 ## how many rings of cells it searches before falling back to every segment.
 const GRID_CELL_M: float = 250.0
 const GRID_RINGS: int = 24
+## The parts of control the native follower (route_follower.cpp) does as this
+## script does them: a driver whose script changes any works its controls in
+## GDScript.
+const NATIVE_CONTROL_PARTS: Array = ["_project", "bend", "point_at", "heading_at", "length", "_find",
+		"_steer_for", "_turns_of"]
+
+## One native follower for every driver, set up with these numbers, or null
+## without the module; and whether it has been looked for.
+static var _follower: Object = null
+static var _follower_sought: bool = false
 
 var drive := DriveInput.new()
 ## The speed it drives at, m/s, when nothing slows it.
@@ -83,6 +94,8 @@ var _segment: int = 0
 ## The route's segments by grid cell (Vector2i -> PackedInt32Array), built the
 ## first time nearest_along is asked after the route was set.
 var _grid: Dictionary = {}
+## Whether its script changes a part of control: 1 or 0, or -1 until asked.
+var _parts_changed: int = -1
 
 
 ## Sets the route from [x, z] points, and finds where along it a vehicle is.
@@ -171,7 +184,11 @@ func bend(from: float, to: float) -> float:
 
 
 ## Works out this tick's controls for its vehicle. Returns the DriveInput.
+## Natively where the module is loaded and its script works them as this one
+## does, to the same answers.
 func control(vehicle: RefCounted) -> RefCounted:
+	if route.size() >= 2 and _along.size() == route.size() and _follows_natively():
+		return _control_natively(vehicle)
 	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
 	along = _project(here, maxi(_segment - 2, 0), mini(_segment + 4, route.size() - 1))
 	var v: float = vehicle.speed
@@ -223,6 +240,45 @@ func control(vehicle: RefCounted) -> RefCounted:
 	else:
 		var curvature: float = 2.0 * sin(off) / maxf(to_aim.length(), 1.0)
 		drive.steer = _steer_for(vehicle, curvature, maxf(absf(v), 2.0), grip)
+	return drive
+
+
+## Whether control can run natively: the module has a follower, and this
+## script works each part of control as road_driver.gd does.
+func _follows_natively() -> bool:
+	if _parts_changed < 0:
+		_parts_changed = 0
+		for part in NATIVE_CONTROL_PARTS:
+			if Native.changes(get_script(), part):
+				_parts_changed = 1
+	if _parts_changed == 1:
+		return false
+	if not _follower_sought:
+		_follower_sought = true
+		_follower = Native.route_follower()
+		if _follower != null:
+			_follower.setup(PackedFloat64Array([BEND_GRIP_SHARE, BEND_LOOK_M, THROTTLE_GAIN, TRIM_RATE, BRAKE_GAIN,
+					BRAKE_OVER, CLOSING_GAIN, STOP_GRIP_SHARE, CATCH_UP_SHARE, TURN_ABOUT_SPEED, SimConstants.DT]))
+	return _follower != null
+
+
+## control, natively: the same reading of its vehicle and the one in front.
+func _control_natively(vehicle: RefCounted) -> RefCounted:
+	if _turns.size() != route.size():
+		_turns = _turns_of(route)
+	var grip: float = float(vehicle.cover("road" if lane == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
+	var following: bool = leader != null and leader_driver != null
+	var out: PackedFloat64Array = _follower.control(route, _along, _turns, along, _segment, _trim, speed,
+			aim_seconds, aim_nearest, aim_farthest, gap, stop_at, lane, vehicle.ground_x, vehicle.ground_z,
+			vehicle.speed, vehicle.heading, vehicle.half.z, grip, vehicle.tracked, vehicle.pivot_rate,
+			vehicle.wheelbase, vehicle.steer_max, following, leader_driver.along if following else 0.0,
+			leader.half.z if following else 0.0, leader.speed if following else 0.0)
+	along = out[0]
+	_segment = int(out[1])
+	_trim = out[2]
+	drive.throttle = out[3]
+	drive.brake = out[4]
+	drive.steer = out[5]
 	return drive
 
 
