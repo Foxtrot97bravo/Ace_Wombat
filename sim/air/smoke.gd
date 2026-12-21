@@ -4,8 +4,10 @@
 ## downwind with the wind at its middle. Thick smoke hides what's behind it
 ## from everyone alike: a sight line through a column keeps e^-depth of its
 ## light, depth growing with how much smoke lies on it, as through cloud. The
-## fire burns burn_s (data/ground/wrecks.json), its smoke thinning to nothing
-## over the last fade_s; a burnt-out wreck still stands where it died.
+## fire burns burn_s (data/ground/wrecks.json): its smoke thickens as it takes
+## hold over the first catch_s, so whoever was watching sees it go up, and
+## thins to nothing over the last fade_s; a burnt-out wreck still stands
+## where it died.
 ##
 ## The wind field (wind_field.gd) asks here for every sight line, after its
 ## cloud. The native crews' looks (sight_looker.cpp) work the same columns out
@@ -23,8 +25,9 @@ const VISIBILITY_EXTINCTION: float = 3.912
 ## Each column's numbers in _columns, in this order: its foot (x, y, z), its
 ## radius and height, m; how far it leans downwind in x and z for each metre
 ## up; its extinction, per m; the tick it caught fire and the tick it's out;
-## and the ticks its smoke thins over at the end.
-const FIELDS: int = 11
+## the ticks its smoke thins over at the end; and the ticks it thickens over
+## at the start.
+const FIELDS: int = 12
 const X: int = 0
 const Y: int = 1
 const Z: int = 2
@@ -36,6 +39,7 @@ const EXTINCTION: int = 7
 const START: int = 8
 const OUT: int = 9
 const FADE: int = 10
+const CATCH: int = 11
 ## What columns_at hands the native looks for each column burning: its foot,
 ## radius, height, leans and its strength now (extinction times how thick
 ## its smoke still is).
@@ -68,12 +72,12 @@ func column(index: int) -> PackedFloat64Array:
 
 ## Sets a fire: a column of smoke at a foot, this wide and tall, leaning this
 ## far downwind for each metre up, burning from a tick for burn ticks, its
-## smoke thinning over the last fade ticks, so thick that one sees `visibility`
-## m into it.
+## smoke thickening over the first catch ticks and thinning over the last
+## fade, at its thickest so thick that one sees `visibility` m into it.
 func add(foot: Vector3, radius: float, top: float, lean_x: float, lean_z: float, visibility: float,
-		start: int, burn: int, fade: int) -> void:
+		start: int, burn: int, fade: int, catch: int) -> void:
 	for value in [foot.x, foot.y, foot.z, radius, top, lean_x, lean_z, VISIBILITY_EXTINCTION / visibility,
-			float(start), float(start + burn), float(fade)]:
+			float(start), float(start + burn), float(fade), float(catch)]:
 		_columns.append(value)
 	_next_out = minf(_next_out, float(start + burn))
 	_view_tick = -1
@@ -139,12 +143,17 @@ func depth(a: Vector3, b: Vector3, tick: int) -> float:
 
 
 ## How thick the smoke of the column at `o` in _columns is at a tick: its
-## extinction, thinning in a straight line to nothing over its last fade ticks.
+## extinction, growing in a straight line from nothing over its first catch
+## ticks and falling to nothing over its last fade ticks.
 func strength(o: int, tick: int) -> float:
+	var thick: float = _columns[o + EXTINCTION]
+	var since: float = float(tick) - _columns[o + START]
+	if since < _columns[o + CATCH]:
+		thick = thick * (since / _columns[o + CATCH])
 	var left: float = _columns[o + OUT] - float(tick)
-	if left >= _columns[o + FADE]:
-		return _columns[o + EXTINCTION]
-	return _columns[o + EXTINCTION] * (left / _columns[o + FADE])
+	if left < _columns[o + FADE]:
+		thick = thick * (left / _columns[o + FADE])
+	return thick
 
 
 ## The share of the line from a to b inside a column: a disc of a radius about
@@ -257,7 +266,8 @@ func _set_fire(world: RefCounted, foot: Vector3, size: float, tick: int) -> void
 	var wind: Vector3 = world.wind.layered_wind(foot.y + 0.5 * top)
 	var rise: float = float(smoke["rise_m_s"])
 	add(foot, radius, top, wind.x / rise, wind.z / rise, float(smoke["visibility_m"]), tick,
-		roundi(float(_numbers["burn_s"]) * SimConstants.TICK_RATE), roundi(float(_numbers["fade_s"]) * SimConstants.TICK_RATE))
+		roundi(float(_numbers["burn_s"]) * SimConstants.TICK_RATE), roundi(float(_numbers["fade_s"]) * SimConstants.TICK_RATE),
+		roundi(float(_numbers["catch_s"]) * SimConstants.TICK_RATE))
 
 
 ## Lets go of the columns burnt out by a tick.
