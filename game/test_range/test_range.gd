@@ -196,6 +196,12 @@ var chase_look_down_deg: float = 4.9
 ## pitch and yaw, so a quick roll doesn't leave the horizon far behind.
 var chase_roll_lag_s: float = 0.12
 var chase_turn_lag_s: float = 0.3
+## The chase camera follows the way the jet is going, not its nose: pull and
+## the nose rises on screen by the angle of attack as the view swings round
+## with the turn; let go and the nose settles back toward the path, with no
+## bounce. Slower than CHASE_PATH_FROM_MS (taxiing) it follows the nose.
+var chase_follows_path: bool = true
+const CHASE_PATH_FROM_MS: float = 30.0
 var _chase_rotation := Quaternion.IDENTITY
 ## On the next frame the camera jumps straight behind the jet (at the start
 ## and when you fly again) instead of swinging round from where it was.
@@ -1316,18 +1322,22 @@ func _update_pilot() -> void:
 	(_vignette.material as ShaderMaterial).set_shader_parameter("depth", depth)
 
 
-## A chase camera that trails the jet's turns a little: the jet rolls and
-## pitches on screen and the camera swings round after it. It stays the same
-## distance behind the jet at any speed. The jet's pose is already
-## interpolated between ticks, so it moves smoothly.
+## A chase camera that trails the jet's turns a little: it points along the
+## way the jet is going (see _chase_target), the jet rolls on screen and the
+## camera swings round after it. Following the path, not the nose, keeps a
+## hard pull and its let-go from bouncing the view: the nose rises by the
+## angle of attack and settles back, and the view keeps turning with the
+## jet. It stays the same distance behind the jet at any speed. The jet's
+## pose is already interpolated between ticks, so it moves smoothly.
 func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: float) -> void:
+	var target: Quaternion = _chase_target(rotation_now)
 	if _chase_snap:
-		_chase_rotation = rotation_now
+		_chase_rotation = target
 		_chase_snap = false
 	else:
-		# How far the jet has turned from where the camera points, in the
+		# How far the target has turned from where the camera points, in the
 		# camera's own axes (x pitch, y yaw, z roll); each closes its share.
-		var gap: Quaternion = (_chase_rotation.inverse() * rotation_now).normalized()
+		var gap: Quaternion = (_chase_rotation.inverse() * target).normalized()
 		if gap.w < 0.0:
 			gap = -gap
 		var along: Vector3 = Vector3(gap.x, gap.y, gap.z)
@@ -1341,6 +1351,23 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: floa
 	_camera.position = position_now + _chase_rotation * chase_offset
 	var down: float = deg_to_rad(chase_look_down_deg)
 	_camera.look_at(_camera.position + _chase_rotation * Vector3(0.0, -sin(down), -cos(down)), _chase_rotation * Vector3.UP)
+
+
+## Where the chase camera wants to point: along the jet's flight path, rolled
+## with the jet, so the jet's nose sits off the middle of the screen by its
+## angle of attack and sideslip. Slow, or with the nose near square to its
+## path, it eases over to pointing along the nose.
+func _chase_target(rotation_now: Quaternion) -> Quaternion:
+	var speed: float = world.jets[0].velocity.length()
+	if not chase_follows_path or speed < 1.0:
+		return rotation_now
+	var along: Vector3 = world.jets[0].velocity / speed
+	var up: Vector3 = rotation_now * Vector3.UP
+	var square: Vector3 = up - along * up.dot(along)
+	var weight: float = clampf((speed - CHASE_PATH_FROM_MS) / CHASE_PATH_FROM_MS, 0.0, 1.0) * smoothstep(0.2, 0.5, square.length())
+	if weight <= 0.0:
+		return rotation_now
+	return rotation_now.slerp(Basis.looking_at(along, square.normalized()).get_rotation_quaternion(), weight)
 
 
 func _update_hud() -> void:
