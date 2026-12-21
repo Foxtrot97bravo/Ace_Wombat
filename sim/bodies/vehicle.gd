@@ -25,7 +25,10 @@
 ## muzzle along the gun line at its muzzle velocity, plus the vehicle's own,
 ## and then reloads; one that fires rounds fires them at its rate while the
 ## button is held, from each barrel in turn. The world sends them on their
-## way once the tick's step is done.
+## way once the tick's step is done. A gun carries a load (its kind's in the
+## gunnery data); with none left it doesn't fire. A supply truck carries a
+## stock of shells and rounds to top others up (the world hands them over,
+## sim/world/resupply.gd).
 ##
 ## It takes cover as real crews do (res://data/ground/cover.json). Stopped
 ## with its cover control held, on ground or sand, it settles hull-down: the
@@ -46,7 +49,7 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 
-const VEHICLE_STATE_SIZE: int = 18
+const VEHICLE_STATE_SIZE: int = 21
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
@@ -103,6 +106,12 @@ var gun_pitch: float = 0.0
 var reload_left: int = 0
 var round_debt: float = 0.0
 var rounds_fired: int = 0
+## Shells or rounds left for its gun, and how many it holds full; -1 for a gun
+## with no load set, which never runs dry. A supply truck's stock to hand out.
+var ammo: int = -1
+var load_full: int = -1
+var stock_shells: int = 0
+var stock_rounds: int = 0
 ## Shots fired this tick, for the world to send out after its step.
 var shells_to_fire: int = 0
 var rounds_to_fire: int = 0
@@ -147,6 +156,8 @@ func arm(numbers: Dictionary, type_index: int) -> void:
 	else:
 		gun_type = type_index
 		round_rate = float(numbers.rounds.rounds_per_s)
+	load_full = int(numbers.get("load", -1))
+	ammo = load_full
 	traverse_rate = deg_to_rad(float(numbers.traverse_dps))
 	elevate_rate = deg_to_rad(float(numbers.elevate_dps))
 	lowest = deg_to_rad(float(numbers.lowest_deg))
@@ -386,14 +397,19 @@ func _work_gun(dt: float) -> void:
 	if fires_shells:
 		if reload_left > 0:
 			reload_left -= 1
-		if reload_left == 0 and firing:
+		if reload_left == 0 and firing and ammo != 0:
 			shells_to_fire = 1
 			reload_left = reload_ticks
+			if ammo > 0:
+				ammo -= 1
 	else:
-		if firing:
+		if firing and ammo != 0:
 			round_debt += round_rate * dt
 			rounds_to_fire = int(floor(round_debt))
 			round_debt -= rounds_to_fire
+			if ammo > 0:
+				rounds_to_fire = mini(rounds_to_fire, ammo)
+				ammo -= rounds_to_fire
 		else:
 			round_debt = 0.0
 
@@ -407,7 +423,7 @@ func _flood() -> void:
 func write_state(out: PackedFloat64Array) -> void:
 	super.write_state(out)
 	for value in [speed, up.x, up.y, up.z, ground_x, ground_z, turret, gun_pitch, float(reload_left), round_debt,
-			float(rounds_fired), covered]:
+			float(rounds_fired), covered, float(ammo), float(stock_shells), float(stock_rounds)]:
 		out.append(value)
 
 
@@ -423,4 +439,7 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	round_debt = src[offset + 9]
 	rounds_fired = int(src[offset + 10])
 	covered = src[offset + 11]
+	ammo = int(src[offset + 12])
+	stock_shells = int(src[offset + 13])
+	stock_rounds = int(src[offset + 14])
 	return offset + VEHICLE_STATE_SIZE - STATE_SIZE
