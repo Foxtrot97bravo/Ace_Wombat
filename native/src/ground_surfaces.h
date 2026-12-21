@@ -5,7 +5,8 @@
 // and the sand strips whenever they change, and asks it for every vehicle,
 // truck and jet over the ground each tick. It hands it the craters too
 // (sim/world/craters.gd), one at a time as bursts leave them; only a vehicle
-// driving finds a crater under it.
+// driving finds a crater under it. And it hands it the wrecks' footprints
+// (sim/world/wrecks.gd), which a vehicle driving can't go into.
 #pragma once
 
 #include "terrain_walker.h"
@@ -64,6 +65,8 @@ class GroundSurfaces : public RefCounted {
 	double crater_bucket = 25.0;
 	std::vector<double> craters;
 	std::unordered_map<int64_t, std::vector<int32_t>> crater_buckets;
+	// wrecks.gd's FIELDS numbers for each wreck.
+	std::vector<double> wrecks;
 	String deck_name;
 	String sea_name;
 	String runway_name;
@@ -77,6 +80,7 @@ class GroundSurfaces : public RefCounted {
 	bool on_road(double x, double z) const;
 	bool on_sand(double x, double z) const;
 	bool on_crater(double x, double z) const;
+	bool overlaps(int64_t w, double x, double z, double s, double c, double half_x, double half_z) const;
 	Array named(double p_height, int p_surface) const;
 
 protected:
@@ -93,6 +97,15 @@ public:
 	void clear_craters(double p_bucket);
 	// A crater of this radius about (x, z), after the others.
 	void add_crater(double x, double z, double p_radius);
+	// Forgets every wreck.
+	void clear_wrecks();
+	// A wreck's footprint, after the others: its ground point, the sine and
+	// cosine of its heading, its half width and half length.
+	void add_wreck(double x, double z, double s, double c, double half_x, double half_z);
+	// wrecks.gd's in_the_way: whether a footprint moving from one place and
+	// heading to another goes into a wreck it wasn't touching before.
+	bool in_the_way(double x0, double z0, double heading0, double x1, double z1, double heading1, double half_x,
+			double half_z) const;
 	// [height, surface name] under (x, z), over the walker's terrain.
 	Array surface_at(double x, double z, Object *p_walker) const;
 	// The same for a vehicle driving there: "crater" where a crater lies on a

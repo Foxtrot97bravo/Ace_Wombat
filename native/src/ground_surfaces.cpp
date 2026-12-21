@@ -1,11 +1,12 @@
 // The surface under a point, ported line for line from structures.gd's
 // surface_at, over_deck and on_runway, ground_cover.gd's on_road and
-// on_sand and craters.gd's add and on. GDScript works its floats in 64 bits and a Vector3's parts in 32,
+// on_sand, craters.gd's add and on, and wrecks.gd's in_the_way and overlaps. GDScript works its floats in 64 bits and a Vector3's parts in 32,
 // so this does too, in the same order. Keep them in step: a change to one is
 // a change to both, and the native ground test checks they agree to the bit.
 #include "ground_surfaces.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cmath>
 
@@ -42,6 +43,11 @@ void GroundSurfaces::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("drive_surface_at", "x", "z", "walker"), &GroundSurfaces::drive_surface_at);
 	ClassDB::bind_method(D_METHOD("clear_craters", "bucket"), &GroundSurfaces::clear_craters);
 	ClassDB::bind_method(D_METHOD("add_crater", "x", "z", "radius"), &GroundSurfaces::add_crater);
+	ClassDB::bind_method(D_METHOD("clear_wrecks"), &GroundSurfaces::clear_wrecks);
+	ClassDB::bind_method(D_METHOD("add_wreck", "x", "z", "sine", "cosine", "half_x", "half_z"),
+			&GroundSurfaces::add_wreck);
+	ClassDB::bind_method(D_METHOD("in_the_way", "x0", "z0", "heading0", "x1", "z1", "heading1", "half_x", "half_z"),
+			&GroundSurfaces::in_the_way);
 }
 
 void GroundSurfaces::setup(const Array &p_deck, const Array &p_runway, const PackedFloat64Array &p_segments,
@@ -214,6 +220,64 @@ bool GroundSurfaces::on_sand(double x, double z) const {
 		}
 	}
 	return false;
+}
+
+void GroundSurfaces::clear_wrecks() {
+	wrecks.clear();
+}
+
+void GroundSurfaces::add_wreck(double x, double z, double s, double c, double half_x, double half_z) {
+	wrecks.push_back(x);
+	wrecks.push_back(z);
+	wrecks.push_back(s);
+	wrecks.push_back(c);
+	wrecks.push_back(half_x);
+	wrecks.push_back(half_z);
+}
+
+bool GroundSurfaces::in_the_way(double x0, double z0, double heading0, double x1, double z1, double heading1,
+		double half_x, double half_z) const {
+	if (wrecks.empty()) {
+		return false;
+	}
+	const double s0 = UtilityFunctions::sin(heading0);
+	const double c0 = UtilityFunctions::cos(heading0);
+	const double s1 = UtilityFunctions::sin(heading1);
+	const double c1 = UtilityFunctions::cos(heading1);
+	const int64_t n = (int64_t)wrecks.size() / 6;
+	for (int64_t w = 0; w < n; w++) {
+		if (overlaps(w, x1, z1, s1, c1, half_x, half_z) && !overlaps(w, x0, z0, s0, c0, half_x, half_z)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool GroundSurfaces::overlaps(int64_t w, double x, double z, double s, double c, double half_x, double half_z) const {
+	const int64_t o = w * 6;
+	const double dx = wrecks[o] - x;
+	const double dz = wrecks[o + 1] - z;
+	const double ws = wrecks[o + 2];
+	const double wc = wrecks[o + 3];
+	const double wx = wrecks[o + 4];
+	const double wz = wrecks[o + 5];
+	// Quick check: too far apart for the boxes' corners to meet.
+	const double reach = std::sqrt(half_x * half_x + half_z * half_z) + std::sqrt(wx * wx + wz * wz);
+	if (dx * dx + dz * dz > reach * reach) {
+		return false;
+	}
+	// Each box's right (cos, sin) and ahead (sin, -cos).
+	const double axes[4][2] = { { c, s }, { s, -c }, { wc, ws }, { ws, -wc } };
+	for (int a = 0; a < 4; a++) {
+		const double nx = axes[a][0];
+		const double nz = axes[a][1];
+		const double own = half_x * std::fabs(c * nx + s * nz) + half_z * std::fabs(s * nx - c * nz);
+		const double theirs = wx * std::fabs(wc * nx + ws * nz) + wz * std::fabs(ws * nx - wc * nz);
+		if (std::fabs(dx * nx + dz * nz) > own + theirs) {
+			return false;
+		}
+	}
+	return true;
 }
 
 // craters.gd's on: within the radius of a crater filed in this bucket.
