@@ -7,7 +7,7 @@ extends RefCounted
 const EXTENSION: String = "res://native/ace_wombat_native.gdextension"
 
 static var _tried: bool = false
-## changes()' answers: "script path method" -> bool.
+## changes()' answers: script -> {method -> bool}.
 static var _changed: Dictionary = {}
 
 
@@ -62,11 +62,13 @@ static func route_follower() -> Object:
 ## since the native code does what the base script does. Worked out once a
 ## script and method.
 static func changes(script: Script, method: String) -> bool:
-	var key: String = "%s %s" % [script.resource_path, method]
-	if not _changed.has(key):
+	if not _changed.has(script):
+		_changed[script] = {}
+	var known: Dictionary = _changed[script]
+	if not known.has(method):
 		var count: int = 0
 		for m in script.get_script_method_list():
 			if m.name == method:
 				count += 1
-		_changed[key] = count > 1
-	return _changed[key]
+		known[method] = count > 1
+	return known[method]
