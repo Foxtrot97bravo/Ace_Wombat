@@ -92,6 +92,13 @@ var heard: Array = []
 ## Own jets' bursts and rounds seen landing on the enemy in front of them
 ## since their unit last took them: {"key", "kind"}.
 var cheered: Array = []
+## Where the enemy vehicles they had spotted and in sight at their last look
+## stood, by square cells (_cheer_cell() wide): each listed in every cell
+## within strike_m of it and a metre more, so their own jets' fire landing
+## anywhere finds every one near enough in its own cell. Worked out when first
+## wanted after a look, for the strike_m in `_enemy_cells_for` (-1: not yet).
+var _enemy_cells: Dictionary = {}
+var _enemy_cells_for: float = -1.0
 ## The tick it was when they last looked out (they keep the world's time).
 var now: int = 0
 ## Which tick of every LOOK_TICKS they look on, so a unit's crews don't all
@@ -136,6 +143,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		_listen(world, vehicle, side)
 	if (world.tick + phase) % LOOK_TICKS != 0:
 		return false
+	_enemy_cells_for = -1.0
 	var eyes: Vector3 = eyes_of(vehicle)
 	var visibility: float = world.wind.visibility_at(eyes, world.tick)
 	for k in world.vehicles.size():
@@ -179,15 +187,17 @@ func _listen(world: RefCounted, vehicle: RefCounted, side: int) -> void:
 	if landings.is_empty():
 		return
 	if strike_m > 0.0 and _jet_fire.has(side):
-		var enemies: Array = []
-		for seen in contacts.values():
-			if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) and not seen.get("wrecked", false):
-				enemies.append(seen.at)
-		if not enemies.is_empty():
+		if _enemy_cells_for != strike_m:
+			_map_enemies()
+		if not _enemy_cells.is_empty():
+			var size: float = _cheer_cell()
 			for i in _jet_fire[side]:
 				var landing: Array = landings[i]
 				var at: Vector3 = landing[2]
-				for enemy in enemies:
+				var near_enemies: Variant = _enemy_cells.get(Vector2i(floori(at.x / size), floori(at.z / size)))
+				if near_enemies == null:
+					continue
+				for enemy in near_enemies:
 					if enemy.distance_to(at) <= strike_m:
 						cheered.append({"key": landing[0], "kind": landing[1]})
 						break
@@ -211,6 +221,30 @@ func _listen(world: RefCounted, vehicle: RefCounted, side: int) -> void:
 		var d: float = here.distance_to(at)
 		if d <= hear_m:
 			heard.append({"key": landing[0], "kind": landing[1], "at": at, "d": d, "by": landing[3], "by_kind": landing[4]})
+
+
+## Sorts where the enemy vehicles they have spotted and in sight stand into
+## cells, for their own jets' fire landing near them (_listen).
+func _map_enemies() -> void:
+	_enemy_cells = {}
+	_enemy_cells_for = strike_m
+	var size: float = _cheer_cell()
+	var r: float = strike_m + 1.0
+	for seen in contacts.values():
+		if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) and not seen.get("wrecked", false):
+			var at: Vector3 = seen.at
+			for cx in range(floori((at.x - r) / size), floori((at.x + r) / size) + 1):
+				for cz in range(floori((at.z - r) / size), floori((at.z + r) / size) + 1):
+					var cell := Vector2i(cx, cz)
+					if not _enemy_cells.has(cell):
+						_enemy_cells[cell] = []
+					_enemy_cells[cell].append(at)
+
+
+## How wide the cells of enemies are: at least twice what's near enough, so
+## each enemy falls in four cells at most.
+func _cheer_cell() -> float:
+	return maxf(100.0, 2.0 * (strike_m + 1.0))
 
 
 ## Everything that burst or struck the ground last tick, with who fired it,
