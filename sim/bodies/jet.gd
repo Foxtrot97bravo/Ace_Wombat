@@ -126,6 +126,9 @@ var fbw_sideslip_per_pedal: float = deg_to_rad(8.0)
 ## Gear down, the stick asks for a flight-path rate instead of G: full stick
 ## is this rate, and hands off holds the flight path.
 var fbw_landing_rate_max: float = deg_to_rad(10.0)
+## How quickly the fly-by-wire must be able to stop the yaw a roll takes at an
+## angle of attack, s: it caps the roll rate to keep that true.
+var fbw_yaw_stop_s: float = 0.3
 ## The fly-by-wire's pitch loop: elevator per radian the angle of attack is
 ## short of its command (fbw_alpha_limit_gain when the stick asks for more
 ## than a limit allows, or the gear is down), per rad/s the nose moves, and
@@ -395,6 +398,7 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 	fbw_roll_rate_max = deg_to_rad(float(fbw["roll_rate_max_deg_s"]))
 	fbw_sideslip_per_pedal = deg_to_rad(float(fbw["sideslip_per_pedal_deg"]))
 	fbw_landing_rate_max = deg_to_rad(float(fbw.get("landing_path_rate_max_deg_s", 10.0)))
+	fbw_yaw_stop_s = float(fbw.get("yaw_stop_s", 0.3))
 
 	gear = []
 	var landing: Dictionary = data.get("landing_gear", {})
@@ -899,11 +903,19 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	# yaw authority can follow.
 	var rudder_reach: float = rudder_max if q <= rudder_force_limit_q else rudder_max * rudder_force_limit_q / q
 	var yaw_accel: float = 0.5 * q * wing_area * span * yaw_per_rudder * rudder_reach / inertia.y.y
-	var roll_accel: float = yaw_accel / maxf(absf(tan(clampf(a, -1.2, 1.2))), 0.02)
+	var tan_alpha: float = maxf(absf(tan(clampf(a, -1.2, 1.2))), 0.02)
+	var roll_accel: float = yaw_accel / tan_alpha
 	var previous_roll_command: float = fbw_roll_command
 	var roll_target: float = stick_roll * fbw_roll_rate_max * _roll_power
+	# And the yaw rate a roll takes has to stop when the roll does. At a high
+	# angle of attack the roll may only run as fast as the rudder's whole
+	# authority can stop that yaw in fbw_yaw_stop_s; faster, and stopping the
+	# roll would leave the nose skidding sideways.
+	var roll_cap: float = 2.0 * yaw_accel * fbw_yaw_stop_s / tan_alpha
+	roll_target = clampf(roll_target, -roll_cap, roll_cap)
 	# Easing off: the command never runs ahead of the roll the jet has, and it
-	# stops a roll four times as fast as it starts one, for a crisp stop.
+	# stops a roll four times as fast as it starts one, for a crisp stop; with
+	# the roll capped as above, the yaw lags that stop by only a few degrees.
 	var easing: bool = absf(roll_target) < absf(fbw_roll_command)
 	if easing and absf(p) < absf(fbw_roll_command):
 		fbw_roll_command = signf(fbw_roll_command) * maxf(absf(p), absf(roll_target))

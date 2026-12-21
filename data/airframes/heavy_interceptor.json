@@ -236,7 +236,8 @@
 		"alpha_negative_limit_deg": -15.0,
 		"roll_rate_max_deg_s": 180.0,
 		"sideslip_per_pedal_deg": 6.0,
-		"landing_path_rate_max_deg_s": 8.0
+		"landing_path_rate_max_deg_s": 8.0,
+		"yaw_stop_s": 0.4
 	},
 	"structure": {
 		"note": "The load the airframe is built for. Nothing breaks past it yet: over-G is recorded so a limit can be switched on.",
