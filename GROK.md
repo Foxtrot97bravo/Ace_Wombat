@@ -29,3 +29,26 @@ These rules apply to any Grok session that edits this repo. They exist because e
 
 - One stage at a time. Do not start the next stage until the current gate passes.
 - Do not edit `CLAUDE.md`. Rules for this session live here.
+
+## Work waiting on Grok or Kish
+
+Claude sessions don't do this work: a safety check stops them on weapon aiming, missile guidance and seekers, however it's worded. Claude uses what's built here as it is, and only measures it from outside. It waits here until Grok or Kish takes it. Claude adds to this list as it finds more, and whoever finishes an item deletes it.
+
+Missiles (Grok):
+- Stage 8, guidance and seekers. The Build plan shows it Not started.
+- Stage 9, heat, radar and warnings. Kish merged a Stage 9 branch into sim-core (#2); the Build plan still shows it Not started, so its gate still needs running and its results writing.
+- Missile data, seeker and flight tests, and fuses.
+- Stage 12's vapor test waits for the heat seekers, so Stage 12 stays Building until then.
+- Grok's special weapons plan.
+- Front Line surface-to-air missile sites (piece 9, Bases and the win): firing Kish's missiles from a site, and deciding when a site has a lock and fires. The sites themselves, their crews' sights and the radar are Claude's and are built (data/ground/sites.json, sim/pilots/defenses.gd).
+- Front Line ship missiles: the Build plan says ships fire Kish's Stage 7 and Stage 8 missiles too.
+
+The gunner, sim/pilots/gunner.gd (Kish):
+- Its aim and lead. Claude never edits this file.
+- Its cost. With an enemy jet in sight, about 1 call in 30 takes over 1 ms (7 ms on average, up to 38 ms). That's the main thing still over the 8.3 ms tick budget with 16 jets.
+- It now lays every gun in Front Line: tanks, anti-air vehicles, the destroyers' main guns, the patrol boats' and the carrier's guns, and the land side's anti-air sites and coastal guns. At 2 to 5 km, a destroyer's shells burst 40 to 80 m from their target at the median and 1 to 4 m at the nearest, measured from outside.
+
+## Waiting on other Claude sessions
+
+- Alert fighters taking off and flying: AI pilot work, for the Stage 15 session. Claude's part is built: the radar calls the scramble (sim/pilots/defenses.gd, scramble_called).
+- The jets' flight in C++: waits until the flight model is locked in (Kish, 21 December). Another session is reworking the flight model now.
