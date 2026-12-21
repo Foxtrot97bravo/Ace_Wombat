@@ -15,6 +15,7 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const FarSightedSight = preload("res://tests/controls/far_sighted_sight.gd")
 const CoverblindSight = preload("res://tests/controls/coverblind_sight.gd")
 const Structures = preload("res://sim/world/structures.gd")
+const Craters = preload("res://sim/world/craters.gd")
 
 const STAGE: String = "Native module"
 const TESTS: Array[String] = [
@@ -22,6 +23,7 @@ const TESTS: Array[String] = [
 	"test_native_rounds_agree",
 	"test_native_looks_agree",
 	"test_native_surfaces_agree",
+	"test_native_craters_agree",
 	"test_native_drive_agrees",
 	"test_native_drivers_agree",
 	"test_native_nearest_agrees",
@@ -44,6 +46,14 @@ const CONTROL_DRAG: float = 1.000001
 const SURFACE_POINTS: int = 60000
 ## The control's roads are this much wider, m.
 const CONTROL_WIDER_M: float = 0.02
+## Craters left on each map at first, and as many more after; points asked
+## about each crater, and as many again all over the map.
+const CRATERS: int = 2000
+const POINTS_PER_CRATER: int = 4
+## A bomb's, a shell's and a rocket's craters' radii, m, in turn.
+const CRATER_RADII: Array[float] = [6.0, 1.0, 1.25, 0.75, 1.0]
+## The control's craters are this much wider, m.
+const CONTROL_CRATER_WIDER_M: float = 0.02
 ## Waves a side for the looks, and how many ticks they look, in clear air and
 ## under fog.
 const LOOK_WAVES: int = 2
@@ -535,6 +545,113 @@ func test_native_surfaces_agree() -> Dictionary:
 	}
 
 
+## Leaves a crater about each point, a bomb's, a shell's and a rocket's wide
+## in turn, `wider` m wider each.
+static func _add_craters(structures: RefCounted, centres: Array, wider: float) -> void:
+	for i in centres.size():
+		var c: Vector2 = centres[i]
+		structures.craters.add(c.x, c.y, CRATER_RADII[i % CRATER_RADII.size()] + wider)
+
+
+## Points about the craters, within 2 m of each one's edge, and as many again
+## all over the map and about its roads, sand, runway and deck.
+static func _crater_points(structures: RefCounted, terrain: RefCounted, map: Dictionary, centres: Array,
+		seed_value: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var points: Array = []
+	for i in centres.size():
+		var reach: float = CRATER_RADII[i % CRATER_RADII.size()] + 2.0
+		for n in POINTS_PER_CRATER:
+			points.append(centres[i] + Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach)))
+	points.append_array(_surface_points(structures, terrain, map, points.size(), seed_value + 1))
+	return points
+
+
+## How many points the native surfaces find a vehicle driving on differently
+## from GDScript ones (other's, or the structures' own): [differ, surfaces
+## met (name -> points)].
+static func _drive_surfaces_compared(structures: RefCounted, other: RefCounted, terrain: RefCounted,
+		points: Array) -> Array:
+	var reference: RefCounted = other if other != null else structures
+	var differ: int = 0
+	var kinds: Dictionary = {}
+	for p in points:
+		var here: Array = reference.walk_drive_surface_at(p.x, p.y, terrain)
+		if var_to_bytes(structures.drive_surface_at(p.x, p.y, terrain)) != var_to_bytes(here):
+			differ += 1
+		kinds[here[1]] = kinds.get(here[1], 0) + 1
+	return [differ, kinds]
+
+
+## The native craters agree with craters.gd's to the bit: on the Front Line
+## map and on the test range, 2,000 craters a bomb's, a shell's or a rocket's
+## wide all over each and close about their roads, sand, runways and decks,
+## and the surface a vehicle drives on asked at 16,000 points, half of them
+## within 2 m of a crater's edge, every answer the same, with a crater met
+## and the roads, sand, runway and deck winning over a crater on them where
+## they should; again after 2,000 more are left, handed over one at a time;
+## and again after the craters are set anew from the world's state with only
+## the first 1,000, so the native copy keeps up with every change. Control:
+## GDScript craters 2 cm wider differ, and are caught.
+func test_native_craters_agree() -> Dictionary:
+	if Native.ground_surfaces() == null:
+		return {"name": "The native craters agree", "passed": false,
+			"detail": "the native module has no ground surfaces (%s)" % Native.EXTENSION}
+	var lines: Array = []
+	var passed: bool = true
+	var met: Dictionary = {}
+	for name in ["Front Line map", "test range"]:
+		var front: bool = name == "Front Line map"
+		var terrain: RefCounted = TestWorlds.front_line_terrain() if front else TestWorlds.test_range_terrain()
+		var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP if front else TestWorlds.TEST_RANGE_MAP)
+		var structures: RefCounted = Structures.new()
+		structures.configure(map)
+		var native: bool = structures.native_surfaces(terrain.get("_walker")) != null
+		var centres: Array = _surface_points(structures, terrain, map, 2 * CRATERS, 6301 if front else 6302)
+		_add_craters(structures, centres.slice(0, CRATERS), 0.0)
+		var first: Array = _drive_surfaces_compared(structures, null, terrain,
+			_crater_points(structures, terrain, map, centres.slice(0, CRATERS), 6303))
+		_add_craters(structures, centres.slice(CRATERS), 0.0)
+		var more: Array = _drive_surfaces_compared(structures, null, terrain,
+			_crater_points(structures, terrain, map, centres, 6305))
+		var fewer: RefCounted = Craters.new()
+		for i in CRATERS / 2:
+			fewer.add(centres[i].x, centres[i].y, CRATER_RADII[i % CRATER_RADII.size()])
+		var state := PackedFloat64Array()
+		fewer.write_state(state)
+		structures.craters.read_state(state, 0)
+		var anew: Array = _drive_surfaces_compared(structures, null, terrain,
+			_crater_points(structures, terrain, map, centres, 6307))
+		passed = passed and native and first[0] == 0 and more[0] == 0 and anew[0] == 0 \
+			and structures.craters.count() == CRATERS / 2
+		for kinds in [first[1], more[1], anew[1]]:
+			for kind in kinds:
+				met[kind] = true
+		lines.append("on the %s %d, %d and %d answers differed (%s)%s" % [name, first[0], more[0], anew[0],
+			str(more[1]), "" if native else ", but the native surfaces weren't used"])
+	# The control: GDScript craters a little wider.
+	var terrain: RefCounted = TestWorlds.front_line_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	var structures: RefCounted = Structures.new()
+	structures.configure(map)
+	var wider: RefCounted = Structures.new()
+	wider.configure(map)
+	var centres: Array = _surface_points(structures, terrain, map, CRATERS, 6309)
+	_add_craters(structures, centres, 0.0)
+	_add_craters(wider, centres, CONTROL_CRATER_WIDER_M)
+	var control: Array = _drive_surfaces_compared(structures, wider, terrain,
+		_crater_points(structures, terrain, map, centres, 6310))
+	var every_kind: bool = met.has("crater") and met.has("ground") and met.has("road") and met.has("sand") \
+		and met.has("sea") and met.has("runway") and met.has("deck")
+	return {
+		"name": "The native craters agree",
+		"passed": passed and every_kind and control[0] > 0,
+		"detail": "%s; control: GDScript craters %.0f cm wider differed on %d points, caught" % [
+			"; ".join(lines), CONTROL_CRATER_WIDER_M * 100.0, control[0]],
+	}
+
+
 ## A world on a map with vehicles of every kind spread over it, on roads,
 ## sand, open ground, hills, the runway and the carrier's deck, a few at the
 ## sea's edge facing out to sea and a few in the sea. With `in_gdscript` every
@@ -573,6 +690,16 @@ static func _drive_world(front: bool, in_gdscript: bool, heavier: float) -> Arra
 		var k: int = world.add_vehicle(kinds[world.vehicles.size() % 4], p.x, p.y, heading, world.vehicles.size() % 2)
 		if to_sea:
 			seaward.append(k)
+	# Craters in the way of every third vehicle, one under where it starts
+	# and three more ahead: a bomb's for every sixth, a shell's for the rest.
+	for k in world.vehicles.size():
+		if k % 3 != 1:
+			continue
+		var v: RefCounted = world.vehicles[k]
+		for n in 4:
+			var radius: float = 6.0 if k % 6 == 1 else 1.0 + 0.5 * n
+			world.structures.craters.add(v.ground_x + sin(v.heading) * 12.0 * n,
+				v.ground_z - cos(v.heading) * 12.0 * n, radius)
 	for v in world.vehicles:
 		if in_gdscript:
 			v._drive_parts_changed = 1
@@ -634,7 +761,7 @@ static func _drives_compared(a: Array, b: Array) -> Array:
 				differ += 1
 			most_covered = maxf(most_covered, va.covered)
 			if t % 10 == 0 and not va.wrecked:
-				var on: String = a[0].structures.walk_surface_at(va.ground_x, va.ground_z, a[0].terrain)[1]
+				var on: String = a[0].structures.walk_drive_surface_at(va.ground_x, va.ground_z, a[0].terrain)[1]
 				surfaces[on] = surfaces.get(on, 0) + 1
 	var flooded: int = 0
 	for v in a[0].vehicles:
@@ -645,7 +772,8 @@ static func _drives_compared(a: Array, b: Array) -> Array:
 
 ## The native drive agrees with vehicle.gd's to the bit: 120 vehicles of
 ## every kind on the Front Line map and on the test range, on roads, sand,
-## open ground, hills, the runway and the carrier's deck, driven 1,500 ticks
+## open ground, hills, the runway, the carrier's deck and through craters
+## bombs and shells left, driven 1,500 ticks
 ## on controls that start, stop, brake, turn, reverse and take cover, some
 ## settling hull-down and digging in, some driving into the sea and some
 ## starting in it, every vehicle's state the
@@ -677,7 +805,7 @@ func test_native_drive_agrees() -> Dictionary:
 		passed = passed and compared[2] > 0 and compared[3] > float(native[0]._cover_numbers.hull_down_share)
 	var control: Array = _drives_compared(_drive_world(true, false, 1.0), _drive_world(true, true, CONTROL_HEAVIER))
 	var every_kind: bool = met.has("ground") and met.has("road") and met.has("sand") and met.has("runway") \
-		and met.has("deck")
+		and met.has("deck") and met.has("crater")
 	return {
 		"name": "The native drive agrees",
 		"passed": passed and every_kind and control[0] > 0,
