@@ -1,6 +1,7 @@
 ## Scratch (Operation Poseidon's wip/): both bases' waves on the Front Line
 ## map, timing each part of a tick: the crews looking, the drivers and
-## gunners, and the world's step.
+## gunners, and the world's step, with the mess (wrecks, smoke, craters) as
+## it builds.
 ## Run: godot --headless --path . --script res://wip/front_cost_probe.gd -- [minutes]
 extends SceneTree
 
@@ -50,8 +51,9 @@ func _initialize() -> void:
 		spent.step += t3 - t2
 		if tick % 7200 == 7199:
 			var n: int = look_ticks + other_ticks
-			print("%2d min, %3d vehicles: worst tick %.2f ms; per tick on average %.2f ms looking (%.2f ms on a look tick, %.3f ms between), %.2f ms drivers and gunners, %.2f ms the world's step" % [
-				(tick + 1) / 7200, world.vehicles.size(), worst / 1000.0, (spent.look_tick + spent.look_other) / 1000.0 / n,
+			print("%2d min, %3d vehicles (%d wrecks, %d smoke columns, %d craters): worst tick %.2f ms; per tick on average %.2f ms looking (%.2f ms on a look tick, %.3f ms between), %.2f ms drivers and gunners, %.2f ms the world's step" % [
+				(tick + 1) / 7200, world.vehicles.size(), world.structures.wrecks.count(), world.wind.smoke.count(),
+				world.structures.craters.count(), worst / 1000.0, (spent.look_tick + spent.look_other) / 1000.0 / n,
 				spent.look_tick / 1000.0 / maxi(look_ticks, 1), spent.look_other / 1000.0 / maxi(other_ticks, 1),
 				spent.control / 1000.0 / n, spent.step / 1000.0 / n])
 			spent = {"look_tick": 0, "look_other": 0, "control": 0, "step": 0}
