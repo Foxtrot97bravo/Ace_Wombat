@@ -539,10 +539,9 @@ static func _lock_range(world_script: GDScript, storm: bool) -> float:
 	var best: float = 0.0
 	for range_m in [2000.0, 4000.0, 6000.0, 8000.0]:
 		world.missiles.clear()
-		var missile: RefCounted = world.launch_missile(type_index, -1, Vector3.ZERO, Vector3(200.0, 0.0, 0.0), Vector3.RIGHT)
+		var missile: RefCounted = world.launch_missile(type_index, -1, Vector3(8000.0 - range_m, 3000.0, 0.0), Vector3(200.0, 0.0, 0.0), Vector3.RIGHT)
 		missile.target = -1
 		missile.lock_lost = false
-		# One tick of seeker scan
 		world._step_missiles()
 		if missile.target >= 0:
 			best = range_m
