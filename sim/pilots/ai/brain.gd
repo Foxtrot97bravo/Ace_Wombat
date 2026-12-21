@@ -38,7 +38,7 @@ const GROUND_CHECK_TICKS: int = 6
 const ROLL_LOOK_S: float = 6.0
 ## How quickly the angle of attack follows the hands when they unload or pull
 ## while rolling, s.
-const ALPHA_SETTLE_S: float = 0.6
+const ALPHA_SETTLE_S: float = 0.7
 ## A fly-by-wire jet rolls at the full rate its ailerons allow up to the
 ## first angle of attack, and loses roll rate steadily up to the second.
 const ROLL_SHARE_FROM: float = deg_to_rad(10.0)
