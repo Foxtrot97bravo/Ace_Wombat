@@ -16,6 +16,13 @@
 ## and their controls each tick; it never moves a vehicle any other way. A
 ## wave it sent stays its own to the end, broken, dug in or gone.
 ##
+## A base with a fleet (the carrier's) sends its waves by sea: each embarks
+## in the fleet's landing craft as it leaves and comes ashore on the landing
+## beach (fleet.gd), and the base puts the vehicles that got there in
+## marching order along the line on the sand where they come ashore, formed
+## into a column bound along it and up the beach to the road it was sent
+## down. A wave at sea counts as on its road.
+##
 ## Not yet in the world's state: a replay or rewind of a match needs the
 ## world to make the same waves at the same ticks (Bases and the win).
 extends RefCounted
@@ -48,6 +55,8 @@ var _due: Array = []
 var tickets: int = -1
 ## A script for its columns, for tests.
 var column_script: GDScript = Column
+## Its fleet, if its waves go by sea (fleet.gd), or null.
+var fleet: RefCounted = null
 
 
 ## Takes command of a base in the wave numbers, on a map (its roads), with
@@ -88,11 +97,20 @@ func update(world: RefCounted) -> void:
 		times_due += 1
 		next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
 	# One wave a tick leaves, so sending never stalls a tick, if its side can
-	# pay for it.
+	# pay for it: by sea in the fleet's landing craft, or from its road's start.
 	if not _due.is_empty():
 		var send: Array = _due.pop_front()
 		if spend(wave_cost()):
-			_send(world, send[0], send[1])
+			if fleet != null:
+				fleet.embark(world, march.wave, send[0], send[1])
+			else:
+				_send(world, send[0], send[1])
+	# Waves come ashore once every craft carrying them has beached or sunk.
+	if fleet != null:
+		for landed in fleet.come_ashore(world):
+			var points: Array = landed.ashore.duplicate()
+			points.append_array(routes[landed.road])
+			_send_wave(world, landed.road, landed.level, landed.kinds, points)
 
 
 ## What a wave costs: one ticket per vehicle.
@@ -115,9 +133,10 @@ func can_respawn() -> bool:
 	return tickets < 0 or tickets >= int(numbers.get("respawn_tickets", 0))
 
 
-## How many of its waves on route r still have anyone alive.
+## How many of its waves on route r still have anyone alive, those at sea
+## bound for it included.
 func on_road(r: int) -> int:
-	var count: int = 0
+	var count: int = fleet.at_sea(r) if fleet != null else 0
 	for c in columns.size():
 		if route_of[c] != r:
 			continue
@@ -132,8 +151,13 @@ func on_road(r: int) -> int:
 ## start in marching order, the lead ahead, formed into a column whose crews
 ## are of that level, with its hope and its guns manned.
 func _send(world: RefCounted, r: int, level: int) -> void:
-	var points: Array = routes[r]
-	var kinds: Array = march.wave
+	_send_wave(world, r, level, march.wave, routes[r])
+
+
+## A wave of these kinds, in marching order, at a level, sent along a route
+## of [x, z] points (route r's road, or from where it comes ashore up to it):
+## bunched at the route's start, the lead ahead, and formed into a column.
+func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Array) -> void:
 	var bunched: float = float(numbers.bunched_m)
 	var members: Array = []
 	var places: Array = []
