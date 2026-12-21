@@ -126,6 +126,14 @@ var fbw_sideslip_per_pedal: float = deg_to_rad(8.0)
 ## Gear down, the stick asks for a flight-path rate instead of G: full stick
 ## is this rate, and hands off holds the flight path.
 var fbw_landing_rate_max: float = deg_to_rad(10.0)
+## The fly-by-wire's pitch loop: elevator per radian the angle of attack is
+## short of its command (fbw_alpha_limit_gain when the stick asks for more
+## than a limit allows, or the gear is down), per rad/s the nose moves, and
+## how much of the command's own movement it lets the nose follow undamped.
+var fbw_alpha_gain: float = 2.0
+var fbw_alpha_limit_gain: float = 1.2
+var fbw_alpha_rate_gain: float = 0.5
+var fbw_alpha_lead: float = 0.3
 
 # Landing gear: each strut is a spring and damper ending in a wheel.
 ## Struts: {"name", "attach" (body m), "stroke", "spring", "damping",
@@ -854,12 +862,24 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 		fbw_trim = clampf(fbw_trim + 0.5 * (g_wanted - g_now) / g_wanted * dt, -0.15, 0.15)
 	# The command moves at a finite rate, so the nose arrives at the limit
 	# without overshooting it.
+	var previous_alpha_command: float = fbw_alpha_command
 	fbw_alpha_command = move_toward(fbw_alpha_command, a_wanted, FBW_ALPHA_SLEW * dt)
+	var command_rate: float = (fbw_alpha_command - previous_alpha_command) / dt
 	fbw_last_alpha = a
+	# The elevator holds the jet at the commanded angle of attack, corrects
+	# the error, and damps how fast the nose moves against how fast the
+	# command moves: damping the nose's own speed instead would fight every
+	# pull and every let-go, so the G would creep in and creep out.
 	var pitch_rate: float = angular_velocity.x
 	var held: float = -(pitch_static.at(rad_to_deg(fbw_alpha_command)) * pitch_static_mach.at(m)
 		+ pitch_damping * pitch_rate * chord / (2.0 * speed)) / pitch_per_elevator
-	var elevator_command: float = held + 1.2 * (fbw_alpha_command - a) - 0.5 * alpha_rate
+	# Heading for a limit, it eases the nose in, correcting more gently and
+	# damping its whole speed, so the nose arrives without overshooting. Gear
+	# down, it flies the approach that gently too.
+	var gentle: bool = limited or gear_down
+	var gain: float = fbw_alpha_limit_gain if gentle else fbw_alpha_gain
+	var lead: float = 0.0 if gentle else fbw_alpha_lead
+	var elevator_command: float = held + gain * (fbw_alpha_command - a) - fbw_alpha_rate_gain * (alpha_rate - lead * command_rate)
 	# The limiter looks ahead and pushes back before the nose gets to the
 	# angle-of-attack limit, or to the angle that would pull past the G limit.
 	# (That angle is never below the command, so it's only worked out when
