@@ -49,6 +49,12 @@ const STANDS_WITHIN_M: float = 10.0
 ## Contact keys, made once ("vehicle 3", "jet 2").
 static var _vehicle_keys := PackedStringArray()
 static var _jet_keys := PackedStringArray()
+## What landed last tick, worked out once a tick for every crew: [key, kind,
+## at, shooter's key, shooter's kind, shooter's side], for the world (by its
+## instance id) and tick it was worked out for.
+static var _landings: Array = []
+static var _landings_world: int = 0
+static var _landings_tick: int = -1
 
 ## How much farther than the bare eye the crew see, by their optics.
 var optics: float = 1.0
@@ -159,29 +165,49 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 ## Everything that burst or struck the ground last tick, as the crew hear it
 ## and see it land.
 func _listen(world: RefCounted, vehicle: RefCounted, side: int) -> void:
+	var landings: Array = landings_of(world)
+	if landings.is_empty():
+		return
 	var here: Vector3 = vehicle.centre()
+	for landing in landings:
+		_landed(landing, here, side)
+
+
+## Everything that burst or struck the ground last tick, with who fired it,
+## worked out once a tick for all crews.
+static func landings_of(world: RefCounted) -> Array:
+	if _landings_tick == world.tick and _landings_world == world.get_instance_id():
+		return _landings
+	_landings = []
 	for end in world.bomb_ends:
-		_landed(world, "bomb %d" % int(end.id), "burst", end.at, int(end.launcher), here, side)
+		_landings.append(["bomb %d" % int(end.id), "burst", end.at] + shooter(world, int(end.launcher)))
 	for end in world.rocket_ends:
-		_landed(world, "rocket %d" % int(end.id), "burst", end.at, int(end.launcher), here, side)
+		_landings.append(["rocket %d" % int(end.id), "burst", end.at] + shooter(world, int(end.launcher)))
 	for end in world.rounds.ends:
 		if int(end.how) == Rounds.End.GROUND:
-			_landed(world, "round %d" % int(end.id), "round", end.at, int(end.shooter), here, side)
+			_landings.append(["round %d" % int(end.id), "round", end.at] + shooter(world, int(end.shooter)))
+	_landings_world = world.get_instance_id()
+	_landings_tick = world.tick
+	return _landings
 
 
-func _landed(world: RefCounted, key: String, kind: String, at: Vector3, launcher: int, here: Vector3, side: int) -> void:
-	var by: Array = shooter(world, launcher)
-	if by[2] == side:
-		if by[1] == "jet" and strike_m > 0.0:
+## One landing as the crew hear it ([key, kind, at, shooter's key, kind and
+## side]): their own side's they don't count, but their own jets' they see
+## land near an enemy they have in sight; the enemy's within their hearing
+## is fire landing on them.
+func _landed(landing: Array, here: Vector3, side: int) -> void:
+	var at: Vector3 = landing[2]
+	if landing[5] == side:
+		if landing[4] == "jet" and strike_m > 0.0:
 			for seen in contacts.values():
 				if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) \
 						and not seen.get("wrecked", false) and seen.at.distance_to(at) <= strike_m:
-					cheered.append({"key": key, "kind": kind})
+					cheered.append({"key": landing[0], "kind": landing[1]})
 					break
 		return
 	var d: float = here.distance_to(at)
 	if d <= hear_m:
-		heard.append({"key": key, "kind": kind, "at": at, "d": d, "by": by[0], "by_kind": by[1]})
+		heard.append({"key": landing[0], "kind": landing[1], "at": at, "d": d, "by": landing[3], "by_kind": landing[4]})
 
 
 ## Who fired something, by its launcher or shooter number (a jet's index, or
