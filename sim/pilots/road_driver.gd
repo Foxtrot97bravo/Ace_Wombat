@@ -5,10 +5,12 @@
 ## the line, aiming at a point a little way along it, as drivers do. Told to
 ## keep to a verge (lane), it drives the same way on a line that far to the
 ## right of the route (to the left if less than zero), off the road, and
-## plans for the grip of open ground there. It reads
+## plans for the grip of open ground there. A wreck on its way ahead
+## (wrecks.gd) it steers round, out to whichever side of it puts it least far
+## from its line on dry ground, and back once past. It reads
 ## only what a driver could: its own vehicle's speed, place and heading, the
-## road ahead, and the vehicle in front of it. It never moves the vehicle any
-## other way.
+## road ahead and the wrecks and ground on it, and the vehicle in front of
+## it. It never moves the vehicle any other way.
 ##
 ## Drivers are input sources like pilots: the tick history records what they
 ## did, so replays and rewinds re-drive the recorded inputs.
@@ -41,6 +43,13 @@ const CATCH_UP_SHARE: float = 0.15
 ## With the point it aims at behind it (a route that now runs back the way it
 ## came), it turns about, hard over and no faster than this, m/s.
 const TURN_ABOUT_SPEED: float = 4.0
+## Wrecks: it looks this far ahead for them at least, m, or as far as it
+## needs to stop and this much more; passes them with this much room either
+## side of its vehicle, m; and looks again every this many ticks.
+const WRECK_LOOK_M: float = 60.0
+const WRECK_MARGIN_M: float = 30.0
+const WRECK_ROOM_M: float = 2.0
+const WRECK_CHECK_TICKS: int = 12
 ## nearest_along's grid over the route's segments: its cells' size, m, and
 ## how many rings of cells it searches before falling back to every segment.
 const GRID_CELL_M: float = 250.0
@@ -76,6 +85,14 @@ var pulled_off: bool = false
 ## How far to the right of the route's line it drives, m (left if less than
 ## zero): 0 on the road, out on a verge otherwise.
 var lane: float = 0.0
+## The world whose wrecks and ground it sees on its way (column.gd hands it
+## over), or null for a driver that minds none. How far it has swerved off
+## its lane round a wreck, m (right if more than zero), and how far along it
+## holds that till.
+var world: RefCounted = null
+var swerve: float = 0.0
+var _swerve_until: float = -INF
+var _wreck_check: int = 0
 
 ## The route: points (x, z) and each one's distance along it. Setting the
 ## points drops the bends worked out for the old ones.
@@ -152,6 +169,9 @@ func follow_line(line: Array, vehicle: RefCounted) -> void:
 	else:
 		along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
 	_trim = 0.0
+	swerve = 0.0
+	_swerve_until = -INF
+	_wreck_check = 0
 
 
 ## The route's length, m.
@@ -195,12 +215,14 @@ func bend(from: float, to: float) -> float:
 ## Natively where the module is loaded and its script works them as this one
 ## does, to the same answers.
 func control(vehicle: RefCounted) -> RefCounted:
+	_mind_wrecks(vehicle)
 	if route.size() >= 2 and _along.size() == route.size() and _follows_natively():
 		return _control_natively(vehicle)
 	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
 	along = _project(here, maxi(_segment - 2, 0), mini(_segment + 4, route.size() - 1))
 	var v: float = vehicle.speed
-	var grip: float = float(vehicle.cover("road" if lane == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
+	var line: float = lane + swerve
+	var grip: float = float(vehicle.cover("road" if line == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
 	# The speed it wants: its own, slowed for the bends it can see coming and
 	# to keep its gap.
 	var stopping: float = v * v / (2.0 * maxf(grip * 0.5, 0.5))
@@ -224,9 +246,9 @@ func control(vehicle: RefCounted) -> RefCounted:
 	# turns about.
 	var reach: float = clampf(aim_seconds * absf(v), aim_nearest, aim_farthest)
 	var aim: Vector2 = point_at(along + reach)
-	if lane != 0.0:
+	if line != 0.0:
 		var h: float = heading_at(along + reach)
-		aim += Vector2(cos(h), sin(h)) * lane
+		aim += Vector2(cos(h), sin(h)) * line
 	var to_aim: Vector2 = aim - here
 	var off: float = wrapf(atan2(to_aim.x, -to_aim.y) - vehicle.heading, -PI, PI)
 	var about: bool = absf(off) > PI * 0.5
@@ -274,10 +296,11 @@ func _follows_natively() -> bool:
 func _control_natively(vehicle: RefCounted) -> RefCounted:
 	if _turns.size() != route.size():
 		_turns = _turns_of(route)
-	var grip: float = float(vehicle.cover("road" if lane == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
+	var line: float = lane + swerve
+	var grip: float = float(vehicle.cover("road" if line == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
 	var following: bool = leader != null and leader_driver != null
 	var out: PackedFloat64Array = _follower.control(route, _along, _turns, along, _segment, _trim, speed,
-			aim_seconds, aim_nearest, aim_farthest, gap, stop_at, lane, vehicle.ground_x, vehicle.ground_z,
+			aim_seconds, aim_nearest, aim_farthest, gap, stop_at, line, vehicle.ground_x, vehicle.ground_z,
 			vehicle.speed, vehicle.heading, vehicle.half.z, grip, vehicle.tracked, vehicle.pivot_rate,
 			vehicle.wheelbase, vehicle.steer_max, following, leader_driver.along if following else 0.0,
 			leader.half.z if following else 0.0, leader.speed if following else 0.0)
@@ -318,11 +341,98 @@ func pull_off(vehicle: RefCounted, side: float, off: float) -> void:
 		points.append([p.x, p.y])
 	follow(points, vehicle)
 	lane = 0.0
+	swerve = 0.0
+	_swerve_until = -INF
 	speed = minf(speed, 5.0)
 	leader = null
 	leader_driver = null
 	stop_at = INF
 	pulled_off = true
+
+
+## Every WRECK_CHECK_TICKS, it looks along its way ahead for a wreck in the
+## path of its line (its lane, swerved if it already is) and swerves to pass
+## it, out to the line beside it, left or right, that leaves it the least far
+## from its lane, on dry ground and clear of other wrecks; with neither side
+## open it keeps its line, and the wreck stops it. Once past the last wreck it
+## swerved for, it goes back to its lane.
+func _mind_wrecks(vehicle: RefCounted) -> void:
+	if world == null or route.size() < 2 or _along.size() != route.size():
+		return
+	_wreck_check -= 1
+	if _wreck_check > 0:
+		return
+	_wreck_check = WRECK_CHECK_TICKS
+	if swerve != 0.0 and along > _swerve_until:
+		swerve = 0.0
+	var wrecks: RefCounted = world.structures.wrecks
+	if wrecks.count() == 0:
+		return
+	var v: float = vehicle.speed
+	var look: float = maxf(WRECK_LOOK_M, v * v / (2.0 * STOP_GRIP_SHARE * SimConstants.GRAVITY) + WRECK_MARGIN_M)
+	var width: float = vehicle.half.x + WRECK_ROOM_M
+	for w in wrecks.near(vehicle.ground_x, vehicle.ground_z, look):
+		var f: PackedFloat64Array = wrecks.foot(w)
+		var place: Vector3 = _against_route(Vector2(f[0], f[1]), along - vehicle.half.z, along + look)
+		if place.x < along - vehicle.half.z or place.x > along + look:
+			continue
+		# How wide and long it lies across the route's way there.
+		var h: float = heading_at(place.x)
+		var rx: float = cos(h)
+		var rz: float = sin(h)
+		var across: float = f[4] * absf(f[3] * rx + f[2] * rz) + f[5] * absf(f[2] * rx - f[3] * rz)
+		var lengthwise: float = f[4] * absf(f[3] * rz - f[2] * rx) + f[5] * absf(f[2] * rz + f[3] * rx)
+		var line: float = lane + swerve
+		if absf(place.y - line) >= across + width:
+			continue
+		var best: float = NAN
+		for side in [place.y - across - width, place.y + across + width]:
+			if not _open_beside(vehicle, place.x, side) or (not is_nan(best) and absf(side - lane) >= absf(best - lane)):
+				continue
+			best = side
+		if is_nan(best):
+			continue
+		swerve = best - lane
+		_swerve_until = maxf(_swerve_until if swerve != 0.0 else -INF, place.x + lengthwise + vehicle.half.z + WRECK_ROOM_M)
+
+
+## Whether a line this far right of the route (left if less than zero) is
+## open beside a distance along it: dry ground there, some way back and a
+## little way on, and its vehicle there clear of every wreck.
+func _open_beside(vehicle: RefCounted, distance: float, off: float) -> bool:
+	for back in [-20.0, -10.0, 0.0, 10.0]:
+		var d: float = clampf(distance + back, 0.0, length())
+		var h: float = heading_at(d)
+		var p: Vector2 = point_at(d) + Vector2(cos(h), sin(h)) * off
+		if world.structures.surface_at(p.x, p.y, world.terrain)[1] == "sea":
+			return false
+		var wrecks: RefCounted = world.structures.wrecks
+		for w in wrecks.near(p.x, p.y, vehicle.half.length()):
+			if wrecks.overlaps(w, p.x, p.y, sin(h), cos(h), vehicle.half.x, vehicle.half.z):
+				return false
+	return true
+
+
+## Where a point lies against the route between two distances along it:
+## (the distance along to its nearest point there, how far right of the line
+## it is, left if less than zero, its distance from the line), leaving the
+## driver's place on the route as it was.
+func _against_route(p: Vector2, from: float, to: float) -> Vector3:
+	var first: int = _find(clampf(from, 0.0, length()))
+	var last: int = _find(clampf(to, 0.0, length()))
+	var best: float = INF
+	var out := Vector3(from, 0.0, INF)
+	for i in range(first, last + 1):
+		var a: Vector2 = route[i]
+		var ab: Vector2 = route[i + 1] - a
+		var span: float = ab.length()
+		var t: float = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+		var d: float = (a + ab * t).distance_squared_to(p)
+		if d < best:
+			best = d
+			var u: Vector2 = ab / maxf(span, 1e-9)
+			out = Vector3(_along[i] + span * t, (p - (a + ab * t)).dot(Vector2(-u.y, u.x)), sqrt(d))
+	return out
 
 
 ## The steering that turns a vehicle on a curvature at a speed.
