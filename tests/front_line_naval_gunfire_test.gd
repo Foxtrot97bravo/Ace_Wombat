@@ -36,7 +36,7 @@ const ON_THE_BEACH: Array = [[-9450.0, 1300.0], [-9450.0, 1500.0], [-9450.0, 170
 ## two road points apart, behind the cliffs; and the troops, two tanks, sent
 ## up the road toward them from this point to this one.
 const HIDDEN_FROM: int = 170
-const TROOPS_FROM: int = 120
+const TROOPS_FROM: int = 140
 const TROOPS_TO: int = 160
 ## Each is watched this long at most, s, and ends this long after the last
 ## enemy is wrecked.
