@@ -7,8 +7,12 @@
 ## hit. Beyond the grid's edges, the edge heights carry on.
 ##
 ## Swept collision: `first_hit` checks the whole path a body moved in a tick,
-## so nothing can skip through a ridge however fast it goes.
+## so nothing can skip through a ridge however fast it goes. With the native
+## module loaded (sim/native.gd), the walk runs in C++ (TerrainWalker), giving
+## the GDScript walk's answers to the bit; walk_first_hit is the GDScript walk.
 extends RefCounted
+
+const Native = preload("res://sim/native.gd")
 
 const MAGIC: int = 0x52545741  # "AWTR"
 const VERSION: int = 1
@@ -36,6 +40,8 @@ var _min_x: float = 0.0
 var _max_x: float = 0.0
 var _min_z: float = 0.0
 var _max_z: float = 0.0
+## The native walk, or null to walk in GDScript.
+var _walker: Object = null
 
 
 ## Flat ground at one height, everywhere.
@@ -104,6 +110,10 @@ func _setup() -> void:
 				for i in range(i0, i1 + 1):
 					top = maxf(top, heights[row + i])
 			block_max[bz * blocks_x + bx] = top
+	_walker = Native.terrain_walker()
+	if _walker != null:
+		_walker.setup(heights, cells_x, cells_z, origin_x, origin_z, max_height, edge_max, blocks_x, blocks_z,
+			block_max, _inv_cell, _block_size, _max_x, _max_z)
 
 
 ## The ground height under a point.
@@ -157,6 +167,13 @@ func normal_at(x: float, z: float) -> Vector3:
 ## path first touches the ground, or -1.0 if it never does. With a clearance,
 ## the path touches when it comes within that height of the ground.
 func first_hit(p0: Vector3, p1: Vector3, clearance: float = 0.0) -> float:
+	if _walker != null:
+		return _walker.first_hit(p0, p1, clearance)
+	return walk_first_hit(p0, p1, clearance)
+
+
+## The same walk in GDScript.
+func walk_first_hit(p0: Vector3, p1: Vector3, clearance: float = 0.0) -> float:
 	var x0: float = p0.x
 	var y0: float = p0.y - clearance
 	var z0: float = p0.z
