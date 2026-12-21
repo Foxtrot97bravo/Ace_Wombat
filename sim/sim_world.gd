@@ -31,6 +31,8 @@ const TRUCKS_FILE: String = "res://data/ground/trucks.json"
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
 const GUNNERY_FILE: String = "res://data/ground/gunnery.json"
 const COVER_FILE: String = "res://data/ground/cover.json"
+const RESUPPLY_FILE: String = "res://data/ground/resupply.json"
+const Resupply = preload("res://sim/world/resupply.gd")
 const SHELLS_FILE: String = "res://data/ground/shells.json"
 ## Shells' spread is drawn from their id with this added, so no shell spreads
 ## like the round or rocket with the same id.
@@ -95,6 +97,7 @@ var _truck_catalog: Dictionary = {}
 var _vehicle_catalog: Dictionary = {}
 var _gunnery_catalog: Dictionary = {}
 var _cover_numbers: Dictionary = {}
+var _resupply_numbers: Dictionary = {}
 var _shell_catalog: Dictionary = {}
 ## Active flares: each is {position: Vector3, heat: float, ticks: int, from_jet: int}.
 ## True Star: flares only beat a heat lock when hotter than the tailpipe.
@@ -211,6 +214,11 @@ func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -
 	if _cover_numbers.is_empty():
 		_cover_numbers = DataFiles.load_json(COVER_FILE)
 	vehicle.cover_numbers = _cover_numbers
+	if _resupply_numbers.is_empty():
+		_resupply_numbers = DataFiles.load_json(RESUPPLY_FILE)
+	if _resupply_numbers.carriers.has(kind):
+		vehicle.stock_shells = int(_resupply_numbers.carriers[kind].shells)
+		vehicle.stock_rounds = int(_resupply_numbers.carriers[kind].rounds)
 	if _gunnery_catalog.is_empty():
 		_gunnery_catalog = DataFiles.load_json(GUNNERY_FILE)
 	if _gunnery_catalog.has(kind):
@@ -436,6 +444,7 @@ func step_flat(flat: PackedFloat32Array) -> void:
 				for shot in jet.rockets_to_fire:
 					_fire_from_pod(i, jet, shot[0], shot[1])
 			jet.rockets_to_fire = []
+	_resupply()
 	tick += 1
 
 
@@ -839,6 +848,12 @@ func _jet_strike(bomb: RefCounted, from: Vector3, to: Vector3) -> Vector3:
 		if hit.x >= 0.0 and (best.x < 0.0 or hit.x < best.x):
 			best = Vector3(hit.x, float(j), hit.y)
 	return best
+
+
+## Supply trucks top up their side's stopped vehicles (resupply.gd). Tests
+## swap in controls here.
+func _resupply() -> void:
+	Resupply.step(self, _resupply_numbers)
 
 
 ## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage},
