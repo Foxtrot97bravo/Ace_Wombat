@@ -6,7 +6,9 @@
 ## the gap to keep, and where to stop.
 ##
 ## Told the enemy is ahead (contact), the scouts pull off the road and the
-## tanks, once that close, bound in pairs: the front tank of each pair moves
+## tanks, once that close, deploy: the main body marches on out onto the
+## verges (see below), and once it is out there, or after DEPLOY_MOST_S, the
+## tanks bound in pairs: the front tank of each pair moves
 ## up one bound while its partner covers (less, if it closes up behind the
 ## vehicle ahead of it first), then the partner closes up behind it while it
 ## covers, so neither ever passes the other. The anti-air vehicle
@@ -59,6 +61,9 @@ const DriveInput = preload("res://sim/drive_input.gd")
 ## pulling off keeps at least this far behind the next one ahead on its side.
 const ON_VERGE_M: float = 1.5
 const VERGE_ROOM_M: float = 10.0
+## Deploying, the main body marches on out onto the verges for at most this
+## long before the bounding starts.
+const DEPLOY_MOST_S: float = 12.0
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its front tank moving up a bound, or its rear tank
@@ -76,6 +81,10 @@ var numbers: Dictionary = {}
 var contact: float = INF
 ## Whether the tanks are bounding.
 var bounding: bool = false
+## Set up: whether the main body is out on the verges and bounding yet, and
+## for how many ticks it has been deploying.
+var deployed: bool = false
+var _deploying: int = 0
 ## Whether it has dug in, spent, where its fight ended.
 var dug_in: bool = false
 ## Dug in: the line along the route each vehicle holds at, m, and for each
@@ -291,7 +300,14 @@ func _march() -> Array:
 		if ahead >= 0:
 			_follow(i, ahead)
 		ahead = i
-	if bounding:
+	if bounding and not deployed:
+		_deploying += 1
+		if _out_on_verges() or _deploying >= roundi(DEPLOY_MOST_S * SimConstants.TICK_RATE):
+			deployed = true
+			for pair in pairs:
+				pair.phase = Phase.FRONT_MOVES
+				pair.from = drivers[pair.front].along
+	if bounding and deployed:
 		_bound()
 	var drives: Array = []
 	for i in vehicles.size():
@@ -330,10 +346,9 @@ func _first_alive(role: int) -> int:
 
 func _start_bounding() -> void:
 	bounding = true
+	deployed = false
+	_deploying = 0
 	_last_engaged = maxi(_last_engaged, ticks)
-	for pair in pairs:
-		pair.phase = Phase.FRONT_MOVES
-		pair.from = drivers[pair.front].along
 	# Out onto the verges: each pair's front tank to the right and its partner
 	# to the left, a tank on its own to the right, the anti-air vehicles to the
 	# left and right in turn.
@@ -348,6 +363,15 @@ func _start_bounding() -> void:
 		if roles[i] == Role.ANTI_AIR:
 			drivers[i].lane = verge * turn
 			turn = -turn
+
+
+## Whether every living tank and anti-air vehicle is out on its verge.
+func _out_on_verges() -> bool:
+	for i in vehicles.size():
+		if (roles[i] == Role.TANK or roles[i] == Role.ANTI_AIR) and not vehicles[i].wrecked \
+				and absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_VERGE_M:
+			return false
+	return true
 
 
 ## Bounding in pairs. Moving up, the front tank drives one bound from where it
