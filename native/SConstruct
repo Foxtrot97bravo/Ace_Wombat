@@ -19,10 +19,6 @@ env.Append(CPPPATH=["src/"])
 env.Append(CCFLAGS=["-ffp-contract=off", "-fno-fast-math"])
 
 sources = Glob("src/*.cpp")
-name = "ace_wombat_native.{}.{}".format(env["platform"], env["arch"])
-if env["platform"] == "windows":
-    target = "bin/{}{}".format(name, env["SHLIBSUFFIX"])
-else:
-    target = "bin/lib{}{}".format(name, env["SHLIBSUFFIX"])
-library = env.SharedLibrary(target, source=sources)
+# SCons adds the "lib" before it and the platform's ending after it.
+library = env.SharedLibrary("bin/ace_wombat_native.{}.{}".format(env["platform"], env["arch"]), source=sources)
 Default(library)
