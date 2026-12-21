@@ -22,6 +22,7 @@ const TESTS: Array[String] = [
 	"test_native_rounds_agree",
 	"test_native_looks_agree",
 	"test_native_surfaces_agree",
+	"test_native_drive_agrees",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -46,6 +47,11 @@ const CONTROL_WIDER_M: float = 0.02
 const LOOK_WAVES: int = 2
 const LOOK_TICKS_CLEAR: int = 1800
 const LOOK_TICKS_FOG: int = 600
+## Vehicles driven on each map, and for how many ticks.
+const DRIVE_VEHICLES: int = 120
+const DRIVE_TICKS: int = 1500
+## The control's vehicles are this much heavier, as a share.
+const CONTROL_HEAVIER: float = 1.000001
 
 
 ## Random paths over a terrain, from a seed: on and off the grid, starting a
@@ -515,4 +521,155 @@ func test_native_surfaces_agree() -> Dictionary:
 		"passed": passed and every_kind and control[0] > 0,
 		"detail": "%s; control: GDScript surfaces with roads %.0f cm wider differed on %d points, caught" % [
 			"; ".join(lines), CONTROL_WIDER_M * 100.0, control[0]],
+	}
+
+
+## A world on a map with vehicles of every kind spread over it, on roads,
+## sand, open ground, hills, the runway and the carrier's deck, a few at the
+## sea's edge facing out to sea and a few in the sea. With `in_gdscript` every
+## vehicle drives in GDScript; `heavier` scales their mass. Returns [the
+## world, which vehicles face the sea].
+static func _drive_world(front: bool, in_gdscript: bool, heavier: float) -> Array:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = TestWorlds.front_line_terrain() if front else TestWorlds.test_range_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP if front else TestWorlds.TEST_RANGE_MAP)
+	world.structures.configure(map)
+	var points: Array = _surface_points(world.structures, world.terrain, map, DRIVE_VEHICLES * 12, 6201 if front else 6202)
+	var kinds: Array = ["tank", "scout_car", "anti_air_vehicle", "supply_truck"]
+	var per_surface: Dictionary = {}
+	var seaward: Array = []
+	var in_sea: int = 0
+	for p in points:
+		if world.vehicles.size() >= DRIVE_VEHICLES:
+			break
+		var surface: String = world.structures.walk_surface_at(p.x, p.y, world.terrain)[1]
+		var heading: float = fmod(p.x * 0.37 + p.y * 0.11, TAU) - PI
+		var to_sea: bool = false
+		if surface == "sea":
+			if in_sea >= 4:
+				continue
+			in_sea += 1
+		elif seaward.size() < 8:
+			for d in 8:
+				var h: float = d * TAU / 8.0 - PI
+				if world.structures.walk_surface_at(p.x + sin(h) * 40.0, p.y - cos(h) * 40.0, world.terrain)[1] == "sea":
+					heading = h
+					to_sea = true
+					break
+		if not to_sea and surface != "sea" and per_surface.get(surface, 0) >= DRIVE_VEHICLES / 3:
+			continue
+		per_surface[surface] = per_surface.get(surface, 0) + 1
+		var k: int = world.add_vehicle(kinds[world.vehicles.size() % 4], p.x, p.y, heading, world.vehicles.size() % 2)
+		if to_sea:
+			seaward.append(k)
+	for v in world.vehicles:
+		if in_gdscript:
+			v._drive_parts_changed = 1
+		v.mass = v.mass * heavier
+	return [world, seaward]
+
+
+## Drives a world's vehicles a tick on controls that start, stop, brake,
+## turn, reverse and hold cover, digging in some; every ninth stays put
+## holding cover and digging in all the while, and those facing the sea drive
+## straight at it.
+static func _drive_tick(world: RefCounted, seaward: Array, drives: Array, t: int) -> void:
+	for k in drives.size():
+		var d: RefCounted = drives[k]
+		var phase: int = (t / 120 + k) % 5
+		d.throttle = [0.0, 0.7, 1.0, -0.5, 0.0][phase]
+		d.brake = [1.0, 0.0, 0.0, 0.0, 0.3][phase]
+		d.steer = sin(0.01 * t + k) if phase != 0 else 0.0
+		d.buttons = DriveInput.COVER | (DriveInput.DIG if k % 3 == 0 else 0) if phase == 0 else 0
+		if k % 9 == 4:
+			d.throttle = 0.0
+			d.brake = 1.0
+			d.steer = 0.0
+			d.buttons = DriveInput.COVER | DriveInput.DIG
+		if seaward.has(k):
+			d.throttle = 1.0
+			d.brake = 0.0
+			d.steer = 0.0
+	world.step([], drives)
+
+
+## Drives twin worlds side by side and counts the vehicle-ticks whose state
+## differs. Returns [differ, surfaces driven on (name -> vehicle-ticks),
+## flooded, most covered share, µs the first world's steps took, µs the
+## second's].
+static func _drives_compared(a: Array, b: Array) -> Array:
+	var drives: Array = []
+	for k in a[0].vehicles.size():
+		drives.append(DriveInput.new())
+	var differ: int = 0
+	var surfaces: Dictionary = {}
+	var most_covered: float = 0.0
+	var spent_a: int = 0
+	var spent_b: int = 0
+	for t in DRIVE_TICKS:
+		var start: int = Time.get_ticks_usec()
+		_drive_tick(a[0], a[1], drives, t)
+		var middle: int = Time.get_ticks_usec()
+		_drive_tick(b[0], b[1], drives, t)
+		spent_a += middle - start
+		spent_b += Time.get_ticks_usec() - middle
+		for k in a[0].vehicles.size():
+			var va: RefCounted = a[0].vehicles[k]
+			var state_a := PackedFloat64Array()
+			var state_b := PackedFloat64Array()
+			va.write_state(state_a)
+			b[0].vehicles[k].write_state(state_b)
+			if state_a != state_b:
+				differ += 1
+			most_covered = maxf(most_covered, va.covered)
+			if t % 10 == 0 and not va.wrecked:
+				var on: String = a[0].structures.walk_surface_at(va.ground_x, va.ground_z, a[0].terrain)[1]
+				surfaces[on] = surfaces.get(on, 0) + 1
+	var flooded: int = 0
+	for v in a[0].vehicles:
+		if v.wrecked:
+			flooded += 1
+	return [differ, surfaces, flooded, most_covered, spent_a, spent_b]
+
+
+## The native drive agrees with vehicle.gd's to the bit: 120 vehicles of
+## every kind on the Front Line map and on the test range, on roads, sand,
+## open ground, hills, the runway and the carrier's deck, driven 1,500 ticks
+## on controls that start, stop, brake, turn, reverse and take cover, some
+## settling hull-down and digging in, some driving into the sea and some
+## starting in it, every vehicle's state the
+## same every tick as their twins' driving in GDScript. Control: GDScript
+## vehicles a millionth heavier differ, and are caught.
+func test_native_drive_agrees() -> Dictionary:
+	if Native.vehicle_drive() == null:
+		return {"name": "The native drive agrees", "passed": false,
+			"detail": "the native module has no vehicle drive (%s)" % Native.EXTENSION}
+	var lines: Array = []
+	var passed: bool = true
+	var met: Dictionary = {}
+	var faster: Array = []
+	for name in ["Front Line map", "test range"]:
+		var front: bool = name == "Front Line map"
+		var native: Array = _drive_world(front, false, 1.0)
+		var native_count: int = 0
+		for v in native[0].vehicles:
+			if v._native_ground(native[0]) != null:
+				native_count += 1
+		var compared: Array = _drives_compared(native, _drive_world(front, true, 1.0))
+		passed = passed and compared[0] == 0 and native_count == native[0].vehicles.size()
+		for on in compared[1]:
+			met[on] = true
+		faster.append(float(compared[5]) / maxf(float(compared[4]), 1.0))
+		lines.append("on the %s %d of %d vehicle-ticks differed (%d of %d vehicles driving natively; on %s; %d flooded, covered up to %.3f of their height)" % [
+			name, compared[0], DRIVE_TICKS * native[0].vehicles.size(), native_count, native[0].vehicles.size(),
+			str(compared[1]), compared[2], compared[3]])
+		passed = passed and compared[2] > 0 and compared[3] > float(native[0]._cover_numbers.hull_down_share)
+	var control: Array = _drives_compared(_drive_world(true, false, 1.0), _drive_world(true, true, CONTROL_HEAVIER))
+	var every_kind: bool = met.has("ground") and met.has("road") and met.has("sand") and met.has("runway") \
+		and met.has("deck")
+	return {
+		"name": "The native drive agrees",
+		"passed": passed and every_kind and control[0] > 0,
+		"detail": "%s; the worlds stepped %.1fx and %.1fx faster driving natively; control: GDScript vehicles a millionth heavier differed on %d vehicle-ticks, caught" % [
+			"; ".join(lines), faster[0], faster[1], control[0]],
 	}
