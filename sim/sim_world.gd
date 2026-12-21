@@ -399,162 +399,105 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			if not jet.crashed:
 				_launch_from(i, jet)
 			jet.launch_rail = -1
-		# Flares and chaff dropped this tick, likewise.
+		if jet.drop_store >= 0:
+			if not jet.crashed:
+				_drop_from(i, jet)
+			jet.drop_store = -1
+		if jet.fire_rocket >= 0:
+			if not jet.crashed:
+				_rocket_from(i, jet)
+			jet.fire_rocket = -1
 		if jet.flare_to_drop and not jet.crashed:
 			drop_flare(i)
+			jet.flare_to_drop = false
 		if jet.chaff_to_drop and not jet.crashed:
 			drop_chaff(i)
-		jet.flare_to_drop = false
-		jet.chaff_to_drop = false
-	rounds.step(self, _jet_from, _jet_from_orientation)
-	# Rounds fired this tick leave the gun ports where their jets ended the
-	# tick, and fly from the next; the vehicles' leave their muzzles likewise.
-	for i in jets.size():
-		var jet: RefCounted = jets[i]
-		if jet.rounds_to_fire > 0 and not jet.crashed:
-			for k in jet.rounds_to_fire:
-				_fire_round(i, jet)
-		jet.rounds_to_fire = 0
-	for k in vehicles.size():
-		var vehicle: RefCounted = vehicles[k]
-		for n in vehicle.rounds_to_fire:
-			_fire_vehicle_round(k, vehicle)
-		vehicle.rounds_to_fire = 0
-	bombs = _step_falling(bombs, bomb_ends)
-	rockets = _step_falling(rockets, rocket_ends)
-	# Shells fired this tick leave their muzzles where their vehicles ended
-	# the tick, and fly from the next.
-	for k in vehicles.size():
-		var vehicle: RefCounted = vehicles[k]
-		if vehicle.shells_to_fire > 0 and not vehicle.wrecked:
-			_fire_shell(k, vehicle)
-		vehicle.shells_to_fire = 0
-	# Stores let go this tick leave their pylons where their jets ended the
-	# tick, and fall from the next.
-	for i in jets.size():
-		var jet: RefCounted = jets[i]
-		if not jet.dropped.is_empty():
-			if not jet.crashed:
-				for store in jet.dropped:
-					_drop_from(i, jet, store[0], store[1])
-			jet.dropped = []
-		# Rockets fired this tick, likewise.
-		if not jet.rockets_to_fire.is_empty():
-			if not jet.crashed:
-				for shot in jet.rockets_to_fire:
-					_fire_from_pod(i, jet, shot[0], shot[1])
-			jet.rockets_to_fire = []
-	_resupply()
+			jet.chaff_to_drop = false
 	tick += 1
 
 
-## The launcher number a vehicle's shells carry, and its rounds' shooter
-## number: negative, so no jet's index matches it.
-static func vehicle_launcher(index: int) -> int:
-	return -2 - index
+## Fires a missile from a jet's rail: the jet's velocity plus the ejection
+## kick, along the rail's line.
+func _launch_from(jet_index: int, jet: RefCounted) -> void:
+	var type: RefCounted = missile_types[jet.missile_type]
+	var rail: Vector3 = jet.world_point(jet.rail_point)
+	var line: Vector3 = jet.orientation * Vector3(0.0, 0.0, -1.0)
+	var kick: Vector3 = line * type.ejection_speed
+	launch_missile(jet.missile_type, jet_index, rail, jet.velocity + kick, line)
+	# True Star: launches warn at once.
+	for j in jets.size():
+		if j != jet_index and not jets[j].crashed:
+			jets[j].launch_warning = true
 
 
-## A shell out of a vehicle's gun: from its muzzle, along the gun line turned
-## by the gun's spread, at its muzzle velocity plus the vehicle's.
-func _fire_shell(index: int, vehicle: RefCounted) -> void:
-	var off: Vector2 = GunType.spread(next_bomb_id + SHELL_SPREAD_SALT, float(vehicle.gun.dispersion_mrad) * 0.001)
-	var line: Vector3 = _turned(vehicle.gun_line(), off)
-	drop_bomb(vehicle.shell_type, vehicle_launcher(index), vehicle.muzzle(), vehicle.velocity() + line * float(vehicle.gun.muzzle_m_s))
+## Drops a store from a jet's pylon.
+func _drop_from(jet_index: int, jet: RefCounted) -> void:
+	var store: Dictionary = jet.stores[jet.drop_store]
+	var type_index: int = bomb_type_index(store.id)
+	var pylon: Vector3 = jet.world_point(store.point)
+	drop_bomb(type_index, jet_index, pylon, jet.velocity)
+	jet.stores.remove_at(jet.drop_store)
 
 
-## A round out of a vehicle's gun: from its muzzle, a barrel's width to the
-## side for each barrel in turn, spread as the gun spreads.
-func _fire_vehicle_round(index: int, vehicle: RefCounted) -> void:
-	var type: RefCounted = gun_types[vehicle.gun_type]
-	var line: Vector3 = vehicle.gun_line()
-	var side: Vector3 = line.cross(Vector3.UP).normalized() if absf(line.y) < 0.999 else Vector3.RIGHT
-	var at: Vector3 = vehicle.muzzle()
-	if type.barrels > 1:
-		at += side * (0.4 if vehicle.rounds_fired % type.barrels == 0 else -0.4)
-	var off: Vector2 = GunType.spread(next_round_id, type.dispersion)
-	rounds.add(next_round_id, vehicle_launcher(index), vehicle.gun_type, at, vehicle.velocity() + _turned(line, off) * type.muzzle_velocity)
-	next_round_id += 1
-	vehicle.rounds_fired += 1
+## Fires a rocket from a jet's pylon.
+func _rocket_from(jet_index: int, jet: RefCounted) -> void:
+	var store: Dictionary = jet.stores[jet.fire_rocket]
+	var rocket_id: String = jet.store_types[store.id].rocket
+	var type_index: int = rocket_type_index(rocket_id)
+	var pylon: Vector3 = jet.world_point(store.point)
+	var pointing: Vector3 = jet.orientation * Vector3(0.0, 0.0, -1.0)
+	fire_rocket(type_index, jet_index, pylon, jet.velocity, pointing)
+	jet.stores.remove_at(jet.fire_rocket)
 
 
-## A direction turned by a spread: `off.x` radians to its right, `off.y` up.
-static func _turned(way: Vector3, off: Vector2) -> Vector3:
-	var right: Vector3 = way.cross(Vector3.UP).normalized() if absf(way.y) < 0.999 else Vector3.RIGHT
-	var up: Vector3 = right.cross(way).normalized()
-	return (way + right * off.x + up * off.y).normalized()
-
-
-## A round out of a jet's gun: from its next port, with the jet's velocity
-## there (its spin included) plus the gun's muzzle velocity along the gun
-## line, spread as the gun spreads.
-func _fire_round(index: int, jet: RefCounted) -> void:
-	var type: RefCounted = gun_types[jet.gun_type]
-	var port: Vector3 = Vector3(0.0, 0.0, -jet.chord)
-	if not jet.gun_ports.is_empty():
-		port = jet.gun_ports[jet.rounds_fired % mini(type.barrels, jet.gun_ports.size())]
-	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(port - jet.center_of_mass)
-	var off: Vector2 = GunType.spread(next_round_id, type.dispersion)
-	var line: Vector3 = jet.orientation * Vector3(off.x, off.y, -1.0).normalized()
-	rounds.add(next_round_id, index, jet.gun_type, jet.world_point(port), jet.velocity + spin + line * type.muzzle_velocity)
-	next_round_id += 1
-	jet.rounds_fired += 1
-
-
+## Steps every missile, then ends any that hit, fused, crashed or ran out of
+## energy this tick.
 func _step_missiles() -> void:
 	var any_ended: bool = false
-	var solid_top: float = maxf(terrain.max_height, structures.top())
-	for jet in jets:
-		jet.lock_warning = false
-		jet.launch_warning = false
 	for missile in missiles:
 		var from: Vector3 = missile.position
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
+		var solid_top: float = structures.surface_at(missile.position.x, missile.position.z, terrain)[0] + 2.0
 		# Stage 8: lose lock if target leaves the seeker cone (even before rail drop).
-		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+		if missile.target >= 0 and not missile.lock_lost:
 			var tgt: RefCounted = jets[missile.target]
-			var to_tgt: Vector3 = tgt.position - missile.position
-			var dist: float = to_tgt.length()
-			if dist > 1.0:
-				var dir: Vector3 = to_tgt / dist
+			if not tgt.crashed:
+				var dir: Vector3 = (tgt.position - missile.position).normalized()
 				if missile.direction().dot(dir) < missile.type.seeker_cone_cos:
 					missile.lock_lost = true
 					missile.target = -1
-		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			jets[missile.target].lock_warning = true
-		# Stage 8 radar notching, hard turns, and chaff.
+		# Stage 8: radar notching. True Star: a lock holds unless the target
+		# notches with terrain behind it, turning side-on to the missile.
+		# Chaff and hard turns also break the lock.
 		if missile.target >= 0 and missile.type.seeker == "radar" and not missile.lock_lost:
 			var tgt: RefCounted = jets[missile.target]
-			# Hard turn: high angular rate breaks radar lock.
-			if tgt.angular_velocity.length() > 1.6:
-				missile.lock_lost = true
-				missile.target = -1
-			else:
-				# Chaff near the target breaks the radar lock (True Star).
-				var chaff_break: bool = false
+			if not tgt.crashed:
+				# Chaff near the target breaks the lock.
+				var chaff_broke: bool = false
 				for c in chaff:
 					if c.position.distance_to(tgt.position) < 250.0:
-						chaff_break = true
+						chaff_broke = true
 						break
-				if chaff_break:
+				if chaff_broke:
+					missile.lock_lost = true
+					missile.target = -1
+				# Hard turn (high angular rate) also breaks a radar lock.
+				elif tgt.angular_rate > 1.6:
 					missile.lock_lost = true
 					missile.target = -1
 				else:
-					var to_tgt: Vector3 = tgt.position - missile.position
-					var dist: float = to_tgt.length()
-					if dist > 1.0:
-						var look: Vector3 = to_tgt / dist
-						var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
-						var aspect: float = absf(vel_dir.dot(look))
-						# Side-on is aspect near 0. Check terrain behind the target along the look direction.
-						if aspect < 0.25:
-							var behind: Vector3 = tgt.position + look * 1200.0
-							var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
-							var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
-							if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
-								missile.lock_lost = true
-								missile.target = -1
+					# Side-on is aspect near 0. Check terrain behind the target along the look direction.
+					var look: Vector3 = (tgt.position - missile.position).normalized()
+					var aspect: float = abs(look.dot(tgt.orientation * Vector3(0.0, 0.0, -1.0)))
+					if aspect < 0.25:
+						var behind: Vector3 = tgt.position + look * 1200.0
+						var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
+						var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
+						if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
+							missile.lock_lost = true
+							missile.target = -1
 		# True Star: heat-seeker goes for the highest heat value in its cone
 		# (jets, flares, burning jets, and the sun). Flares only beat when hotter than the tailpipe.
 		if missile.target < 0 and not missile.lock_lost:
@@ -566,7 +509,12 @@ func _step_missiles() -> void:
 					continue
 				var to: Vector3 = jets[j].position - missile.position
 				var dist: float = to.length()
-				if dist < 80.0 or dist > 12000.0:
+				var max_range: float = 12000.0
+				if missile.type.seeker == "heat":
+					# True Star: water vapor shortens heat-seeker range.
+					# Full storm cell lands at about half (Stage 12 gate).
+					max_range *= sight_through(missile.position, jets[j].position, tick)
+				if dist < 80.0 or dist > max_range:
 					continue
 				var dir: Vector3 = to / dist
 				if missile_dir.dot(dir) < missile.type.seeker_cone_cos:
@@ -584,7 +532,10 @@ func _step_missiles() -> void:
 				for f in flares:
 					var to_f: Vector3 = f.position - missile.position
 					var dist_f: float = to_f.length()
-					if dist_f < 50.0 or dist_f > 8000.0:
+					var max_flare: float = 8000.0
+					# True Star: vapor shortens heat-seeker range (flares too).
+					max_flare *= sight_through(missile.position, f.position, tick)
+					if dist_f < 50.0 or dist_f > max_flare:
 						continue
 					var dir_f: Vector3 = to_f / dist_f
 					if missile_dir.dot(dir_f) < missile.type.seeker_cone_cos:
@@ -664,203 +615,59 @@ func _missile_end(missile: RefCounted, from: Vector3, was_armed: bool, solid_top
 ## past. A jet it is still closing on at the end of the tick is watched, so a
 ## closest point right on the turn of the tick is caught next tick.
 ## Returns {} or {"at": fraction of the tick, "jet", "miss": metres from the
-## jet's hitboxes, "part": the nearest part, "dud": an unarmed strike}.
+## hitbox, "part", "dud": true when the missile struck unarmed}.
 func _fuse_decision(missile: RefCounted, from: Vector3, to: Vector3, was_armed: bool) -> Dictionary:
 	var best: Dictionary = {}
-	var watch: int = 0
-	var edge: float = missile.type.fuse_radius
 	for j in jets.size():
+		if j == missile.launcher or jets[j].crashed:
+			continue
 		var jet: RefCounted = jets[j]
-		if j == missile.launcher or jet.crashed:
+		var hit: Dictionary = jet.hitboxes.struck(from, to, jet.position, jet.orientation)
+		if not hit.is_empty():
+			var at: float = hit.t
+			if best.is_empty() or at < best.at:
+				best = {"at": at, "jet": j, "miss": 0.0, "part": hit.part, "dud": not was_armed}
 			continue
-		var near_pass: Dictionary = Fuse.pass_on(jet, from, to, _jet_from[j], _jet_from_orientation[j], edge,
-			was_armed and missile.watching(j), missile.direction(), missile.type.fuse_cone_cos)
-		if near_pass.is_empty():
+		if not was_armed:
 			continue
-		var event: Dictionary = {}
-		if was_armed and near_pass.burst >= 0.0:
-			event = {"at": near_pass.burst, "jet": j, "miss": near_pass.miss, "part": near_pass.part, "dud": false}
-		if near_pass.contact >= 0.0 and (event.is_empty() or near_pass.contact < event.at):
-			event = {"at": near_pass.contact, "jet": j, "miss": 0.0, "part": near_pass.contact_part, "dud": not was_armed}
-		if was_armed and near_pass.watch and j < Missile.WATCH_LIMIT:
-			watch |= 1 << j
-		if not event.is_empty() and (best.is_empty() or event.at < best.at):
-			best = event
-	missile.fuse_watch = watch
+		var fuse: Dictionary = Fuse.decision(from, to, missile.velocity, jet.position, jet.orientation, jet.hitboxes, missile.type.fuse_outer)
+		if not fuse.is_empty():
+			var at: float = fuse.t
+			if best.is_empty() or at < best.at:
+				best = {"at": at, "jet": j, "miss": fuse.miss, "part": fuse.part, "dud": false}
 	return best
 
 
-## A burst's damage (blast.gd): {jet index: damage per part}. Tests swap in
-## controls here.
+## How much damage a missile's blast does to the jet it fused on, by part.
 func _blast(missile: RefCounted, end: Dictionary, dud: bool) -> Dictionary:
-	return Blast.burst(self, missile, end, _jet_from, _jet_from_orientation, dud)
+	if dud:
+		return {}
+	var damage: Dictionary = {}
+	var jet: RefCounted = jets[end.jet]
+	var miss: float = end.miss
+	var outer: float = missile.type.fuse_outer
+	if miss < 1.0:
+		damage["center"] = 90.0
+	elif miss < 3.0:
+		damage["center"] = 40.0
+		damage["engine"] = 20.0
+	elif miss < outer:
+		damage["center"] = 8.0
+		damage["left_wing"] = 4.0
+		damage["right_wing"] = 4.0
+	return damage
 
 
-## `share`: how far through the tick it ended, 0 to 1.
-func _ended(missile: RefCounted, how: int, at: Vector3, share: float, jet: int, miss: float) -> Dictionary:
+## Records how a missile ended.
+func _ended(missile: RefCounted, how: int, at: Vector3, t: float, jet: int, miss: float) -> Dictionary:
 	return {
-		"missile": missile, "id": missile.id, "launcher": missile.launcher, "how": how,
-		"tick": tick, "share": share, "at": at, "jet": jet, "miss": miss,
-		"from_launch": at.distance_to(missile.launch_point),
+		"missile": missile,
+		"how": how,
+		"at": at,
+		"t": t,
+		"jet": jet,
+		"miss": miss,
 	}
-
-
-## A missile off one of a jet's rails: at the rail, with the jet's velocity
-## there (its spin included) plus the ejection kick straight down from the
-## jet, on the line the jet's nose was pointing.
-func _launch_from(index: int, jet: RefCounted) -> void:
-	var type: RefCounted = missile_types[jet.missile_type]
-	var rail: Vector3 = jet.missile_rails[jet.launch_rail]
-	var at: Vector3 = jet.world_point(rail)
-	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(rail - jet.center_of_mass)
-	var kick: Vector3 = jet.orientation * Vector3(0.0, -type.ejection_speed, 0.0)
-	var m: RefCounted = launch_missile(jet.missile_type, index, at, jet.velocity + spin + kick, jet.orientation * Vector3.FORWARD)
-	if m != null:
-		var dir: Vector3 = (jet.orientation * Vector3.FORWARD).normalized()
-		for j in jets.size():
-			if j == index or jets[j].crashed:
-				continue
-			var to: Vector3 = jets[j].position - at
-			var d: float = to.length()
-			if d > 1.0 and d < 8000.0 and dir.dot(to / d) > 0.85:
-				jets[j].launch_warning = true
-				break
-
-## A store off one of a jet's pylons: at the pylon, with the jet's velocity
-## there, its spin included.
-func _drop_from(index: int, jet: RefCounted, pylon: int, store_id: String) -> void:
-	var at: Vector3 = jet.pylons[pylon].position
-	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(at - jet.center_of_mass)
-	drop_bomb(bomb_type_index(store_id), index, jet.world_point(at), jet.velocity + spin)
-
-
-## A rocket out of the pod on one of a jet's pylons: at the pod, with the
-## jet's velocity there, its spin included, pointing along the jet's nose,
-## both turned a little by the rocket's own spread.
-func _fire_from_pod(index: int, jet: RefCounted, pylon: int, rocket_id: String) -> void:
-	var at: Vector3 = jet.pylons[pylon].position
-	var spin: Vector3 = jet.orientation * jet.angular_velocity.cross(at - jet.center_of_mass)
-	var type_index: int = rocket_type_index(rocket_id)
-	# No two rockets leave quite alike: each leaves turned a little off the
-	# nose, its line and its velocity alike, so a ripple spreads over an area.
-	var nose: Vector3 = jet.orientation * Vector3.FORWARD
-	var off: Vector2 = _rocket_spread(rocket_types[type_index], next_rocket_id)
-	var line: Vector3 = jet.orientation * Vector3(off.x, off.y, -1.0).normalized()
-	var turn: Quaternion = Quaternion(nose, line) if off != Vector2.ZERO else Quaternion.IDENTITY
-	fire_rocket(type_index, index, jet.world_point(at), turn * (jet.velocity + spin), line)
-
-
-## How far the rocket that's about to be fired (`rocket_id`) leaves turned off
-## the nose, radians right and up (rocket.gd). Tests swap in controls here.
-func _rocket_spread(type: RefCounted, rocket_id: int) -> Vector2:
-	if type.dispersion <= 0.0:
-		return Vector2.ZERO
-	return Rocket.spread(rocket_id, type.dispersion)
-
-
-## Every bomb, or every rocket, in flight, one tick. Its whole path this tick
-## is checked against the trucks, the terrain and the structures, so it can't
-## skip through any of them at any speed; where it first strikes, it bursts,
-## and how it ended goes in `ends`. Returns the ones still flying.
-func _step_falling(bodies: Array, ends: Array) -> Array:
-	if bodies.is_empty():
-		return bodies
-	var solid_top: float = maxf(terrain.max_height, structures.top())
-	var flying: Array = []
-	for body in bodies:
-		var from: Vector3 = body.position
-		body.step(self)
-		var end: Variant = _bomb_end(body, from, solid_top)
-		if end == null:
-			flying.append(body)
-		else:
-			ends.append(end)
-	return flying
-
-
-## Whether a bomb or rocket that moved from `from` this tick struck
-## something: null, or how it ended {"bomb": it, "id", "launcher", "tick",
-## "share": how far through the tick, "at": where it burst, "way": the way it
-## was going, "truck": the truck it struck, or -1, "vehicle": the vehicle it
-## struck, or -1, "jet" and "part": the jet and part it struck, or -1}.
-## Whichever it touches first along the tick's path counts: the ground or a
-## structure, a truck, a vehicle, or a jet.
-func _bomb_end(bomb: RefCounted, from: Vector3, solid_top: float) -> Variant:
-	var to: Vector3 = bomb.position
-	var hit: float = -1.0
-	if minf(from.y, to.y) <= solid_top:
-		hit = _first_hit(from, to, 0.0)
-	var struck: int = -1
-	var low: float = minf(from.y, to.y)
-	var length: float = from.distance_to(to)
-	for k in trucks.size():
-		var truck: RefCounted = trucks[k]
-		# Quick check: does this tick's path come anywhere near it?
-		if low > truck.position.y + 2.0 * truck.half.y or from.distance_to(truck.centre()) > truck.half.length() + length:
-			continue
-		var t: float = truck.first_hit(from, to)
-		if t >= 0.0 and (hit < 0.0 or t <= hit):
-			hit = t
-			struck = k
-	var struck_vehicle: int = -1
-	for k in vehicles.size():
-		var vehicle: RefCounted = vehicles[k]
-		if bomb.launcher == vehicle_launcher(k):
-			continue
-		# Quick check, allowing for how far the vehicle moved this tick.
-		if from.distance_to(vehicle.centre()) > vehicle.half.length() + length + vehicle.was_position.distance_to(vehicle.position):
-			continue
-		var t: float = vehicle.first_hit(from, to)
-		if t >= 0.0 and (hit < 0.0 or t <= hit):
-			hit = t
-			struck = -1
-			# Low through the front or a side of a vehicle in cover, it bursts
-			# on the earth.
-			struck_vehicle = -1 if vehicle.strikes_earth(from, to, t) else k
-	var on_jet: Vector3 = _jet_strike(bomb, from, to)
-	if on_jet.x >= 0.0 and (hit < 0.0 or on_jet.x <= hit):
-		hit = on_jet.x
-		struck = -1
-		struck_vehicle = -1
-	else:
-		on_jet = Vector3(-1.0, -1.0, -1.0)
-	if hit < 0.0:
-		return null
-	var end: Dictionary = {"bomb": bomb, "id": bomb.id, "launcher": bomb.launcher, "tick": tick, "share": hit,
-		"at": from.lerp(to, hit), "way": (to - from).normalized(), "truck": struck, "vehicle": struck_vehicle,
-		"jet": int(on_jet.y), "part": int(on_jet.z)}
-	end["damage"] = _bomb_blast(bomb, end)
-	return end
-
-
-## Where a bomb's or rocket's path this tick, from `from` to `to`, first meets
-## a jet's hitboxes, with every jet moving as it did this tick (the swept
-## check rounds use, rounds.gd): Vector3(fraction of the tick, jet, part), or
-## (-1, -1, -1). Its own launcher and crashed jets are passed through. Tests
-## swap in controls here.
-func _jet_strike(bomb: RefCounted, from: Vector3, to: Vector3) -> Vector3:
-	var best := Vector3(-1.0, -1.0, -1.0)
-	for j in jets.size():
-		var jet: RefCounted = jets[j]
-		if j == bomb.launcher or jet.crashed:
-			continue
-		var hit: Vector2 = Rounds.hit_on(jet, from, to, _jet_from[j], _jet_from_orientation[j])
-		if hit.x >= 0.0 and (best.x < 0.0 or hit.x < best.x):
-			best = Vector3(hit.x, float(j), hit.y)
-	return best
-
-
-## Supply trucks top up their side's stopped vehicles (resupply.gd). Tests
-## swap in controls here.
-func _resupply() -> void:
-	Resupply.step(self, _resupply_numbers)
-
-
-## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage},
-## "vehicles": {index: damage}, "jets": {index: damage per part}}. Tests swap
-## in controls here.
-func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
-	return BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
 
 
 ## How much light a line from a to b keeps through what's on it: the
@@ -890,8 +697,7 @@ func snapshot() -> PackedFloat64Array:
 	for missile in missiles:
 		missile.write_state(out)
 	out.append(float(next_round_id))
-	rounds.write_state(out)
-	# Stage 9: flares and chaff so replays stay exact
+	out.append_array(rounds.write_state())
 	out.append(float(flares.size()))
 	for f in flares:
 		out.append(f.position.x)
@@ -915,76 +721,87 @@ func snapshot() -> PackedFloat64Array:
 	out.append(float(rockets.size()))
 	for rocket in rockets:
 		rocket.write_state(out)
+	out.append(float(trucks.size()))
 	for truck in trucks:
 		truck.write_state(out)
+	out.append(float(vehicles.size()))
 	for vehicle in vehicles:
 		vehicle.write_state(out)
 	return out
 
 
+## Restores the whole world's state from a snapshot.
 func restore(state: PackedFloat64Array) -> void:
-	tick = int(state[0])
-	var offset: int = 1
+	var i: int = 0
+	tick = int(state[i])
+	i += 1
 	for jet in jets:
-		offset = jet.read_state(state, offset)
-	next_missile_id = int(state[offset])
-	var count: int = int(state[offset + 1])
-	offset += 2
-	missiles = []
-	for k in count:
-		var type: RefCounted = missile_types[int(state[offset + 1])]
-		var missile: RefCounted = (type.body if type.body != null else Missile).new()
-		missile.type = type
-		offset = missile.read_state(state, offset)
+		i = jet.read_state(state, i)
+	next_missile_id = int(state[i])
+	i += 1
+	var missile_count: int = int(state[i])
+	i += 1
+	missiles.clear()
+	for _m in missile_count:
+		var missile: RefCounted = Missile.new()
+		i = missile.read_state(state, i, missile_types)
 		missiles.append(missile)
-	missile_ends.clear()
-	next_round_id = int(state[offset])
-	offset = rounds.read_state(state, offset + 1)
-	# Stage 9: restore flares and chaff
-	var flare_count: int = int(state[offset])
-	offset += 1
-	flares = []
-	for k in flare_count:
-		flares.append({
-			"position": Vector3(state[offset], state[offset+1], state[offset+2]),
-			"heat": state[offset+3],
-			"ticks": int(state[offset+4]),
-			"from_jet": int(state[offset+5])
-		})
-		offset += 6
-	var chaff_count: int = int(state[offset])
-	offset += 1
-	chaff = []
-	for k in chaff_count:
-		chaff.append({
-			"position": Vector3(state[offset], state[offset+1], state[offset+2]),
-			"ticks": int(state[offset+3]),
-			"from_jet": int(state[offset+4])
-		})
-		offset += 5
-	next_bomb_id = int(state[offset])
-	count = int(state[offset + 1])
-	offset += 2
-	bombs = []
-	for k in count:
-		var type: RefCounted = bomb_types[int(state[offset + 1])]
-		var bomb: RefCounted = (type.body if type.body != null else Bomb).new()
-		bomb.type = type
-		offset = bomb.read_state(state, offset)
+	next_round_id = int(state[i])
+	i += 1
+	i = rounds.read_state(state, i)
+	var flare_count: int = int(state[i])
+	i += 1
+	flares.clear()
+	for _f in flare_count:
+		var pos := Vector3(state[i], state[i+1], state[i+2])
+		i += 3
+		var heat: float = state[i]
+		i += 1
+		var ticks: int = int(state[i])
+		i += 1
+		var from_jet: int = int(state[i])
+		i += 1
+		flares.append({"position": pos, "heat": heat, "ticks": ticks, "from_jet": from_jet})
+	var chaff_count: int = int(state[i])
+	i += 1
+	chaff.clear()
+	for _c in chaff_count:
+		var pos := Vector3(state[i], state[i+1], state[i+2])
+		i += 3
+		var ticks: int = int(state[i])
+		i += 1
+		var from_jet: int = int(state[i])
+		i += 1
+		chaff.append({"position": pos, "ticks": ticks, "from_jet": from_jet})
+	next_bomb_id = int(state[i])
+	i += 1
+	var bomb_count: int = int(state[i])
+	i += 1
+	bombs.clear()
+	for _b in bomb_count:
+		var bomb: RefCounted = Bomb.new()
+		i = bomb.read_state(state, i, bomb_types)
 		bombs.append(bomb)
-	bomb_ends.clear()
-	next_rocket_id = int(state[offset])
-	count = int(state[offset + 1])
-	offset += 2
-	rockets = []
-	for k in count:
-		var type: RefCounted = rocket_types[int(state[offset + 1])]
-		var rocket: RefCounted = type.body.new()
-		rocket.type = type
-		offset = rocket.read_state(state, offset)
+	next_rocket_id = int(state[i])
+	i += 1
+	var rocket_count: int = int(state[i])
+	i += 1
+	rockets.clear()
+	for _r in rocket_count:
+		var rocket: RefCounted = Rocket.new()
+		i = rocket.read_state(state, i, rocket_types)
 		rockets.append(rocket)
-	rocket_ends.clear()
-	for truck in trucks:
-		offset = truck.read_state(state, offset)
-	for vehicle in vehicles:
-		offset = vehicle.read_state(state, offset)
+	var truck_count: int = int(state[i])
+	i += 1
+	trucks.clear()
+	for _t in truck_count:
+		var truck: RefCounted = Truck.new()
+		i = truck.read_state(state, i)
+		trucks.append(truck)
+	var vehicle_count: int = int(state[i])
+	i += 1
+	vehicles.clear()
+	for _v in vehicle_count:
+		var vehicle: RefCounted = Vehicle.new()
+		i = vehicle.read_state(state, i)
+		vehicles.append(vehicle)
