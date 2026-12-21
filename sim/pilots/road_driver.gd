@@ -171,7 +171,9 @@ func follow_line(line: Array, vehicle: RefCounted) -> void:
 	_trim = 0.0
 	swerve = 0.0
 	_swerve_until = -INF
-	_wreck_check = 0
+	# Drivers look for wrecks on ticks of their own, by where they start, so
+	# a column's drivers don't all look on the same tick.
+	_wreck_check = 1 + posmod(int(vehicle.ground_x) * 7 + int(vehicle.ground_z) * 13, WRECK_CHECK_TICKS)
 
 
 ## The route's length, m.
