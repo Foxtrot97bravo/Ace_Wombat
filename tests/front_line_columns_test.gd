@@ -1,7 +1,7 @@
 ## Prototype missions, Front Line's columns: vehicles driven by road drivers
 ## (sim/pilots/road_driver.gd), through the same controls a player uses,
 ## keep to the Front Line roads at their speed, slowing for bends; and a
-## battalion marches as a column (sim/pilots/column.gd): scouts out front,
+## wave marches as a column (sim/pilots/column.gd): scouts out front,
 ## the tanks with their anti-air vehicle in the main body, the convoy behind,
 ## the tanks bounding in pairs near contact, and feeling their way once the
 ## scouts are lost.
@@ -26,7 +26,7 @@ const TESTS: Array[String] = [
 ]
 
 const COLUMNS_FILE: String = "res://data/ground/columns.json"
-## The battalion starts bunched on the canyon road, its lead scout this far
+## The wave starts bunched on the canyon road, its lead scout this far
 ## from the beach exit and the rest this far apart behind it, and takes this
 ## long to open out into its march.
 const FORM_AT_M: float = 1500.0
@@ -186,15 +186,15 @@ func test_drivers_keep_to_the_roads() -> Dictionary:
 	}
 
 
-## The Front Line map with a battalion (columns.json) bunched on the canyon
+## The Front Line map with a wave (columns.json) bunched on the canyon
 ## road, formed into a column from a script. Returns [world, column].
-static func _battalion(script: GDScript) -> Array:
+static func _wave(script: GDScript) -> Array:
 	var world: RefCounted = TestWorlds.front_line()
 	var numbers: Dictionary = DataFiles.load_json(COLUMNS_FILE)
 	var points: Array = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP).roads.canyon_road.points
 	var line := RoadDriver.new()
 	line.follow(points, _Spot.new(float(points[0][0]), float(points[0][1])))
-	var kinds: Array = numbers.battalion
+	var kinds: Array = numbers.wave
 	for i in kinds.size():
 		var at: float = FORM_AT_M - i * BUNCHED_M
 		var p: Vector2 = line.point_at(at)
@@ -224,12 +224,12 @@ static func _median(values: Array) -> float:
 	return sorted[sorted.size() / 2] if not sorted.is_empty() else 0.0
 
 
-## One march: forms the battalion and marches it. Returns {"overtakes":
+## One march: forms the wave and marches it. Returns {"overtakes":
 ## ticks with any vehicle ahead of the one in front of it, "off_road",
 ## "gaps": [[wanted, middle value, least]], "body_speed": the main body's
 ## average speed, km/h, "ok"}.
 static func _march_check(script: GDScript) -> Dictionary:
-	var made: Array = _battalion(script)
+	var made: Array = _wave(script)
 	var world: RefCounted = made[0]
 	var column: RefCounted = made[1]
 	var count: int = column.vehicles.size()
@@ -276,7 +276,7 @@ static func _march_check(script: GDScript) -> Dictionary:
 	return out
 
 
-## Columns march in order: a battalion of 2 scout cars, 4 tanks with an
+## Columns march in order: a wave of 2 scout cars, 4 tanks with an
 ## anti-air vehicle among them and 3 supply trucks, started bunched 25 m
 ## apart on the canyon road, opens out into its march: the scouts 600 m
 ## ahead of the main body, the main body 40 m apart, the convoy 300 m back
@@ -294,7 +294,7 @@ func test_columns_march_in_order() -> Dictionary:
 	return {
 		"name": "Columns march in order",
 		"passed": r.ok and not control.ok,
-		"detail": "a battalion of 2 scout cars, 4 tanks with an anti-air vehicle among them and 3 supply trucks, started bunched 25 m apart on the canyon road, opened out into its march in %d s and marched on %d s with %d ticks of any vehicle passing the one in front and %d off the road, the main body at %.1f km/h (march %.0f); each gap behind the one ahead, wanted (middle value, least), m: %s; control: a column keeping no gaps was caught" % [
+		"detail": "a wave of 2 scout cars, 4 tanks with an anti-air vehicle among them and 3 supply trucks, started bunched 25 m apart on the canyon road, opened out into its march in %d s and marched on %d s with %d ticks of any vehicle passing the one in front and %d off the road, the main body at %.1f km/h (march %.0f); each gap behind the one ahead, wanted (middle value, least), m: %s; control: a column keeping no gaps was caught" % [
 			FORM_SECONDS, MARCH_SECONDS, r.overtakes, r.off_road, r.body_speed, 35.0, ", ".join(gaps)],
 	}
 
@@ -341,7 +341,7 @@ static func _pair_watch(column: RefCounted, from_tick: int) -> Array:
 	return [seen, watch]
 
 
-## Tanks bound near contact: three minutes after the battalion forms up, it's
+## Tanks bound near contact: three minutes after the wave forms up, it's
 ## told the enemy is 1,400 m ahead of its lead tank, within the 1,500 m
 ## where its tanks start bounding. The scouts pull off the road and stop,
 ## and for four minutes the tanks bound in pairs: never both tanks of a pair
@@ -356,7 +356,7 @@ func test_tanks_bound_near_contact() -> Dictionary:
 	return {
 		"name": "Tanks bound near contact",
 		"passed": r.ok and not control.ok,
-		"detail": "told of the enemy 1,400 m ahead of its lead tank, the battalion's scouts pulled off %.0f and %.0f m from the road and stopped, and for %d s its tanks bounded in pairs: %d ticks with both tanks of a pair moving; the lead pair's %d bounds %.1f to %.1f m (150), the other pair's %d %.1f to %.1f m, ending closed up behind the anti-air vehicle when short; %d closings up to %.1f to %.1f m behind (40); the anti-air vehicle stayed within %.0f m of a tank and the convoy kept at least %.0f m back (300); control: tanks that never bound moved together for %d ticks and were caught" % [
+		"detail": "told of the enemy 1,400 m ahead of its lead tank, the wave's scouts pulled off %.0f and %.0f m from the road and stopped, and for %d s its tanks bounded in pairs: %d ticks with both tanks of a pair moving; the lead pair's %d bounds %.1f to %.1f m (150), the other pair's %d %.1f to %.1f m, ending closed up behind the anti-air vehicle when short; %d closings up to %.1f to %.1f m behind (40); the anti-air vehicle stayed within %.0f m of a tank and the convoy kept at least %.0f m back (300); control: tanks that never bound moved together for %d ticks and were caught" % [
 			r.scout_off[0], r.scout_off[1], BOUND_SECONDS, r.together, r.lead_bounds.size(), r.lead_bounds.min(),
 			r.lead_bounds.max(), r.bounds.size() - r.lead_bounds.size(), _least_other(r), _most_other(r),
 			r.closes.size(), r.closes.min() if not r.closes.is_empty() else 0.0, r.closes.max() if not r.closes.is_empty() else 0.0,
@@ -369,7 +369,7 @@ func test_tanks_bound_near_contact() -> Dictionary:
 ## "anti_air_reach": the farthest the anti-air vehicle got from a tank,
 ## "convoy_back": the nearest the convoy came to the main body, "ok"}.
 static func _bound_check(script: GDScript) -> Dictionary:
-	var made: Array = _battalion(script)
+	var made: Array = _wave(script)
 	var world: RefCounted = made[0]
 	var column: RefCounted = made[1]
 	_march(world, column, FORM_SECONDS * 120, func(tick: int) -> void: pass)
@@ -418,7 +418,7 @@ static func _bound_check(script: GDScript) -> Dictionary:
 	return out
 
 
-## Without scouts the tanks feel their way: three minutes after the battalion
+## Without scouts the tanks feel their way: three minutes after the wave
 ## forms up, both its scouts are knocked out. For four minutes, from ten
 ## seconds after, the main body never goes faster than its 15 km/h feeling
 ## speed (and the 15% more a vehicle may add to close up on the one ahead),
@@ -436,7 +436,7 @@ func test_without_scouts_the_tanks_feel_their_way() -> Dictionary:
 
 
 static func _feel_check(script: GDScript) -> Dictionary:
-	var made: Array = _battalion(script)
+	var made: Array = _wave(script)
 	var world: RefCounted = made[0]
 	var column: RefCounted = made[1]
 	_march(world, column, FORM_SECONDS * 120, func(tick: int) -> void: pass)
