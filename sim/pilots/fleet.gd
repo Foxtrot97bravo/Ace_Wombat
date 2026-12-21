@@ -201,6 +201,7 @@ func look(world: RefCounted, view: Object = null) -> void:
 				var seen: Dictionary = shown[key].seen.duplicate()
 				seen.in_sight = true
 				seen.spotted = true
+				seen.shown = true
 				crew.sight.contacts[key] = seen
 
 
@@ -208,6 +209,16 @@ func look(world: RefCounted, view: Object = null) -> void:
 ## troops who fire on it see it) until a tick.
 func show(key: String, seen: Dictionary, until: int) -> void:
 	shown[key] = {"seen": seen, "until": until}
+
+
+## Shows them a target no more: they keep it in sight only if they see it
+## themselves.
+func unshow(key: String) -> void:
+	shown.erase(key)
+	for k in crews:
+		var own: Variant = crews[k].sight.contacts.get(key)
+		if own != null and own.get("shown", false):
+			own.in_sight = false
 
 
 ## A crew for every armed ship of its afloat that has none yet: eyes on its
