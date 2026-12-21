@@ -2,3 +2,10 @@
 reports/tmp/
 *.tmp
 reports/visual.json
+native/.sconsign*.dblite
+native/src/*.os
+native/src/*.o
+native/src/*.obj
+native/bin/*.exp
+native/bin/*.lib
+native/bin/*.a
