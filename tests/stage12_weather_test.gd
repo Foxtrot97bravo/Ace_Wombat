@@ -496,8 +496,9 @@ static func _span(lo: float, hi: float, places: int) -> String:
 # --- Heat-seeker range inside storm cloud ---
 
 ## Clear air: a heat-seeker locks a jet at 8 km.
-## Full storm cell between them: locks at about 4 km (45–55%).
-## Control (vapor_blind_world) ignores cloud and locks at 8 km inside the storm; it is caught.
+## A storm on that line cuts the lock to about 4 km (45–55%). A full cell is
+## opaque, so this one is a narrow tower: enough cloud to halve the reach.
+## Control (vapor_blind_world) ignores cloud and locks at 8 km inside the storm.
 func test_vapor_range() -> Dictionary:
 	var clear: float = _lock_range(null, false)
 	var storm: float = _lock_range(null, true)
@@ -507,26 +508,31 @@ func test_vapor_range() -> Dictionary:
 	return {
 		"name": "Heat-seeker range inside storm cloud",
 		"passed": ok,
-		"detail": "clear air locks at %.1f km; full storm locks at %.1f km (%.0f%%); control locks at %.1f km inside the storm and was %s" % [
+		"detail": "clear air locks at %.1f km; the storm locks at %.1f km (%.0f%%); control locks at %.1f km inside the storm and was %s" % [
 			clear / 1000.0, storm / 1000.0, 100.0 * storm_ratio, control / 1000.0,
 			"caught" if control >= 7500.0 else "NOT caught"],
 	}
 
 
 ## Returns the farthest range (m) at which a heat-seeker still acquires the target.
-## storm=true places a full storm cell on the line between them.
+## storm=true places a narrow storm on the line between them.
 static func _lock_range(world_script: GDScript, storm: bool) -> float:
 	var world: RefCounted = world_script.new() if world_script != null else SimWorld.new()
 	world.terrain.make_flat(0.0)
 	if storm:
+		# 18 m radius at the target end of every shot. The chord is about 36 m
+		# of storm cloud, which cuts a 12 km heat-seeker to just under 5 km:
+		# 4 km still locks, 6 km does not.
 		var weather: Dictionary = {
-			"wind": {"layers": []},
+			"layers": [],
 			"features": [{
-				"kind": "storm",
-				"centre": [4000.0, 0.0],
-				"radius": 3000.0,
-				"top": 8000.0,
-				"visibility": 200.0,
+				"type": "storm_cell",
+				"name": "seeker storm",
+				"centre_m": [7500.0, 0.0],
+				"radius_m": 18.0,
+				"base_m": 2000.0,
+				"top_m": 5000.0,
+				"drift_m_s": [0.0, 0.0, 0.0],
 			}],
 		}
 		world.wind.configure_weather(weather)
@@ -542,7 +548,7 @@ static func _lock_range(world_script: GDScript, storm: bool) -> float:
 		var missile: RefCounted = world.launch_missile(type_index, -1, Vector3(8000.0 - range_m, 3000.0, 0.0), Vector3(200.0, 0.0, 0.0), Vector3.RIGHT)
 		missile.target = -1
 		missile.lock_lost = false
-		world._step_missiles()
+		world.step([])
 		if missile.target >= 0:
 			best = range_m
 	return best
