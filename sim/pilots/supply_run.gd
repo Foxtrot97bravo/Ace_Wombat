@@ -4,8 +4,9 @@
 ## patrol boats keeping station around it by their helmsmen. If it gets
 ## through, coming to a stop at the lane's end, it brings the carrier side
 ## its reinforcements, tickets. It unloads there, then sails back out with
-## its escorts, turning away from the beach first, to wait offshore_m out to
-## sea beyond the lane's start, where the next run leaves reload_s later.
+## its escorts, first turning about to the side clear of land, to wait
+## offshore_m out to sea beyond the lane's start, where the next run leaves
+## reload_s later.
 ## A supply ship that's sunk brings nothing: its escorts stay by the wreck
 ## until the next run, reload_s later, brings a new one, and new escorts for
 ## any that were sunk. Each run leaves only once its escorts have formed up
@@ -170,7 +171,7 @@ func update(world: RefCounted) -> int:
 		Run.UNLOADING:
 			unload_left -= 1
 			if unload_left <= 0:
-				ship_helm.sail_route(_route_out(supply), supply)
+				ship_helm.sail_route(_route_out(world, supply), supply)
 				doing = Run.SAILING_OUT
 		Run.SAILING_OUT:
 			if _stopped_at(supply, offshore_point()):
@@ -179,18 +180,43 @@ func update(world: RefCounted) -> int:
 	return 0
 
 
-## Its way back out: first a tactical diameter out to whichever side is away
-## from the beach, then back along the lane to wait offshore.
-func _route_out(supply: RefCounted) -> Array:
+## Its way back out: first a tactical diameter out to one side, to turn
+## about, then back along the lane to wait offshore. It turns to the side
+## where the water is clear of land all around its turn, out to its farthest
+## escort's station either side; if both are, the side away from the beach.
+func _route_out(world: RefCounted, supply: RefCounted) -> Array:
 	var here := Vector2(supply.ground_x, supply.ground_z)
-	var right := Vector2(cos(supply.heading), sin(supply.heading)) * 2.0 * float(supply.turn_radius)
-	var turn: Vector2 = here + right if (here + right).distance_to(beach_at) > (here - right).distance_to(beach_at) else here - right
+	var radius: float = float(supply.turn_radius)
+	var right := Vector2(cos(supply.heading), sin(supply.heading))
+	var reach: float = 0.0
+	for station in numbers.sea_wave:
+		reach = maxf(reach, Vector2(float(station[1]), float(station[2])).length())
+	var right_clear: bool = clear_turn(world, here + right * radius, radius, reach)
+	var left_clear: bool = clear_turn(world, here - right * radius, radius, reach)
+	var side_way: Vector2 = right
+	if left_clear and not right_clear:
+		side_way = -right
+	elif left_clear == right_clear and (here - right * 2.0 * radius).distance_to(beach_at) > (here + right * 2.0 * radius).distance_to(beach_at):
+		side_way = -right
+	var turn: Vector2 = here + side_way * 2.0 * radius
 	var route: Array = [[here.x, here.y], [turn.x, turn.y]]
 	for i in range(lane.size() - 2, -1, -1):
 		route.append(lane[i])
 	var off: Vector2 = offshore_point()
 	route.append([off.x, off.y])
 	return route
+
+
+## Whether there's no land around a turning circle about `centre`, from
+## `reach` inside its radius to `reach` outside it (looked at every 15°).
+static func clear_turn(world: RefCounted, centre: Vector2, radius: float, reach: float) -> bool:
+	for k in 24:
+		var way: Vector2 = Vector2.from_angle(k * TAU / 24.0)
+		for r in [maxf(radius - reach, 0.0), radius, radius + reach]:
+			var p: Vector2 = centre + way * r
+			if world.terrain.height_at(p.x, p.y) > 0.0:
+				return false
+	return true
 
 
 ## Works out this tick's controls for its supply ship and escorts, into
