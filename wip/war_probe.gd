@@ -96,8 +96,7 @@ func _initialize() -> void:
 			base.update(world)
 		drives.resize(world.vehicles.size())
 		t[1] = Time.get_ticks_usec()
-		for base in bases:
-			base.look(world)
+		BaseCommand.look_all(world, bases)
 		t[2] = Time.get_ticks_usec()
 		for base in bases:
 			base.control(drives)
