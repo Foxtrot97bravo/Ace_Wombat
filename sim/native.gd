@@ -29,3 +29,9 @@ static func terrain_walker() -> Object:
 ## or in a build of it from before it had one.
 static func rounds_stepper() -> Object:
 	return ClassDB.instantiate("RoundsStepper") if loaded() and ClassDB.class_exists("RoundsStepper") else null
+
+
+## A native looker for crews' looks (sight.gd), or null without the module or
+## in a build of it from before it had one.
+static func sight_looker() -> Object:
+	return ClassDB.instantiate("SightLooker") if loaded() and ClassDB.class_exists("SightLooker") else null
