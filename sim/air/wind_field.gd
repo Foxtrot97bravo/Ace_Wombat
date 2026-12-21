@@ -10,12 +10,16 @@
 ## airspeed, the jet's velocity minus the wind here. Nothing here runs on a
 ## timer: features drift with the wind, and what the air does at a point
 ## depends only on where that point is in the drifting weather.
+##
+## Smoke from burning wrecks (smoke.gd) hangs in the air too: it hides what's
+## behind it as cloud does, but stirs no air.
 extends RefCounted
 
 const DataFiles = preload("res://sim/data_files.gd")
 const Turbulence = preload("res://sim/air/turbulence.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
 const CloudBank = preload("res://sim/air/cloud_bank.gd")
+const Smoke = preload("res://sim/air/smoke.gd")
 
 ## The kinds of weather and their numbers.
 const TYPES_FILE: String = "res://data/weather/weather_types.json"
@@ -27,6 +31,8 @@ var features: Array = []
 ## How far you can see in clear air, m.
 var clear_visibility: float = 40000.0
 var turbulence: RefCounted = Turbulence.new()
+## The burning wrecks' smoke.
+var smoke: RefCounted = Smoke.new()
 var _altitudes := PackedFloat64Array()
 var _winds := PackedVector3Array()
 
@@ -106,9 +112,15 @@ func visibility_at(position: Vector3, tick: int) -> float:
 	return seen
 
 
-## How much of a sight line gets through the cloud on it: 1 in clear air,
-## falling as e^-depth through cloud (about 2% across one visibility's worth).
+## How much of a sight line gets through the cloud and the smoke on it: 1 in
+## clear air, falling as e^-depth through each (about 2% across one
+## visibility's worth).
 func sight(from: Vector3, to: Vector3, tick: int) -> float:
+	return cloud_sight(from, to, tick) * smoke.through(from, to, tick)
+
+
+## How much of a sight line gets through the cloud on it alone.
+func cloud_sight(from: Vector3, to: Vector3, tick: int) -> float:
 	var depth: float = 0.0
 	for feature in features:
 		depth += feature.optical_depth(from, to, tick)
