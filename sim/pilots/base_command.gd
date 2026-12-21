@@ -22,7 +22,8 @@
 ## marching order along the line on the sand where they come ashore, formed
 ## into a column bound along it and up the beach to the road it was sent
 ## down. A wave at sea counts as on its road. A supply ship of its fleet that
-## gets through adds its tickets to its side's pile (supply_run.gd).
+## gets through adds its tickets to its side's pile (supply_run.gd). Its
+## troops show its fleet's ships the targets they fire on (show_targets).
 ##
 ## Not yet in the world's state: a replay or rewind of a match needs the
 ## world to make the same waves at the same ticks (Bases and the win).
@@ -223,6 +224,37 @@ static func look_all(world: RefCounted, bases: Array) -> void:
 			column.look(world)
 			for sight in column.sights:
 				sight.view = null
+		if base.fleet != null:
+			base.show_targets(world)
+			base.fleet.look(world, view)
+
+
+## Its troops show its fleet's ships a target by firing on it: an enemy
+## vehicle that fire from one of its columns' guns lands within show_m of,
+## and that the crew who fired has spotted and in sight, is shown to the
+## ships (fleet.gd) as that crew sees it, for show_s.
+func show_targets(world: RefCounted) -> void:
+	var landings: Array = Sight.landings_of(world)
+	if landings.is_empty() or not sight_numbers.has("show_m"):
+		return
+	var crews: Dictionary = {}
+	for landing in landings:
+		if landing[5] != side or landing[4] != "vehicle":
+			continue
+		if crews.is_empty():
+			for column in columns:
+				for i in column.vehicles.size():
+					crews[column.vehicles[i]] = column.sights[i]
+		var k: int = int(String(landing[3]).get_slice(" ", 1))
+		var crew: Variant = crews.get(world.vehicles[k]) if k >= 0 and k < world.vehicles.size() else null
+		if crew == null:
+			continue
+		var at: Vector3 = landing[2]
+		for key in crew.contacts:
+			var seen: Dictionary = crew.contacts[key]
+			if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) \
+					and Vector3(seen.at).distance_to(at) <= float(sight_numbers.show_m):
+				fleet.show(key, seen, world.tick + roundi(float(sight_numbers.show_s) * SimConstants.TICK_RATE))
 
 
 ## Every wave's controls for this tick, into `drives` at their
