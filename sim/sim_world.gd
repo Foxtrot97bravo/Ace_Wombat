@@ -236,13 +236,17 @@ func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -
 ## Adds a ship of a kind (res://data/naval/ships.json) on the water at a point,
 ## facing a heading, on a side. A ship is a vehicle that sails (ship.gd): it's
 ## in vehicles, takes its controls as they do, and is struck, seen and hit as
-## they are. Returns its place in vehicles.
+## they are. A kind with a gun has it, as a ground vehicle does. Returns its
+## place in vehicles.
 func add_ship(kind: String, x: float, z: float, heading: float, side: int = -1) -> int:
 	if _ship_catalog.is_empty():
 		_ship_catalog = DataFiles.load_json(SHIPS_FILE)
 	assert(_ship_catalog.has(kind), "No ship '%s' in %s" % [kind, SHIPS_FILE])
 	var ship: RefCounted = Ship.new().configure(kind, _ship_catalog[kind])
 	ship.place(self, x, z, heading)
+	if _ship_catalog[kind].has("gun"):
+		var gun: Dictionary = _ship_catalog[kind].gun
+		ship.arm(gun, shell_type_index(gun.shell) if gun.has("shell") else vehicle_gun_type_index(kind, gun.rounds))
 	vehicles.append(ship)
 	vehicle_sides.append(side)
 	_flat_inputs.resize(input_width())
