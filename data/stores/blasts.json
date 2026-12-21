@@ -1,10 +1,11 @@
 {
-	"note": "What a bomb's or rocket's blast hands out, by how far a truck or a jet part is from where it burst: game numbers (drafts; the True Star has none yet). A truck or part it strikes takes the direct hit. Within full_within_m of the burst everything takes the full blast; past that the damage falls off in a straight line to nothing at edge_m. A bomb's blast spreads up and out from where it landed: up into the air it reaches up_share as far as it does along the ground. A rocket's is thrown forward along its path: behind the way it was flying it reaches back_share as far as ahead. Truck strength is in data/ground/trucks.json; jet part strengths are in the airframe data.",
+	"note": "What a bomb's or rocket's blast hands out, by how far a truck or a jet part is from where it burst: game numbers (drafts; the True Star has none yet). A truck or part it strikes takes the direct hit. Within full_within_m of the burst everything takes the full blast; past that the damage falls off in a straight line to nothing at edge_m. A bomb's blast spreads up and out from where it landed: up into the air it reaches up_share as far as it does along the ground. A rocket's is thrown forward along its path: behind the way it was flying it reaches back_share as far as ahead. A burst on open ground, a road or sand leaves a crater crater_m wide that stays for the match (sim/world/craters.gd; placeholders until Kish decides: a contact burst digs less than the 15 m a buried 2,000 lb bomb does). Truck strength is in data/ground/trucks.json; jet part strengths are in the airframe data.",
 	"heavy_bomb": {
 		"direct_hit": 1000,
 		"full_within_m": 12.0,
 		"full": 150,
 		"edge_m": 30.0,
+		"crater_m": 12.0,
 		"up_share": 0.5
 	},
 	"rocket": {
@@ -12,6 +13,7 @@
 		"full_within_m": 3.0,
 		"full": 120,
 		"edge_m": 8.0,
+		"crater_m": 1.5,
 		"back_share": 0.5
 	}
 }
