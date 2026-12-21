@@ -40,6 +40,10 @@ const CATCH_UP_SHARE: float = 0.15
 ## With the point it aims at behind it (a route that now runs back the way it
 ## came), it turns about, hard over and no faster than this, m/s.
 const TURN_ABOUT_SPEED: float = 4.0
+## nearest_along's grid over the route's segments: its cells' size, m, and
+## how many rings of cells it searches before falling back to every segment.
+const GRID_CELL_M: float = 250.0
+const GRID_RINGS: int = 24
 
 var drive := DriveInput.new()
 ## The speed it drives at, m/s, when nothing slows it.
@@ -69,6 +73,9 @@ var _along := PackedFloat64Array()
 var along: float = 0.0
 var _trim: float = 0.0
 var _segment: int = 0
+## The route's segments by grid cell (Vector2i -> PackedInt32Array), built the
+## first time nearest_along is asked after the route was set.
+var _grid: Dictionary = {}
 
 
 ## Sets the route from [x, z] points, and finds where along it a vehicle is.
@@ -97,6 +104,7 @@ static func line_of(points: Array) -> Array:
 func follow_line(line: Array, vehicle: RefCounted) -> void:
 	route = line[0]
 	_along = line[1]
+	_grid = {}
 	_segment = 0
 	along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
 	_trim = 0.0
@@ -254,6 +262,61 @@ func _project(p: Vector2, first: int, last: int) -> float:
 			best_along = _along[i] + ab.length() * t
 			_segment = i
 	return best_along
+
+
+## Where along the route a point lies, projected on its nearest segment:
+## the same answer as projecting it on every segment (the first of any that
+## tie), found through a grid of the segments, ring by ring of cells outward
+## until nothing farther can be nearer.
+func nearest_along(p: Vector2) -> float:
+	if route.size() < 2:
+		return along
+	if _grid.is_empty():
+		_build_grid()
+	var home := Vector2i(floori(p.x / GRID_CELL_M), floori(p.y / GRID_CELL_M))
+	var best: float = INF
+	var best_i: int = -1
+	var best_t: float = 0.0
+	for ring in GRID_RINGS + 1:
+		for cx in range(home.x - ring, home.x + ring + 1):
+			for cz in range(home.y - ring, home.y + ring + 1):
+				if maxi(absi(cx - home.x), absi(cz - home.y)) != ring:
+					continue
+				var cell: Variant = _grid.get(Vector2i(cx, cz))
+				if cell == null:
+					continue
+				for i in cell:
+					var a: Vector2 = route[i]
+					var ab: Vector2 = route[i + 1] - a
+					var t: float = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+					var d: float = (a + ab * t).distance_squared_to(p)
+					if d < best or (d == best and i < best_i):
+						best = d
+						best_i = i
+						best_t = t
+		# Every segment not yet seen is at least this many rings of cells away.
+		var reach: float = ring * GRID_CELL_M
+		if best_i >= 0 and best < reach * reach:
+			break
+	if best_i < 0 or best > float(GRID_RINGS * GRID_CELL_M) * float(GRID_RINGS * GRID_CELL_M):
+		return _project(p, 0, route.size() - 1)
+	_segment = best_i
+	return _along[best_i] + (route[best_i + 1] - route[best_i]).length() * best_t
+
+
+func _build_grid() -> void:
+	_grid = {}
+	for i in route.size() - 1:
+		var a: Vector2 = route[i]
+		var b: Vector2 = route[i + 1]
+		for cx in range(floori(minf(a.x, b.x) / GRID_CELL_M), floori(maxf(a.x, b.x) / GRID_CELL_M) + 1):
+			for cz in range(floori(minf(a.y, b.y) / GRID_CELL_M), floori(maxf(a.y, b.y) / GRID_CELL_M) + 1):
+				var key := Vector2i(cx, cz)
+				if not _grid.has(key):
+					_grid[key] = PackedInt32Array()
+				var list: PackedInt32Array = _grid[key]
+				list.append(i)
+				_grid[key] = list
 
 
 ## The segment a distance along the route lies on.
