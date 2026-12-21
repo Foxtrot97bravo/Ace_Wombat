@@ -1,0 +1,12 @@
+{
+	"note": "Where each side's sites stand on each map (Prototype missions: Front Line, sim/pilots/defenses.gd), each [kind (sites.json), x, z, heading in degrees clockwise from north], all drafts. The land side holds the airbase and the landing beach: the airbase's core buildings stand east of the runway, its own anti-air close around it at the runway's ends and sides, and its radar beside them (the True Star: each base is the core, the airbase with its own anti-air close around it); the beach is defended ground, with coastal guns on the sand above it, looking out to sea, and anti-air at the beach exit. Every site stands off the roads, on ground level enough to build on. The carrier side's defenses are its ships (fleet.json).",
+	"front_line": {
+		"airbase": {
+			"core": [["hangar", 8800.0, -400.0, 0.0], ["hangar", 8800.0, 0.0, 0.0], ["hangar", 8800.0, 400.0, 0.0], ["tower", 8650.0, 700.0, 0.0], ["fuel_depot", 8950.0, 900.0, 0.0]],
+			"sites": [["anti_air_site", 8500.0, -1600.0, 0.0], ["anti_air_site", 8500.0, 1600.0, 0.0], ["anti_air_site", 7900.0, 0.0, 0.0], ["anti_air_site", 9300.0, 0.0, 0.0], ["radar", 9000.0, -800.0, 0.0]]
+		},
+		"beach": {
+			"sites": [["coastal_gun", -8900.0, 900.0, -90.0], ["coastal_gun", -8900.0, 2100.0, -90.0], ["anti_air_site", -8700.0, 1300.0, 0.0], ["anti_air_site", -8700.0, 1700.0, 0.0]]
+		}
+	}
+}
