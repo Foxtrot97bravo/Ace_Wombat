@@ -14,6 +14,9 @@ const BUCKET: float = 100.0
 
 var has_roads: bool = false
 var has_sand: bool = false
+## Counts each configure, so what's worked out from the roads and sand
+## elsewhere (structures.gd's native surfaces) knows when to redo it.
+var version: int = 0
 
 ## Per segment: x0, z0, x1, z1, half width.
 var _segments := PackedFloat64Array()
@@ -26,6 +29,7 @@ var _sand: Array = []
 ## Reads "roads" ({name: {"width_m", "points": [[x, z], ...]}}) and "sand"
 ## ([{"z0", "dz", "from_x": [...], "to_x": [...]}]) from a map's data.
 func configure(data: Dictionary) -> void:
+	version += 1
 	_segments = PackedFloat64Array()
 	_buckets = {}
 	_sand = []
