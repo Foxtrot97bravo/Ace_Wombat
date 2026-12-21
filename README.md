@@ -40,7 +40,8 @@ back to centre); Esc frees the mouse.
 
 A fight starts you 5 km nose to nose with a Stage 15 AI pilot at 3,000 m,
 south-east of the airfield. It flies the same jet through the same controls
-and knows only what its own senses tell it; when it shoots you down, its
+and knows only what its own senses tell it. It fires its missiles and drops
+flares and chaff with the same buttons you use. When it shoots you down, its
 killcam plays like any other. R flies the same fight again.
 
 - **Export a Windows build:** in Godot, install the export templates once
