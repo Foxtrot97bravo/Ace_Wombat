@@ -19,6 +19,8 @@ env.Append(CPPPATH=["src/"])
 env.Append(CCFLAGS=["-ffp-contract=off", "-fno-fast-math"])
 
 sources = Glob("src/*.cpp")
-# SCons adds the "lib" before it and the platform's ending after it.
-library = env.SharedLibrary("bin/ace_wombat_native.{}.{}".format(env["platform"], env["arch"]), source=sources)
+# SCons adds the "lib" before it; the platform's ending (.so, .dll) is given,
+# since the dot before the arch would otherwise pass for one.
+library = env.SharedLibrary(
+    "bin/ace_wombat_native.{}.{}{}".format(env["platform"], env["arch"], env["SHLIBSUFFIX"]), source=sources)
 Default(library)
