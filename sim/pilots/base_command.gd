@@ -25,6 +25,10 @@
 ## gets through adds its tickets to its side's pile (supply_run.gd). Its
 ## troops show its fleet's ships the targets they fire on (show_targets).
 ##
+## A base with defenses (defenses.gd) has its sites' crews look out and lay
+## their guns along with its waves. It has fallen once its core is gone: the
+## airbase's core buildings all wrecked, or the carrier sunk.
+##
 ## Not yet in the world's state: a replay or rewind of a match needs the
 ## world to make the same waves at the same ticks (Bases and the win).
 extends RefCounted
@@ -59,6 +63,9 @@ var tickets: int = -1
 var column_script: GDScript = Column
 ## Its fleet, if its waves go by sea (fleet.gd), or null.
 var fleet: RefCounted = null
+## Its defenses, the sites it holds and its core buildings (defenses.gd), or
+## null.
+var defenses: RefCounted = null
 
 
 ## Takes command of a base in the wave numbers, on a map (its roads), with
@@ -227,6 +234,8 @@ static func look_all(world: RefCounted, bases: Array) -> void:
 		if base.fleet != null:
 			base.show_targets(world)
 			base.fleet.look(world, view)
+		if base.defenses != null:
+			base.defenses.look(world, view)
 
 
 ## Its troops show its fleet's ships a target by firing on it: an enemy
@@ -290,3 +299,13 @@ func control(drives: Array) -> void:
 		var places: Array = indices[c]
 		for i in out.size():
 			drives[places[i]] = out[i]
+	if defenses != null:
+		defenses.control(drives)
+
+
+## Whether its base has fallen: the airbase once every core building is
+## wrecked (defenses.gd), the carrier once it's sunk.
+func fallen(world: RefCounted) -> bool:
+	if defenses != null and defenses.fallen(world):
+		return true
+	return fleet != null and fleet.carrier >= 0 and world.vehicles[fleet.carrier].wrecked
