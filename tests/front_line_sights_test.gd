@@ -344,16 +344,16 @@ static func _encounter(script: GDScript, sight_script: GDScript, index: int, rng
 	var world: RefCounted = TestWorlds.front_line()
 	var march: Dictionary = DataFiles.load_json(ColumnsTest.COLUMNS_FILE)
 	march = march.duplicate()
-	march.battalion = ["scout_car", "scout_car", "tank", "tank"]
+	march.wave = ["scout_car", "scout_car", "tank", "tank"]
 	var numbers: Dictionary = _numbers()
 	var points: Array = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP).roads.canyon_road.points
 	var line := RoadDriver.new()
 	line.follow(points, ColumnsTest._Spot.new(float(points[0][0]), float(points[0][1])))
 	var start: float = rng.randf_range(1500.0, line.length() - 4000.0)
-	for i in march.battalion.size():
+	for i in march.wave.size():
 		var at: float = start - i * 60.0
 		var p: Vector2 = line.point_at(at)
-		world.add_vehicle(march.battalion[i], p.x, p.y, line.heading_at(at), 0)
+		world.add_vehicle(march.wave[i], p.x, p.y, line.heading_at(at), 0)
 	# The enemy: 1.5 to 3.5 km on along the road, on it or up to 600 m off it.
 	var ahead: float = start + rng.randf_range(1500.0, 3500.0)
 	var on: Vector2 = line.point_at(ahead)
@@ -362,12 +362,12 @@ static func _encounter(script: GDScript, sight_script: GDScript, index: int, rng
 	var enemy_at: Vector2 = on + Vector2(cos(h), sin(h)) * side_off
 	world.add_vehicle("tank", enemy_at.x, enemy_at.y, h + PI, 1)
 	var column: RefCounted = script.new()
-	column.form(world.vehicles.slice(0, march.battalion.size()), points, march, numbers, 0)
+	column.form(world.vehicles.slice(0, march.wave.size()), points, march, numbers, 0)
 	for i in column.sights.size():
 		column.sights[i] = sight_script.new().configure(column.vehicles[i].id, numbers)
 	var stage1: RefCounted = Stage1Test.new()
 	var rate: float = 1.0 + stage1._steepest_slope(world.terrain)
-	var enemy: RefCounted = world.vehicles[march.battalion.size()]
+	var enemy: RefCounted = world.vehicles[march.wave.size()]
 	var out: Dictionary = {"seen_tick": -1, "known_tick": -1}
 	for tick in ENCOUNTER_SECONDS * 120:
 		if tick % Sight.LOOK_TICKS == 0 and out.seen_tick < 0:
