@@ -5,6 +5,7 @@
 #include <godot_cpp/core/defs.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "ground_surfaces.h"
 #include "rounds_stepper.h"
 #include "sight_looker.h"
 #include "terrain_walker.h"
@@ -18,6 +19,7 @@ static void initialize_ace_wombat_native(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(TerrainWalker);
 	GDREGISTER_CLASS(RoundsStepper);
 	GDREGISTER_CLASS(SightLooker);
+	GDREGISTER_CLASS(GroundSurfaces);
 }
 
 static void uninitialize_ace_wombat_native(ModuleInitializationLevel p_level) {
