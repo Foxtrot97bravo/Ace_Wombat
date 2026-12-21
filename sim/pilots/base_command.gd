@@ -3,7 +3,12 @@
 ## while it has fewer than a few there (res://data/ground/waves.json). Each
 ## wave is formed at the start of its road in marching order and becomes a
 ## column (column.gd) with its crews' sights, its hope and its gunners. Waves
-## due together leave one a tick, in route order. Its
+## due together leave one a tick, in route order.
+##
+## Its side's tickets are one pile (waves.json): a wave costs one per vehicle
+## as it leaves, and a pilot's respawn costs respawn_tickets (spend). Without
+## enough for a wave, none leaves; without enough for a respawn, its pilots
+## can't come back. Repairing and rearming cost nothing. Its
 ## side's troops get better as the war goes: every so often the waves it
 ## sends come a level up, their crews spotting sooner and seeing farther.
 ##
@@ -38,6 +43,8 @@ var times_due: int = 0
 var next_tick: int = 0
 ## Waves due but not yet sent: [route, level], in order.
 var _due: Array = []
+## Its side's tickets left, or -1 for a base with no pile (it pays nothing).
+var tickets: int = -1
 ## A script for its columns, for tests.
 var column_script: GDScript = Column
 
@@ -52,6 +59,7 @@ func configure(base: String, wave_numbers: Dictionary, map: Dictionary, march_nu
 	hope_numbers = hope
 	var orders: Dictionary = numbers.bases[base]
 	side = int(orders.side)
+	tickets = int(orders.get("tickets", -1))
 	routes = []
 	for route in orders.routes:
 		var points: Array = map.roads[route.road].points.duplicate()
@@ -78,10 +86,32 @@ func update(world: RefCounted) -> void:
 				_due.append([r, level])
 		times_due += 1
 		next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
-	# One wave a tick leaves, so sending never stalls a tick.
+	# One wave a tick leaves, so sending never stalls a tick, if its side can
+	# pay for it.
 	if not _due.is_empty():
 		var send: Array = _due.pop_front()
-		_send(world, send[0], send[1])
+		if spend(wave_cost()):
+			_send(world, send[0], send[1])
+
+
+## What a wave costs: one ticket per vehicle.
+func wave_cost() -> int:
+	return march.wave.size()
+
+
+## Pays from its side's tickets, if there are enough. Returns whether it paid.
+func spend(amount: int) -> bool:
+	if tickets < 0:
+		return true
+	if tickets < amount:
+		return false
+	tickets -= amount
+	return true
+
+
+## Whether its side's pilots can respawn: it has the tickets for one.
+func can_respawn() -> bool:
+	return tickets < 0 or tickets >= int(numbers.get("respawn_tickets", 0))
 
 
 ## How many of its waves on route r still have anyone alive.
