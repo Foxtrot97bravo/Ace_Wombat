@@ -1,5 +1,5 @@
 {
-	"note": "The carrier side's ships at sea (Prototype missions: Front Line), all drafts. The carrier group: the carrier holds its spot where the map puts it (Kish, December 2026), with its escorts in an inner and an outer ring and a picket out ahead toward the enemy, each a kind of ship (ships.json) and its station, metres to the carrier's right and ahead of it, laid out to fit the map's carrier waters and keep clear of the shore. The escorts take their stations at the cruising speed, knots. Landings: the carrier side's waves go ashore in landing craft, as many as they need (each carries its kind's load, ships.json). The landing beach is cut into lanes lane_m apart, and the craft wait at berths berth_m apart in a line across from it, berths_right_m to the carrier's right, beyond its inner ring. A wave takes a block of free lanes side by side, the block nearest the beach exit, or waits aboard until one is free; its craft, the ones waiting nearest its lanes or new ones, each take the lane across from it, so their tracks don't cross. They run in at cruise_kn to off_beach_m off the waterline, then up their lanes for a point inland_m past it, so they run up onto the beach. Once every craft of a wave has beached or sunk, the vehicles of those that beached come ashore in a line along the beach in front of them, ashore_m up from where the sand is dry (where a vehicle doesn't flood); those of a sunk craft are lost with it. The craft back off for back_off_s, which frees their lanes, and sail back to their berths between the lanes, clear of craft running in.",
+	"note": "The carrier side's ships at sea (Prototype missions: Front Line), all drafts. The carrier group: the carrier holds its spot where the map puts it (Kish, December 2026), with its escorts in an inner and an outer ring and a picket out ahead toward the enemy, each a kind of ship (ships.json) and its station, metres to the carrier's right and ahead of it, laid out to fit the map's carrier waters and keep clear of the shore. The escorts take their stations at the cruising speed, knots. Landings: the carrier side's waves go ashore in landing craft, as many as they need (each carries its kind's load, ships.json). The landing beach is cut into lanes lane_m apart, and the craft wait at berths berth_m apart in a line across from it, berths_right_m to the carrier's right, beyond its inner ring. A wave takes a block of free lanes side by side, the block nearest the beach exit, or waits aboard until one is free; its craft, the ones waiting nearest its lanes or new ones, each take the lane across from it, so their tracks don't cross. They run in at cruise_kn to off_beach_m off the waterline, then up their lanes for a point inland_m past it, so they run up onto the beach. Once every craft of a wave has beached or sunk, the vehicles of those that beached come ashore in a line along the beach in front of them, ashore_m up from where the sand is dry (where a vehicle doesn't flood); those of a sunk craft are lost with it. The craft back off for back_off_s, which frees their lanes, and sail back to their berths between the lanes, clear of craft running in. Supply runs: the supply ship (ship) sails the map's supply lane in at cruise_kn with the sea wave, a destroyer ahead and patrol boats on its beams, each a kind of ship and its station (metres right and ahead of the supply ship), keeping station at up to escort_kn. If it gets through, stopping at the lane's end, it brings the carrier side tickets (Kish, December 2026, the number a draft), unloads for unload_s and sails back out to wait offshore_m beyond the lane's start; the next run leaves reload_s after it gets back or is sunk, the first first_s into the war, once its escorts have formed up. One convoy runs at a time.",
 	"carrier_group": {
 		"carrier": "carrier",
 		"inner_ring": [["destroyer", 1500.0, 0.0], ["destroyer", -1500.0, 0.0]],
@@ -17,5 +17,16 @@
 		"ashore_m": 25.0,
 		"back_off_s": 40.0,
 		"cruise_kn": 22.0
+	},
+	"supply_run": {
+		"ship": "supply_ship",
+		"sea_wave": [["destroyer", 0.0, 1000.0], ["patrol_boat", 600.0, 0.0], ["patrol_boat", -600.0, 0.0]],
+		"cruise_kn": 16.0,
+		"escort_kn": 25.0,
+		"first_s": 0.0,
+		"tickets": 40,
+		"unload_s": 120.0,
+		"reload_s": 300.0,
+		"offshore_m": 2000.0
 	}
 }
