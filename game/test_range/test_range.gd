@@ -248,6 +248,11 @@ var _tracer_lines: ImmediateMesh
 var _tracer_material: StandardMaterial3D
 var _pipper: Control
 var _flight_hud: Control
+## How fast the sim runs against real time, measured every half second: below
+## 10 frames a second the sim falls into slow motion.
+var _sim_speed: float = 1.0
+var _speed_clock_usec: int = -1
+var _speed_clock_tick: int = 0
 var _pipper_at := Vector2.ZERO
 var _pipper_on: bool = false
 ## Each weather feature's cloud, drawn where the sim has it.
@@ -379,6 +384,7 @@ func _process(delta: float) -> void:
 	player.write_to(_packed, 0)
 	if not frozen:
 		driver.advance(delta, _input_for_tick, _on_tick)
+	_measure_sim_speed()
 	var alpha: float = driver.interpolation_alpha()
 	var position_now: Vector3 = _prev_position.lerp(_cur_position, alpha)
 	var rotation_now: Quaternion = _prev_rotation.slerp(_cur_rotation, alpha)
@@ -1432,9 +1438,16 @@ func _radio_lines() -> PackedStringArray:
 ## either side of the middle. A stand-in for the game's own heads-up display.
 func _draw_flight_hud() -> void:
 	var jet: RefCounted = world.jets[0]
+	var view: Vector2 = _flight_hud.size
+	# The frame rate and the sim's speed against real time, top right.
+	var timing: String = "%d frames a second" % roundi(Engine.get_frames_per_second())
+	if not frozen:
+		timing += "   Sim speed %d%%" % roundi(minf(_sim_speed, 1.0) * 100.0)
+	_hud_text(Vector2(view.x - 24.0, 40.0), timing, 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	if not frozen and _sim_speed < 0.95:
+		_hud_text(Vector2(view.x - 24.0, 64.0), "Slow motion: this computer can't keep up", 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	if _killcam != null or jet.crashed or jet.killed:
 		return
-	var view: Vector2 = _flight_hud.size
 	var middle: Vector2 = view * 0.5
 	var eye: Vector3 = _camera.global_position
 	var look: Vector3 = -_camera.global_transform.basis.z
@@ -1512,6 +1525,21 @@ func _draw_flight_hud() -> void:
 	var ground: float = world.structures.surface_at(jet.position.x, jet.position.z, world.terrain)[0]
 	_hud_text(Vector2(right, row), "%d" % roundi(jet.position.y), 32, HORIZONTAL_ALIGNMENT_LEFT)
 	_hud_text(Vector2(right, row + 24.0), "m   Above ground %d m" % roundi(jet.position.y - ground), 16, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## Measures how much sim time passed against real time over the last half
+## second; frozen time, and a fresh start, start the clock again.
+func _measure_sim_speed() -> void:
+	var now: int = Time.get_ticks_usec()
+	if _speed_clock_usec < 0 or frozen or world.tick < _speed_clock_tick:
+		_speed_clock_usec = now
+		_speed_clock_tick = world.tick
+		return
+	var real: float = (now - _speed_clock_usec) * 1e-6
+	if real >= 0.5:
+		_sim_speed = (world.tick - _speed_clock_tick) * SimConstants.DT / real
+		_speed_clock_usec = now
+		_speed_clock_tick = world.tick
 
 
 ## A line of the flight instruments, edged in black.
