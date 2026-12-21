@@ -93,6 +93,13 @@ void SightLooker::set_view(const Array &p_vehicles, const Array &p_jets, const P
 	vehicle_kind = "vehicle";
 	jet_kind = "jet";
 	in_sight_key = "in_sight";
+	key_kind = String("kind");
+	key_since = String("since");
+	key_spotted = String("spotted");
+	key_at = String("at");
+	key_heading = String("heading");
+	key_tick = String("tick");
+	key_in_sight = in_sight_key;
 }
 
 bool SightLooker::matches(int64_t p_world_id, int64_t p_tick) const {
@@ -125,27 +132,42 @@ bool SightLooker::sees(const Vector3 &p_eyes, const Vector3 &p_at, double p_leng
 
 void SightLooker::update(Dictionary &p_contacts, const String &p_key, const String &p_kind, bool p_seen,
 		const Vector3 &p_at, const Vector3 &p_velocity, double p_reaction) const {
-	Dictionary known = p_contacts.get(p_key, Dictionary());
+	// sight.gd's known = contacts.get(key, {}), without making an empty
+	// dictionary for a contact it doesn't have.
+	const Variant key = p_key;
+	const Variant found = p_contacts.get(key, Variant());
+	const bool exists = found.get_type() == Variant::DICTIONARY;
 	if (!p_seen) {
-		if (!known.is_empty()) {
-			known[in_sight_key] = false;
+		if (exists) {
+			Dictionary known = found;
+			if (!known.is_empty()) {
+				known[key_in_sight] = false;
+			}
 		}
 		return;
 	}
-	if (known.is_empty() || !(bool)known[in_sight_key]) {
-		Dictionary fresh;
-		fresh["kind"] = p_kind;
-		fresh["since"] = tick;
-		fresh["spotted"] = known.get("spotted", false);
-		p_contacts[p_key] = fresh;
-		known = fresh;
+	bool fresh = true;
+	Variant spotted = false;
+	if (exists) {
+		Dictionary was = found;
+		fresh = was.is_empty() || !(bool)was[key_in_sight];
+		if (fresh) {
+			spotted = was.get(key_spotted, false);
+		}
 	}
-	known["at"] = p_at;
-	known["heading"] = p_velocity;
-	known["tick"] = tick;
-	known[in_sight_key] = true;
-	if (!(bool)known["spotted"] && (double)(tick - (int64_t)known["since"]) * (1.0 / 120.0) >= p_reaction) {
-		known["spotted"] = true;
+	Dictionary known = fresh ? Dictionary() : Dictionary(found);
+	if (fresh) {
+		known[key_kind] = p_kind;
+		known[key_since] = tick;
+		known[key_spotted] = spotted;
+		p_contacts[key] = known;
+	}
+	known[key_at] = p_at;
+	known[key_heading] = p_velocity;
+	known[key_tick] = tick;
+	known[key_in_sight] = true;
+	if (!(bool)known[key_spotted] && (double)(tick - (int64_t)known[key_since]) * (1.0 / 120.0) >= p_reaction) {
+		known[key_spotted] = true;
 	}
 }
 
@@ -164,7 +186,7 @@ Dictionary SightLooker::look(Dictionary p_contacts, const Vector3 &p_eyes, int64
 		if (beyond(p_eyes, k, p_optics, p_visibility)) {
 			if (p_contacts.has(key)) {
 				Dictionary known = p_contacts[key];
-				known[in_sight_key] = false;
+				known[key_in_sight] = false;
 			}
 			continue;
 		}
@@ -207,8 +229,8 @@ Dictionary SightLooker::look(Dictionary p_contacts, const Vector3 &p_eyes, int64
 		}
 		if (sees(p_eyes, centres[k], lengths[k], p_optics, p_visibility)) {
 			Dictionary seen;
-			seen["kind"] = vehicle_kind;
-			seen["at"] = centres[k];
+			seen[key_kind] = vehicle_kind;
+			seen[key_at] = centres[k];
 			friends[vehicle_keys[k]] = seen;
 		}
 	}
@@ -219,8 +241,8 @@ Dictionary SightLooker::look(Dictionary p_contacts, const Vector3 &p_eyes, int64
 		}
 		if (sees(p_eyes, jet_positions[j], FIGHTER_SIZE_M, p_optics, p_visibility)) {
 			Dictionary seen;
-			seen["kind"] = jet_kind;
-			seen["at"] = jet_positions[j];
+			seen[key_kind] = jet_kind;
+			seen[key_at] = jet_positions[j];
 			friends[jet_keys[j]] = seen;
 		}
 	}

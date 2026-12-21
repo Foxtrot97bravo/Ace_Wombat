@@ -50,6 +50,15 @@ class SightLooker : public RefCounted {
 	String vehicle_kind;
 	String jet_kind;
 	String in_sight_key;
+	// The contacts' keys, made once: a key written out each time is a new
+	// string each time.
+	Variant key_kind;
+	Variant key_since;
+	Variant key_spotted;
+	Variant key_at;
+	Variant key_heading;
+	Variant key_tick;
+	Variant key_in_sight;
 
 	double reach(double p_length, double p_optics) const;
 	bool beyond(const Vector3 &p_eyes, int64_t p_k, double p_optics, double p_visibility) const;
