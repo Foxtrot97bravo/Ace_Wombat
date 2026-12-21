@@ -181,6 +181,16 @@ var chase_fov_deg: float = 55.0
 ## size and in the place on screen it had with the 75° lens 22 m back.
 var chase_offset := Vector3(0.0, 5.9, 32.4)
 var chase_look_down_deg: float = 4.9
+## How quickly the chase camera follows the jet's turns, s: it closes about
+## two-thirds of the gap in this time, so the jet visibly rolls and pitches on
+## screen before the camera swings round after it. Roll follows faster than
+## pitch and yaw, so a quick roll doesn't leave the horizon far behind.
+var chase_roll_lag_s: float = 0.12
+var chase_turn_lag_s: float = 0.3
+var _chase_rotation := Quaternion.IDENTITY
+## On the next frame the camera jumps straight behind the jet (at the start
+## and when you fly again) instead of swinging round from where it was.
+var _chase_snap: bool = true
 var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
@@ -815,6 +825,7 @@ func _fly_again(start: int) -> void:
 	_death_tick = -1
 	_killcam = null
 	_killcam_lines.clear_surfaces()
+	_chase_snap = true
 	frozen = false
 
 
@@ -1282,13 +1293,31 @@ func _update_pilot() -> void:
 	(_vignette.material as ShaderMaterial).set_shader_parameter("depth", depth)
 
 
-## A rigid chase camera: always the same distance behind the jet, at any speed.
-## The jet's pose is already interpolated between ticks, so it moves smoothly.
-func _update_camera(position_now: Vector3, rotation_now: Quaternion, _delta: float) -> void:
+## A chase camera that trails the jet's turns a little: the jet rolls and
+## pitches on screen and the camera swings round after it. It stays the same
+## distance behind the jet at any speed. The jet's pose is already
+## interpolated between ticks, so it moves smoothly.
+func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: float) -> void:
+	if _chase_snap:
+		_chase_rotation = rotation_now
+		_chase_snap = false
+	else:
+		# How far the jet has turned from where the camera points, in the
+		# camera's own axes (x pitch, y yaw, z roll); each closes its share.
+		var gap: Quaternion = (_chase_rotation.inverse() * rotation_now).normalized()
+		if gap.w < 0.0:
+			gap = -gap
+		var along: Vector3 = Vector3(gap.x, gap.y, gap.z)
+		var half: float = along.length()
+		var turn: Vector3 = along * (2.0 * atan2(half, gap.w) / half) if half > 1e-9 else along * 2.0
+		var follow: float = 1.0 - exp(-delta / chase_turn_lag_s)
+		var step := Vector3(turn.x * follow, turn.y * follow, turn.z * (1.0 - exp(-delta / chase_roll_lag_s)))
+		if step.length_squared() > 1e-12:
+			_chase_rotation = (_chase_rotation * Quaternion(step.normalized(), step.length())).normalized()
 	_camera.fov = chase_fov_deg
-	_camera.position = position_now + rotation_now * chase_offset
+	_camera.position = position_now + _chase_rotation * chase_offset
 	var down: float = deg_to_rad(chase_look_down_deg)
-	_camera.look_at(_camera.position + rotation_now * Vector3(0.0, -sin(down), -cos(down)), rotation_now * Vector3.UP)
+	_camera.look_at(_camera.position + _chase_rotation * Vector3(0.0, -sin(down), -cos(down)), _chase_rotation * Vector3.UP)
 
 
 func _update_hud() -> void:
