@@ -20,7 +20,7 @@
 	},
 	"supply_run": {
 		"ship": "supply_ship",
-		"sea_wave": [["destroyer", 0.0, 1000.0], ["patrol_boat", 600.0, 0.0], ["patrol_boat", -600.0, 0.0]],
+		"sea_wave": [["destroyer", 0.0, 800.0], ["patrol_boat", 400.0, 0.0], ["patrol_boat", -400.0, 0.0]],
 		"cruise_kn": 16.0,
 		"escort_kn": 25.0,
 		"first_s": 0.0,
