@@ -81,6 +81,10 @@ var sights: Array = []
 var hope: RefCounted = null
 var broken: bool = false
 var ticks: int = 0
+## Its crews look out spread over each fifth of a second, from this tick of
+## it (set before forming it), so its looks and another wave's needn't fall
+## together.
+var look_offset: int = 0
 ## Each vehicle's gunner (gunner.gd), or null for one with no gun or a
 ## column whose guns aren't manned.
 var gunners: Array = []
@@ -107,6 +111,7 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 		if not sight_numbers.is_empty():
 			sight.configure(vehicle.id, sight_numbers)
 		sight.unit = vehicles
+		sight.phase = (look_offset + (sights.size() * Sight.LOOK_TICKS) / members.size()) % Sight.LOOK_TICKS
 		sights.append(sight)
 	if not vehicles.is_empty():
 		_line.follow(points, vehicles[0])
@@ -160,19 +165,18 @@ func report_contact(along: float) -> void:
 	contact = minf(contact, along)
 
 
-## Every crew looks out through its sight, and the column hears of every
-## enemy vehicle any of them has spotted, where it lies along the route.
+## Every crew looks out through its sight, each on its own phase, and the
+## column hears of every enemy vehicle any of them has spotted, where it lies
+## along the route.
 ## Given hope, it takes in what they saw and heard, and runs once it breaks.
 ## It keeps the world's time by its crews'. This is the column's only way to
 ## the world; call it every tick.
 func look(world: RefCounted) -> void:
-	var looked: bool = false
 	var engaged: bool = false
 	for i in vehicles.size():
 		if vehicles[i].wrecked:
 			continue
 		if sights[i].look(world, vehicles[i], side):
-			looked = true
 			for seen in sights[i].spotted():
 				if seen.kind == "vehicle":
 					report_contact(_line._project(Vector2(seen.at.x, seen.at.z), 0, _line.route.size() - 1))
@@ -182,7 +186,9 @@ func look(world: RefCounted) -> void:
 		ticks = sights[i].now
 	if engaged:
 		_last_engaged = ticks
-	if hope != null and not broken and hope.update(ticks, vehicles, sights, looked):
+	# Its hope takes stock five times a second, of what its crews last saw.
+	var stock: bool = ticks % Sight.LOOK_TICKS == 0
+	if hope != null and not broken and hope.update(ticks, vehicles, sights, stock):
 		_run_home()
 
 
