@@ -33,7 +33,7 @@
 ## the road to the nearest vehicle ahead of it that is short and that no
 ## other truck is bringing to, stops abreast of it until it is full or the
 ## truck is out (the world hands it over, resupply.gd), and then pulls onto
-## the verge where it is. A fresher one drives on into the gap, back on the
+## the verge across the road from it. A fresher one drives on into the gap, back on the
 ## road, its scouts back out in front.
 ##
 ## Given hope (hope.gd, from its crews' sights), the column breaks when its
@@ -537,7 +537,9 @@ func _bring_up_ammunition() -> void:
 			drivers[i].lane = 0.0
 			hold_at[i] = maxf(drivers[client].along, drivers[i].along)
 		elif was >= 0:
-			drivers[i].lane = float(numbers.verge_m) * (1.0 if i % 2 == 0 else -1.0)
+			# Onto the verge across the road from the last one it filled.
+			var across: float = -signf(drivers[was].lane) if drivers[was].lane != 0.0 else (1.0 if i % 2 == 0 else -1.0)
+			drivers[i].lane = float(numbers.verge_m) * across
 			_move_to_verge(i)
 
 
