@@ -1,0 +1,10 @@
+{
+	"note": "The carrier side's ships at sea (Prototype missions: Front Line), all drafts. The carrier group: the carrier holds its spot where the map puts it (a carrier that moves means a moving deck under landing jets: an open decision), with its escorts in an inner and an outer ring and a picket out ahead toward the enemy, each a kind of ship (ships.json) and its station, metres to the carrier's right and ahead of it, laid out to fit the map's carrier waters and keep clear of the shore. The escorts take their stations at the cruising speed, knots.",
+	"carrier_group": {
+		"carrier": "carrier",
+		"inner_ring": [["destroyer", 1500.0, 0.0], ["destroyer", -1500.0, 0.0]],
+		"outer_ring": [["destroyer", 0.0, 3000.0], ["destroyer", 2000.0, -2200.0], ["destroyer", 0.0, -3000.0]],
+		"picket": ["destroyer", 4000.0, 1500.0],
+		"cruise_kn": 20.0
+	}
+}
