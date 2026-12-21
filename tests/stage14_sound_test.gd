@@ -85,7 +85,9 @@ const FIGHT_SPEED: float = 750.0 * KMH
 const FIRE_FROM_TICK: int = 30
 const FIRE_UNTIL_TICK: int = 150
 const TURN_TICK: int = 180
-const TURN_G: float = 8.0
+## Just past the pilot's 7 G onset, so the jet holds it long enough in the
+## 6 s to strain the pilot: a harder pull bleeds the speed that holds it.
+const TURN_G: float = 7.5
 const BOOM_AT_S: float = 1.5
 const BOOM_OFFSET_M: float = 150.0
 const SNAP_AT_TICK: int = 240
@@ -643,7 +645,7 @@ func _timer_run(feedback_script: GDScript, frames: PackedFloat64Array, replay: A
 ## The fight. Jet 0, the light fighter everything happens to, flies north at
 ## 3,000 m; jet 1 sits 300 m behind it and fires a 1 s gun burst into it; jet 2
 ## comes the other way at Mach 1.4 and passes 150 m to its side 1.5 s in; and
-## from 1.5 s jet 0 pulls an 8 G turn. Jet 3 flies 6 km to the east: one of
+## from 1.5 s jet 0 pulls a 7.5 G turn. Jet 3 flies 6 km to the east: one of
 ## its own missiles meets it head-on 8 m off at 2 s, and a missile fired at
 ## it meets it at 3.5 s. A wind down their tracks carries the smoke.
 static func _fight() -> Dictionary:
@@ -705,7 +707,7 @@ static func _meet(world: RefCounted, wind_world: RefCounted, type_id: String, co
 
 
 ## Each tick's inputs: every pilot flies level, jet 1 fires its burst, and
-## jet 0 turns hard from 3 s.
+## jet 0 turns hard from 1.5 s.
 static func _fight_inputs(fight: Dictionary) -> PackedFloat32Array:
 	var world: RefCounted = fight.world
 	var pilots: Array = fight.pilots
