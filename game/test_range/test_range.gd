@@ -171,6 +171,16 @@ var _jet_visual: Node3D
 var _gear_visual: MeshInstance3D
 var _hook_visual: MeshInstance3D
 var _camera: Camera3D
+## The chase camera's lens: what it sees from the top of the screen to the
+## bottom, in degrees (a wider screen sees more at the sides). Godot's default
+## is 75°, a wide-angle lens that stretches whatever is near the screen's
+## edges: the storm cell's tower flared like a trumpet.
+var chase_fov_deg: float = 55.0
+## Where the chase camera sits behind and above the jet (m), and how far below
+## the jet's nose it looks (degrees). With the 55° lens these keep the jet the
+## size and in the place on screen it had with the 75° lens 22 m back.
+var chase_offset := Vector3(0.0, 5.9, 32.4)
+var chase_look_down_deg: float = 4.9
 var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
@@ -322,6 +332,7 @@ func _ready() -> void:
 		_jet_visual.add_child(_hook_visual)
 	_camera = Camera3D.new()
 	_camera.far = 60000.0
+	_camera.fov = chase_fov_deg
 	add_child(_camera)
 	_camera.current = true
 	_build_vignette()
@@ -333,7 +344,7 @@ func _ready() -> void:
 	_prev_position = jet.position
 	_cur_rotation = jet.orientation
 	_prev_rotation = jet.orientation
-	_camera.position = jet.position + jet.orientation * Vector3(0.0, 4.0, 22.0)
+	_camera.position = jet.position + jet.orientation * chase_offset
 
 
 func _process(delta: float) -> void:
@@ -1274,8 +1285,10 @@ func _update_pilot() -> void:
 ## A rigid chase camera: always the same distance behind the jet, at any speed.
 ## The jet's pose is already interpolated between ticks, so it moves smoothly.
 func _update_camera(position_now: Vector3, rotation_now: Quaternion, _delta: float) -> void:
-	_camera.position = position_now + rotation_now * Vector3(0.0, 4.0, 22.0)
-	_camera.look_at(position_now + rotation_now * Vector3(0.0, 1.5, -40.0), rotation_now * Vector3.UP)
+	_camera.fov = chase_fov_deg
+	_camera.position = position_now + rotation_now * chase_offset
+	var down: float = deg_to_rad(chase_look_down_deg)
+	_camera.look_at(_camera.position + rotation_now * Vector3(0.0, -sin(down), -cos(down)), rotation_now * Vector3.UP)
 
 
 func _update_hud() -> void:
