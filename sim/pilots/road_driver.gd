@@ -2,7 +2,10 @@
 ## several joined, at a speed, through the same DriveInput a player would
 ## use. The throttle and brakes hold its speed, slowing for the bends ahead
 ## and to keep its gap behind the vehicle in front; the steering keeps it on
-## the line, aiming at a point a little way along it, as drivers do. It reads
+## the line, aiming at a point a little way along it, as drivers do. Told to
+## keep to a verge (lane), it drives the same way on a line that far to the
+## right of the route (to the left if less than zero), off the road, and
+## plans for the grip of open ground there. It reads
 ## only what a driver could: its own vehicle's speed, place and heading, the
 ## road ahead, and the vehicle in front of it. It never moves the vehicle any
 ## other way.
@@ -55,6 +58,9 @@ var gap: float = 40.0
 var stop_at: float = INF
 ## Whether it has pulled off the road (pull_off).
 var pulled_off: bool = false
+## How far to the right of the route's line it drives, m (left if less than
+## zero): 0 on the road, out on a verge otherwise.
+var lane: float = 0.0
 
 ## The route: points (x, z) and each one's distance along it.
 var route := PackedVector2Array()
@@ -124,7 +130,7 @@ func control(vehicle: RefCounted) -> RefCounted:
 	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
 	along = _project(here, maxi(_segment - 2, 0), mini(_segment + 4, route.size() - 1))
 	var v: float = vehicle.speed
-	var grip: float = float(vehicle.cover("road")["grip"]) * SimConstants.GRAVITY
+	var grip: float = float(vehicle.cover("road" if lane == 0.0 else "ground")["grip"]) * SimConstants.GRAVITY
 	# The speed it wants: its own, slowed for the bends it can see coming and
 	# to keep its gap.
 	var stopping: float = v * v / (2.0 * maxf(grip * 0.5, 0.5))
@@ -148,6 +154,9 @@ func control(vehicle: RefCounted) -> RefCounted:
 	# turns about.
 	var reach: float = clampf(aim_seconds * absf(v), aim_nearest, aim_farthest)
 	var aim: Vector2 = point_at(along + reach)
+	if lane != 0.0:
+		var h: float = heading_at(along + reach)
+		aim += Vector2(cos(h), sin(h)) * lane
 	var to_aim: Vector2 = aim - here
 	var off: float = wrapf(atan2(to_aim.x, -to_aim.y) - vehicle.heading, -PI, PI)
 	var about: bool = absf(off) > PI * 0.5
@@ -192,6 +201,7 @@ func pull_off(vehicle: RefCounted, side: float, off: float) -> void:
 		var p: Vector2 = here + forward * step[0] + right * side * off * step[1]
 		points.append([p.x, p.y])
 	follow(points, vehicle)
+	lane = 0.0
 	speed = minf(speed, 5.0)
 	leader = null
 	leader_driver = null
