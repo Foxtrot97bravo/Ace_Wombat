@@ -48,6 +48,8 @@ public:
 			const PackedFloat32Array &p_block_max, double p_inv_cell, double p_block_size, double p_max_x,
 			double p_max_z);
 	double height_at(double x, double z) const;
+	// The ground's upward normal at (x, z) (terrain.gd's normal_at).
+	Vector3 normal_at(double x, double z) const;
 	double first_hit(const Vector3 &p0, const Vector3 &p1, double clearance) const;
 };
 

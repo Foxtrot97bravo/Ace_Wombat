@@ -56,6 +56,7 @@ void TerrainWalker::_bind_methods() {
 								 "max_z"),
 			&TerrainWalker::setup);
 	ClassDB::bind_method(D_METHOD("height_at", "x", "z"), &TerrainWalker::height_at);
+	ClassDB::bind_method(D_METHOD("normal_at", "x", "z"), &TerrainWalker::normal_at);
 	ClassDB::bind_method(D_METHOD("first_hit", "p0", "p1", "clearance"), &TerrainWalker::first_hit);
 }
 
@@ -113,6 +114,26 @@ double TerrainWalker::height_at(double x, double z) const {
 	}
 	double h01 = heights[b + stride];
 	return h00 + ((double)heights[b + stride + 1] - h01) * u + (h01 - h00) * v;
+}
+
+Vector3 TerrainWalker::normal_at(double x, double z) const {
+	double gx = (x - origin_x) * inv_cell;
+	gx = gx < 0.0 ? 0.0 : (gx > (double)cells_x ? (double)cells_x : gx);
+	double gz = (z - origin_z) * inv_cell;
+	gz = gz < 0.0 ? 0.0 : (gz > (double)cells_z ? (double)cells_z : gz);
+	const int64_t ix = gd_mini((int64_t)gx, cells_x - 1);
+	const int64_t iz = gd_mini((int64_t)gz, cells_z - 1);
+	const int64_t b = iz * stride + ix;
+	double slope_x;
+	double slope_z;
+	if (gx - (double)ix >= gz - (double)iz) {
+		slope_x = (double)heights[b + 1] - (double)heights[b];
+		slope_z = (double)heights[b + stride + 1] - (double)heights[b + 1];
+	} else {
+		slope_x = (double)heights[b + stride + 1] - (double)heights[b + stride];
+		slope_z = (double)heights[b + stride] - (double)heights[b];
+	}
+	return Vector3((real_t)(-slope_x * inv_cell), 1.0, (real_t)(-slope_z * inv_cell)).normalized();
 }
 
 double TerrainWalker::first_hit(const Vector3 &p0, const Vector3 &p1, double clearance) const {
