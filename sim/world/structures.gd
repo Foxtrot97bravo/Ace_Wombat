@@ -8,12 +8,30 @@
 extends RefCounted
 
 const GroundCover = preload("res://sim/world/ground_cover.gd")
+const Native = preload("res://sim/native.gd")
 
-var has_runway: bool = false
-var runway_threshold := Vector3.ZERO
-var runway_heading := Vector3.FORWARD  # the landing direction, level
-var runway_length: float = 0.0
-var runway_width: float = 0.0
+## Setting any of the runway's or the deck's numbers drops what was worked
+## out from them (the hull's box, the native surfaces).
+var has_runway: bool = false:
+	set(value):
+		has_runway = value
+		_surfaces_stale = true
+var runway_threshold := Vector3.ZERO:
+	set(value):
+		runway_threshold = value
+		_surfaces_stale = true
+var runway_heading := Vector3.FORWARD:  # the landing direction, level
+	set(value):
+		runway_heading = value
+		_surfaces_stale = true
+var runway_length: float = 0.0:
+	set(value):
+		runway_length = value
+		_surfaces_stale = true
+var runway_width: float = 0.0:
+	set(value):
+		runway_width = value
+		_surfaces_stale = true
 ## Surface name -> {"rolling", "braking", "cornering"} friction coefficients.
 var surfaces: Dictionary = {
 	"runway": {"rolling": 0.02, "braking": 0.5, "cornering": 0.75},
@@ -28,30 +46,37 @@ var has_carrier: bool = false:
 	set(value):
 		has_carrier = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var deck_centre := Vector3.ZERO:
 	set(value):
 		deck_centre = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var deck_forward := Vector3.FORWARD:  # toward the bow, level
 	set(value):
 		deck_forward = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var deck_right := Vector3.RIGHT:
 	set(value):
 		deck_right = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var deck_length: float = 0.0:
 	set(value):
 		deck_length = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var deck_width: float = 0.0:
 	set(value):
 		deck_width = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 var hull_bottom: float = 0.0:
 	set(value):
 		hull_bottom = value
 		_hull_bound_stale = true
+		_surfaces_stale = true
 ## The hull's box in the world, a metre larger all round: a path whose own box
 ## stays clear of it, grown by its clearance (twice across, for a hull turned
 ## any way), can't reach the hull (first_hit's quick check). Worked out again
@@ -60,6 +85,12 @@ var hull_bottom: float = 0.0:
 var _hull_low := Vector3(-INF, -INF, -INF)
 var _hull_high := Vector3(INF, INF, INF)
 var _hull_bound_stale: bool = true
+## The native surfaces (ground_surfaces.cpp), set up from the deck, the runway
+## and the cover when first wanted after any of them changed (the cover by
+## its version), or null without the native module.
+var _surfaces: Object = null
+var _surfaces_stale: bool = true
+var _surfaces_cover: int = -1
 var wire_positions := PackedFloat64Array()  # along the deck, from the centre, toward the bow
 var wire_span: float = 0.0
 var wire_height: float = 0.0
@@ -136,8 +167,20 @@ func on_runway(x: float, z: float) -> bool:
 
 ## The surface under a point: [height, surface name]. The deck when over it,
 ## otherwise the terrain, under its runway, a road, sand or open ground;
-## "sea" for open water.
+## "sea" for open water. Natively where the module is loaded and the terrain
+## has its native walk, to the same answers.
 func surface_at(x: float, z: float, terrain: RefCounted) -> Array:
+	var walker: Object = terrain.get("_walker")
+	if walker != null:
+		if _surfaces_stale or _surfaces_cover != cover.version:
+			_set_up_surfaces()
+		if _surfaces != null:
+			return _surfaces.surface_at(x, z, walker)
+	return walk_surface_at(x, z, terrain)
+
+
+## The same in GDScript.
+func walk_surface_at(x: float, z: float, terrain: RefCounted) -> Array:
 	if over_deck(x, z):
 		return [deck_centre.y, "deck"]
 	var h: float = terrain.height_at(x, z)
@@ -189,6 +232,27 @@ func first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 		if t0 > t1:
 			return -1.0
 	return t0
+
+
+## Hands the native surfaces the deck, the runway, the roads and the sand as
+## they are now.
+func _set_up_surfaces() -> void:
+	_surfaces_stale = false
+	_surfaces_cover = cover.version
+	if _surfaces == null:
+		_surfaces = Native.ground_surfaces()
+	if _surfaces == null:
+		return
+	var deck: Array = []
+	if has_carrier:
+		deck = [deck_centre, deck_right, deck_forward, deck_width, deck_length]
+	var runway: Array = []
+	if has_runway:
+		runway = [runway_threshold, runway_heading, runway_length, runway_width]
+	var sand: Array = []
+	for strip in cover._sand:
+		sand.append([strip.z0, strip.dz, strip.from_x, strip.to_x])
+	_surfaces.setup(deck, runway, cover._segments, GroundCover.BUCKET, sand)
 
 
 ## Works out the hull's box in the world for first_hit's quick check: the
