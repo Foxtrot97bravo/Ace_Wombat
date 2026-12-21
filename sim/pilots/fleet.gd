@@ -3,7 +3,8 @@
 ## holds its spot where the map puts it, and its escorts keep station on it
 ## by their helmsmen, in an inner and an outer ring with a picket out ahead
 ## toward the enemy. Each tick it works out the controls for every one of its
-## ships, as a base command does for its columns' vehicles.
+## ships, as a base command does for its columns' vehicles. Its supply runs
+## bring the supply ship in along the supply lane (supply_run.gd).
 ##
 ## Its landing craft carry the carrier side's waves ashore. The landing
 ## beach is cut into lanes, and the craft wait at berths in a line across
@@ -28,6 +29,7 @@
 extends RefCounted
 
 const Helmsman = preload("res://sim/pilots/helmsman.gd")
+const SupplyRun = preload("res://sim/pilots/supply_run.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const DataFiles = preload("res://sim/data_files.gd")
@@ -77,6 +79,8 @@ var craft_berth := PackedInt32Array()
 var craft_lane := PackedInt32Array()
 var craft_backing: Array = []
 var craft_backing_left := PackedInt32Array()
+## Its supply runs along the supply lane (supply_run.gd), or null.
+var supply: RefCounted = null
 ## Its landings: each a wave at sea, {"road", "level", "loads": its
 ## vehicles' kinds a craft's load at a time, in marching order, "craft": the
 ## craft carrying each load, "beached", "sunk": each one's, "sent": whether
@@ -109,6 +113,8 @@ func configure_group(world: RefCounted, fleet: Dictionary, map: Dictionary, flee
 		helms.append(helm)
 	if not landing_numbers.is_empty() and not beach.is_empty():
 		_cut_lanes(world)
+	if fleet.has("supply_run") and map.get("front_line", {}).has("supply_lane"):
+		supply = SupplyRun.new().configure(world, fleet.supply_run, map, side)
 	return self
 
 
@@ -135,6 +141,15 @@ func control(world: RefCounted, drives: Array) -> void:
 			drives[k] = craft_backing[c]
 		else:
 			drives[k] = craft_helms[c].control(craft_ships[c])
+	if supply != null:
+		supply.control(world, drives)
+
+
+## Moves its supply run on a tick. Returns the tickets its supply ship
+## brought in this tick, if it got through then. Call once a tick, before
+## its controls.
+func resupply(world: RefCounted) -> int:
+	return supply.update(world) if supply != null else 0
 
 
 ## Where berth k is: [x, z].
