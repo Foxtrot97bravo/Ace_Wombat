@@ -694,9 +694,20 @@ static func _drive_world(front: bool, in_gdscript: bool, heavier: float) -> Arra
 		var k: int = world.add_vehicle(kinds[world.vehicles.size() % 4], p.x, p.y, heading, world.vehicles.size() % 2)
 		if to_sea:
 			seaward.append(k)
+	# A wreck in the way of every seventh vehicle, 12 m ahead and turned a
+	# little across its way.
+	var drivers: int = world.vehicles.size()
+	for k in drivers:
+		if k % 7 != 3:
+			continue
+		var v: RefCounted = world.vehicles[k]
+		var w: int = world.add_vehicle("tank", v.ground_x + sin(v.heading) * 12.0, v.ground_z - cos(v.heading) * 12.0,
+			v.heading + 0.3, 1)
+		world.vehicles[w].take_hit(1.0e9)
+		world.vehicles[w].set_meta("planted", true)
 	# Craters in the way of every third vehicle, one under where it starts
 	# and three more ahead: a bomb's for every sixth, a shell's for the rest.
-	for k in world.vehicles.size():
+	for k in drivers:
 		if k % 3 != 1:
 			continue
 		var v: RefCounted = world.vehicles[k]
@@ -767,9 +778,15 @@ static func _drives_compared(a: Array, b: Array) -> Array:
 			if t % 10 == 0 and not va.wrecked:
 				var on: String = a[0].structures.walk_drive_surface_at(va.ground_x, va.ground_z, a[0].terrain)[1]
 				surfaces[on] = surfaces.get(on, 0) + 1
+				var wrecks: RefCounted = a[0].structures.wrecks
+				for w in wrecks.near(va.ground_x, va.ground_z, va.half.length()):
+					if wrecks.overlaps(w, va.ground_x, va.ground_z, sin(va.heading), cos(va.heading), va.half.x + 0.5,
+							va.half.z + 0.5):
+						surfaces["against a wreck"] = surfaces.get("against a wreck", 0) + 1
+						break
 	var flooded: int = 0
 	for v in a[0].vehicles:
-		if v.wrecked:
+		if v.wrecked and not v.has_meta("planted"):
 			flooded += 1
 	return [differ, surfaces, flooded, most_covered, spent_a, spent_b]
 
@@ -777,7 +794,8 @@ static func _drives_compared(a: Array, b: Array) -> Array:
 ## The native drive agrees with vehicle.gd's to the bit: 120 vehicles of
 ## every kind on the Front Line map and on the test range, on roads, sand,
 ## open ground, hills, the runway, the carrier's deck and through craters
-## bombs and shells left, driven 1,500 ticks
+## bombs and shells left, some up against wrecks in their way, driven 1,500
+## ticks
 ## on controls that start, stop, brake, turn, reverse and take cover, some
 ## settling hull-down and digging in, some driving into the sea and some
 ## starting in it, every vehicle's state the
@@ -809,7 +827,7 @@ func test_native_drive_agrees() -> Dictionary:
 		passed = passed and compared[2] > 0 and compared[3] > float(native[0]._cover_numbers.hull_down_share)
 	var control: Array = _drives_compared(_drive_world(true, false, 1.0), _drive_world(true, true, CONTROL_HEAVIER))
 	var every_kind: bool = met.has("ground") and met.has("road") and met.has("sand") and met.has("runway") \
-		and met.has("deck") and met.has("crater")
+		and met.has("deck") and met.has("crater") and met.has("against a wreck")
 	return {
 		"name": "The native drive agrees",
 		"passed": passed and every_kind and control[0] > 0,
