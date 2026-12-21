@@ -28,7 +28,7 @@ const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles",
 ## holds trucks).
 const COLUMN_PARTS: Array[String] = ["gunners", "gunners: tank", "gunners: anti_air_vehicle",
 	"one gunner's most", "gunners over 1 ms", "march", "hold", "trucks", "run", "cover", "column look",
-	"crews' looks", "listening", "friends"]
+	"crews' looks", "listening", "friends", "spotted lists", "spotted lists for gunners", "spotted lists made", "nearest along"]
 ## The gunners search for targets once every this many ticks.
 const SEARCH_TICKS: int = 24
 

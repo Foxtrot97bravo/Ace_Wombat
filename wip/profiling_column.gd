@@ -7,6 +7,7 @@
 extends "res://sim/pilots/column.gd"
 
 const ProfilingWorld = preload("res://wip/profiling_world.gd")
+const ProfilingLine = preload("res://wip/profiling_line.gd")
 const ProfilingWarSight = preload("res://wip/profiling_war_sight.gd")
 
 
@@ -14,6 +15,9 @@ const ProfilingWarSight = preload("res://wip/profiling_war_sight.gd")
 ## itself, carrying over what forming set.
 func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictionary = {}, column_side: int = 0) -> void:
 	super.form(members, points, data, sight_numbers, column_side)
+	var timed_line: RefCounted = ProfilingLine.new()
+	timed_line.follow_line([_line.route, _line._along, _line._turns], vehicles[0])
+	_line = timed_line
 	for i in sights.size():
 		var timed: RefCounted = ProfilingWarSight.new()
 		timed.optics = sights[i].optics
@@ -37,7 +41,9 @@ func _lay_guns(drives: Array) -> void:
 			continue
 		if fight and not vehicles[i].wrecked:
 			var a: int = Time.get_ticks_usec()
+			ProfilingWorld.gunning = true
 			gunners[i].control(ticks, drives[i])
+			ProfilingWorld.gunning = false
 			var took: int = Time.get_ticks_usec() - a
 			var key: String = "gunners: " + String(vehicles[i].id)
 			ProfilingWorld.spent[key] = ProfilingWorld.spent.get(key, 0) + took

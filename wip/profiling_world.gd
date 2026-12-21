@@ -6,6 +6,8 @@
 extends "res://sim/sim_world.gd"
 
 static var spent: Dictionary = {}
+## Whether a gunner is working its controls right now (profiling_column.gd).
+static var gunning: bool = false
 ## Every tick one vehicle's drive took over a millisecond: [tick, µs, kind,
 ## wrecked, speed, covered, surface, position].
 static var slow_vehicles: Array = []
