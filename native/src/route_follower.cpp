@@ -122,6 +122,7 @@ struct Route {
 
 void RouteFollower::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "numbers"), &RouteFollower::setup);
+	ClassDB::bind_method(D_METHOD("nearest", "route", "alongs", "x", "z", "along", "segment"), &RouteFollower::nearest);
 	ClassDB::bind_method(D_METHOD("control", "route", "alongs", "turns", "along", "segment", "trim", "speed",
 								 "aim_seconds", "aim_nearest", "aim_farthest", "gap", "stop_at", "lane", "ground_x",
 								 "ground_z", "v", "heading", "half_z", "grip", "tracked", "pivot_rate", "wheelbase",
@@ -141,6 +142,24 @@ void RouteFollower::setup(const PackedFloat64Array &p_numbers) {
 	catch_up_share = p_numbers[8];
 	turn_about_speed = p_numbers[9];
 	dt = p_numbers[10];
+}
+
+PackedFloat64Array RouteFollower::nearest(const PackedVector2Array &p_route, const PackedFloat64Array &p_alongs,
+		double p_x, double p_z, double p_along, int64_t p_segment) const {
+	Route route;
+	route.at = p_route.ptr();
+	route.along = p_alongs.ptr();
+	route.size = p_route.size();
+	route.alongs = p_alongs.size();
+	// The grid's answer is projecting on every segment's, the first of any
+	// that tie (the nearest-along test checks it): so every segment, in order.
+	int64_t segment = p_segment;
+	const double along = route.project(Vector2((real_t)p_x, (real_t)p_z), 0, route.size - 1, p_along, segment);
+	PackedFloat64Array out;
+	out.resize(2);
+	out.set(0, along);
+	out.set(1, (double)segment);
+	return out;
 }
 
 PackedFloat64Array RouteFollower::control(const PackedVector2Array &p_route, const PackedFloat64Array &p_alongs,

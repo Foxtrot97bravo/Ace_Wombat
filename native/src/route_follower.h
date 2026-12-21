@@ -44,6 +44,13 @@ public:
 	// it, times gravity), tracked, pivot_rate, wheelbase and steer_max; and
 	// the vehicle in front, if any: its driver's along, its half_z and speed.
 	// Returns [along, segment, trim, throttle, brake, steer].
+	// road_driver.gd's nearest_along: where along the route (with at least
+	// two points) the point (x, z) lies, projected on its nearest segment, the
+	// first of any that tie, as its grid finds it. along: the driver's now,
+	// kept if no segment is nearer than infinity. Returns [along, segment],
+	// segment as it was if none was.
+	PackedFloat64Array nearest(const PackedVector2Array &p_route, const PackedFloat64Array &p_alongs, double p_x,
+			double p_z, double p_along, int64_t p_segment) const;
 	PackedFloat64Array control(const PackedVector2Array &p_route, const PackedFloat64Array &p_alongs,
 			const PackedFloat64Array &p_turns, double p_along, int64_t p_segment, double p_trim, double p_speed,
 			double p_aim_seconds, double p_aim_nearest, double p_aim_farthest, double p_gap, double p_stop_at,
