@@ -23,6 +23,15 @@ static func step(world: RefCounted, numbers: Dictionary) -> void:
 		return
 	var reach: float = float(numbers.reach_m)
 	var still: float = float(numbers.stopped_m_s)
+	# Only vehicles short of their load and stopped can take anything.
+	var short: Array = []
+	for k in world.vehicles.size():
+		var vehicle: RefCounted = world.vehicles[k]
+		if not vehicle.wrecked and vehicle.load_full > 0 and vehicle.ammo < vehicle.load_full \
+				and absf(vehicle.speed) <= still and world.vehicle_sides[k] >= 0:
+			short.append(k)
+	if short.is_empty():
+		return
 	var served: Dictionary = {}
 	for t in world.vehicles.size():
 		var truck: RefCounted = world.vehicles[t]
@@ -35,10 +44,9 @@ static func step(world: RefCounted, numbers: Dictionary) -> void:
 		var best: int = -1
 		var best_share: float = 2.0
 		var best_d: float = INF
-		for k in world.vehicles.size():
+		for k in short:
 			var vehicle: RefCounted = world.vehicles[k]
-			if k == t or served.has(k) or world.vehicle_sides[k] != side or vehicle.wrecked \
-					or vehicle.load_full <= 0 or vehicle.ammo >= vehicle.load_full or absf(vehicle.speed) > still:
+			if k == t or served.has(k) or world.vehicle_sides[k] != side or vehicle.ammo >= vehicle.load_full:
 				continue
 			if (vehicle.fires_shells and (not shell_tick or truck.stock_shells <= 0)) \
 					or (not vehicle.fires_shells and (not round_tick or truck.stock_rounds <= 0)):
