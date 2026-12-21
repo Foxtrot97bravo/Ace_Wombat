@@ -55,6 +55,19 @@ func step(world: RefCounted, from_positions: PackedVector3Array, from_orientatio
 	var solid_top: float = maxf(world.terrain.max_height, world.structures.top())
 	var calm: bool = world.wind.is_calm()
 	var jets: Array = world.jets
+	# Each jet's reach this tick, as a box: around its centre's path, grown by
+	# how far its hitboxes reach (hit_on's quick check) and a centimetre more.
+	# A round whose path stays outside the box can't touch the jet.
+	var lows := PackedVector3Array()
+	var highs := PackedVector3Array()
+	lows.resize(jets.size())
+	highs.resize(jets.size())
+	for j in jets.size():
+		var jet: RefCounted = jets[j]
+		var reach: float = jet.hitboxes.bound + jet.center_of_mass.length() + BEND + 0.01
+		var grow := Vector3(reach, reach, reach)
+		lows[j] = from_positions[j].min(jet.position) - grow
+		highs[j] = from_positions[j].max(jet.position) + grow
 	var keep: int = 0
 	for i in ids.size():
 		var type: RefCounted = world.gun_types[types[i]]
@@ -67,9 +80,17 @@ func step(world: RefCounted, from_positions: PackedVector3Array, from_orientatio
 		var first: float = INF
 		var hit_jet: int = -1
 		var hit_part: int = -1
+		var lo: Vector3 = p0.min(p1)
+		var hi: Vector3 = p0.max(p1)
 		for j in jets.size():
+			if j == shooter:
+				continue
+			var low: Vector3 = lows[j]
+			var high: Vector3 = highs[j]
+			if lo.x > high.x or hi.x < low.x or lo.y > high.y or hi.y < low.y or lo.z > high.z or hi.z < low.z:
+				continue
 			var jet: RefCounted = jets[j]
-			if j == shooter or jet.crashed:
+			if jet.crashed:
 				continue
 			var hit: Vector2 = hit_on(jet, p0, p1, from_positions[j], from_orientations[j])
 			if hit.x >= 0.0 and hit.x < first:
