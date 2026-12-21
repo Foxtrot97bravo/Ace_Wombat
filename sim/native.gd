@@ -45,6 +45,12 @@ static func ground_surfaces() -> Object:
 	return ClassDB.instantiate("GroundSurfaces") if loaded() and ClassDB.class_exists("GroundSurfaces") else null
 
 
+## A native drive for a ground vehicle's tick on the ground (vehicle.gd), or
+## null without the module or in a build of it from before it had one.
+static func vehicle_drive() -> Object:
+	return ClassDB.instantiate("VehicleDrive") if loaded() and ClassDB.class_exists("VehicleDrive") else null
+
+
 ## Whether a script, or one it extends, changes a method its first base has
 ## (it's listed more than once): such an object's work stays in GDScript,
 ## since the native code does what the base script does. Worked out once a
