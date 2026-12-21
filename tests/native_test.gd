@@ -14,12 +14,14 @@ const Sight = preload("res://sim/pilots/sight.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 const FarSightedSight = preload("res://tests/controls/far_sighted_sight.gd")
 const CoverblindSight = preload("res://tests/controls/coverblind_sight.gd")
+const Structures = preload("res://sim/world/structures.gd")
 
 const STAGE: String = "Native module"
 const TESTS: Array[String] = [
 	"test_native_terrain_walk_agrees",
 	"test_native_rounds_agree",
 	"test_native_looks_agree",
+	"test_native_surfaces_agree",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -35,6 +37,10 @@ const ROUNDS: int = 2000
 const ROUND_TICKS: int = 180
 ## The control's rounds fly with this much more drag.
 const CONTROL_DRAG: float = 1.000001
+## Points asked of the surfaces on each map, before and after it changes.
+const SURFACE_POINTS: int = 60000
+## The control's roads are this much wider, m.
+const CONTROL_WIDER_M: float = 0.02
 ## Waves a side for the looks, and how many ticks they look, in clear air and
 ## under fog.
 const LOOK_WAVES: int = 2
@@ -405,4 +411,108 @@ func test_native_looks_agree() -> Dictionary:
 			clear.differ, clear.crew_ticks, clear.replaced[0], clear.replaced[1], clear.contacts / LOOK_TICKS_CLEAR,
 			clear.friends / LOOK_TICKS_CLEAR, clear.wrecked, clear.native, clear.script, fog.differ,
 			fog.contacts / LOOK_TICKS_FOG, changed.differ, control.differ],
+	}
+
+
+## Points over a map and close about its roads, sand, runway and deck, from a
+## seed.
+static func _surface_points(structures: RefCounted, terrain: RefCounted, map: Dictionary, count: int,
+		seed_value: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var span_x: float = terrain.cells_x * terrain.cell_size
+	var span_z: float = terrain.cells_z * terrain.cell_size
+	var near: Array = []
+	for road in map.get("roads", {}).values():
+		for p in road.points:
+			near.append(Vector2(float(p[0]), float(p[1])))
+	for strip in map.get("sand", []):
+		for i in strip.from_x.size():
+			var z: float = float(strip.z0) + i * float(strip.dz)
+			near.append(Vector2(float(strip.from_x[i]), z))
+			near.append(Vector2(float(strip.to_x[i]), z))
+	if structures.has_runway:
+		near.append(Vector2(structures.runway_threshold.x, structures.runway_threshold.z))
+	if structures.has_carrier:
+		near.append(Vector2(structures.deck_centre.x, structures.deck_centre.z))
+	var points: Array = []
+	for n in count:
+		if n % 2 == 0 or near.is_empty():
+			points.append(Vector2(terrain.origin_x + rng.randf_range(-0.1, 1.1) * span_x,
+				terrain.origin_z + rng.randf_range(-0.1, 1.1) * span_z))
+		else:
+			points.append(near[rng.randi_range(0, near.size() - 1)] + Vector2(rng.randf_range(-120.0, 120.0),
+				rng.randf_range(-120.0, 120.0)))
+	return points
+
+
+## How many points the native surfaces answer differently from GDScript ones
+## (`other`'s, or the same structures' when null), and each surface's count.
+## Returns [differ, {surface: count}].
+static func _surfaces_compared(structures: RefCounted, other: RefCounted, terrain: RefCounted, points: Array) -> Array:
+	var reference: RefCounted = other if other != null else structures
+	var differ: int = 0
+	var kinds: Dictionary = {}
+	for p in points:
+		var here: Array = reference.walk_surface_at(p.x, p.y, terrain)
+		if var_to_bytes(structures.surface_at(p.x, p.y, terrain)) != var_to_bytes(here):
+			differ += 1
+		kinds[here[1]] = kinds.get(here[1], 0) + 1
+	return [differ, kinds]
+
+
+## The native surfaces agree with structures.gd's to the bit: 60,000 points on
+## the Front Line map and on the test range, all over each and close about
+## their roads, sand, runways and carrier decks, every answer the same, with
+## every kind of surface met; and again after the cover is set up anew with
+## the roads moved, the deck moved and turned and the runway taken away, so
+## the native copy keeps up with every change. Control: GDScript surfaces with
+## roads 2 cm wider differ, and are caught.
+func test_native_surfaces_agree() -> Dictionary:
+	if Native.ground_surfaces() == null:
+		return {"name": "The native surfaces agree", "passed": false,
+			"detail": "the native module has no ground surfaces (%s)" % Native.EXTENSION}
+	var lines: Array = []
+	var passed: bool = true
+	var kinds: Dictionary = {}
+	for name in ["Front Line map", "test range"]:
+		var front: bool = name == "Front Line map"
+		var terrain: RefCounted = TestWorlds.front_line_terrain() if front else TestWorlds.test_range_terrain()
+		var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP if front else TestWorlds.TEST_RANGE_MAP)
+		var structures: RefCounted = Structures.new()
+		structures.configure(map)
+		var before: Array = _surfaces_compared(structures, null, terrain, _surface_points(structures, terrain, map, SURFACE_POINTS, 6105))
+		var moved: Dictionary = map.duplicate(true)
+		for road in moved.get("roads", {}).values():
+			for p in road.points:
+				p[0] = float(p[0]) + 7.0
+		structures.cover.configure(moved)
+		if structures.has_carrier:
+			structures.deck_centre = structures.deck_centre + Vector3(40.0, 0.0, -25.0)
+			structures.deck_forward = Vector3(0.6, 0.0, -0.8)
+			structures.deck_right = structures.deck_forward.cross(Vector3.UP).normalized()
+		structures.has_runway = false
+		var after: Array = _surfaces_compared(structures, null, terrain, _surface_points(structures, terrain, moved, SURFACE_POINTS / 2, 6106))
+		passed = passed and before[0] == 0 and after[0] == 0
+		for kind in before[1]:
+			kinds[kind] = true
+		lines.append("on the %s %d answers differed before the changes and %d after (%s)" % [name, before[0], after[0], str(before[1])])
+	# The control: GDScript surfaces whose roads are a little wider.
+	var terrain: RefCounted = TestWorlds.front_line_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	var structures: RefCounted = Structures.new()
+	structures.configure(map)
+	var wider_map: Dictionary = map.duplicate(true)
+	for road in wider_map.roads.values():
+		road.width_m = float(road.width_m) + CONTROL_WIDER_M
+	var wider: RefCounted = Structures.new()
+	wider.configure(wider_map)
+	var control: Array = _surfaces_compared(structures, wider, terrain, _surface_points(structures, terrain, map, SURFACE_POINTS, 6107))
+	var every_kind: bool = kinds.has("ground") and kinds.has("road") and kinds.has("sand") and kinds.has("sea") \
+		and kinds.has("runway") and kinds.has("deck")
+	return {
+		"name": "The native surfaces agree",
+		"passed": passed and every_kind and control[0] > 0,
+		"detail": "%s; control: GDScript surfaces with roads %.0f cm wider differed on %d points, caught" % [
+			"; ".join(lines), CONTROL_WIDER_M * 100.0, control[0]],
 	}
