@@ -3,7 +3,9 @@
 ## Measured from outside: whether the crew spots it, the shells fired, where
 ## they burst from the tank, whether it's wrecked, and what the gunner's
 ## controls cost a call.
-## Run: godot --headless --path . --script res://wip/naval_gun_probe.gd -- [range m ...]
+## The destroyer lies at the picket's station; the tank stands on the coast
+## road, at the point given by its number along the road.
+## Run: godot --headless --path . --script res://wip/naval_gun_probe.gd -- [road point ...]
 extends SceneTree
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
@@ -14,22 +16,24 @@ const DriveInput = preload("res://sim/drive_input.gd")
 
 
 func _initialize() -> void:
-	var ranges: Array = []
+	var points: Array = []
 	for a in OS.get_cmdline_user_args():
-		ranges.append(float(a))
-	if ranges.is_empty():
-		ranges = [3000.0, 6000.0, 9000.0, 12000.0]
-	for range_m in ranges:
-		_try(range_m)
+		points.append(int(a))
+	if points.is_empty():
+		points = [60, 100, 140, 180, 220, 300]
+	for point in points:
+		_try(point)
 	quit()
 
 
-func _try(range_m: float) -> void:
+func _try(point: int) -> void:
 	var world: RefCounted = TestWorlds.front_line()
-	var ship_at := Vector2(-12000.0, 1500.0)
-	var s: int = world.add_ship("destroyer", ship_at.x, ship_at.y, PI * 0.5, 1)
+	var ship_at := Vector2(-11500.0, 0.0)
+	var s: int = world.add_ship("destroyer", ship_at.x, ship_at.y, 0.0, 1)
 	var ship: RefCounted = world.vehicles[s]
-	var target_at: Vector2 = ship_at + Vector2(range_m, 0.0)
+	var road: Array = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP).roads.coast_road.points
+	var target_at := Vector2(float(road[point][0]), float(road[point][1]))
+	var range_m: float = ship_at.distance_to(target_at)
 	var k: int = world.add_vehicle("tank", target_at.x, target_at.y, PI * 0.5, 0)
 	var tank: RefCounted = world.vehicles[k]
 	var sight: RefCounted = Sight.new().configure("destroyer", DataFiles.load_json("res://data/ground/sights.json"))
@@ -69,7 +73,7 @@ func _try(range_m: float) -> void:
 			wrecked_at = t / 120.0
 	bursts.sort()
 	var median: float = bursts[bursts.size() / 2] if not bursts.is_empty() else -1.0
-	print("range %5.0f m: spotted at %.1f s; %d shells fired, %d burst, nearest %.1f m, median %.1f m from the tank; tank %s; gunner control %.1f µs a call on average, %d µs at most" % [
-		range_m, spotted_at, fired, bursts.size(), bursts[0] if not bursts.is_empty() else -1.0, median,
+	print("road point %d, range %5.0f m: spotted at %.1f s; %d shells fired, %d burst, nearest %.1f m, median %.1f m from the tank; tank %s; gunner control %.1f µs a call on average, %d µs at most" % [
+		point, range_m, spotted_at, fired, bursts.size(), bursts[0] if not bursts.is_empty() else -1.0, median,
 		"wrecked at %.0f s (structure %.0f)" % [wrecked_at, tank.structure] if wrecked_at >= 0.0 else "whole (structure %.0f)" % tank.structure,
 		float(cost_total) / calls, cost_most])
