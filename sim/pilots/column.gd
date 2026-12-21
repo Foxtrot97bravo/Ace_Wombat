@@ -18,14 +18,19 @@
 ## spotted is reported where it lies along the route. Nothing else in the
 ## column, or its drivers, reaches the world.
 ##
-## Tanks bounding near contact are a wave set up for its fight. Once, for a
+## Tanks bounding near contact are a wave set up for its fight: its tanks
+## and anti-air vehicles move out onto the verges (each pair's two tanks on
+## opposite sides), and there, wherever they stop, they take hull-down cover
+## (vehicle.gd), as the scouts do where they pull off. Once, for a
 ## while, every live enemy its crews have had in sight within the contact
 ## distance has been running from it, or there was none (the enemy broke, or
 ## is gone), the fight in front is over: a
 ## wave that is spent, having lost a share of its strength or with its hope
-## fallen that far, digs in where it is, every vehicle holding its place
-## ready for the counterattack; a fresher one drives on into the gap, its
-## scouts back out in front.
+## fallen that far, digs in where it is: every vehicle not out on a verge yet
+## pulls off, alternately left and right, a short way up the road, and all of
+## them hold their places there and dig in, ready for the counterattack. A
+## fresher one drives on into the gap, back on the road, its scouts back out
+## in front.
 ##
 ## Given hope (hope.gd, from its crews' sights), the column breaks when its
 ## hope is gone or it has lost 30 to 40 percent, and the break is when the
@@ -64,6 +69,8 @@ var contact: float = INF
 var bounding: bool = false
 ## Whether it has dug in, spent, where its fight ended.
 var dug_in: bool = false
+## Dug in: the line along the route each vehicle holds at, m.
+var hold_at: Array = []
 ## Whether its own crews have seen the enemy since it last moved off, and
 ## when last they had a live one close (or it set up, if later).
 var _sighted: bool = false
@@ -204,7 +211,23 @@ func scouts_lost() -> bool:
 func control() -> Array:
 	var drives: Array = _run() if broken else _march()
 	_lay_guns(drives)
+	_take_cover(drives)
 	return drives
+
+
+## Its crews' cover controls: set up, its tanks and anti-air vehicles hold
+## cover, and so do scouts pulled off the road; dug in, every vehicle holds
+## cover and digs. On the march or running, none do.
+func _take_cover(drives: Array) -> void:
+	for i in vehicles.size():
+		var held: int = 0
+		if not broken and not vehicles[i].wrecked:
+			if dug_in:
+				held = DriveInput.COVER | DriveInput.DIG
+			elif (bounding and (roles[i] == Role.TANK or roles[i] == Role.ANTI_AIR)) \
+					or (roles[i] == Role.SCOUT and drivers[i].pulled_off):
+				held = DriveInput.COVER
+		drives[i].buttons = (drives[i].buttons & ~(DriveInput.COVER | DriveInput.DIG)) | held
 
 
 ## Its gunners lay and fire while it fights; once it doesn't, its guns are
@@ -226,9 +249,9 @@ func _lay_guns(drives: Array) -> void:
 
 ## The drivers' controls on the march, and once dug in.
 func _march() -> Array:
-	if _fight_over():
+	if _fight_over() and not dug_in:
 		if _spent():
-			dug_in = true
+			_dig_in()
 		else:
 			_drive_on()
 	if dug_in:
@@ -300,6 +323,20 @@ func _start_bounding() -> void:
 	for pair in pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.from = drivers[pair.front].along
+	# Out onto the verges: each pair's front tank to the right and its partner
+	# to the left, a tank on its own to the right, the anti-air vehicles to the
+	# left and right in turn.
+	var verge: float = float(numbers.verge_m)
+	for i in vehicles.size():
+		if roles[i] == Role.TANK:
+			drivers[i].lane = verge
+	for pair in pairs:
+		drivers[pair.rear].lane = -verge
+	var turn: float = -1.0
+	for i in vehicles.size():
+		if roles[i] == Role.ANTI_AIR:
+			drivers[i].lane = verge * turn
+			turn = -turn
 
 
 ## Bounding in pairs. Moving up, the front tank drives one bound from where it
@@ -348,6 +385,7 @@ func _run_home() -> void:
 		drivers[i].follow(home, vehicles[i])
 		drivers[i].pulled_off = false
 		drivers[i].stop_at = INF
+		drivers[i].lane = 0.0
 
 
 ## Running home: each living vehicle at the run's speed, behind the one
@@ -416,12 +454,31 @@ func _drive_on() -> void:
 	bounding = false
 	_sighted = false
 	for i in vehicles.size():
+		drivers[i].lane = 0.0
 		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
 			drivers[i].follow(route, vehicles[i])
 			drivers[i].pulled_off = false
 
 
-## Dug in: every living vehicle holds where it is.
+## Digging in: every vehicle still on the road pulls off, alternately left
+## and right, moving up to verge_in_m along it to get there, and holds there;
+## the rest hold where they are.
+func _dig_in() -> void:
+	dug_in = true
+	hold_at = []
+	var verge: float = float(numbers.verge_m)
+	var turn: float = 1.0
+	for i in vehicles.size():
+		var driver: RefCounted = drivers[i]
+		hold_at.append(driver.along)
+		if vehicles[i].wrecked or driver.pulled_off or driver.lane != 0.0:
+			continue
+		driver.lane = verge * turn
+		turn = -turn
+		hold_at[i] = driver.along + float(numbers.verge_in_m)
+
+
+## Dug in: every living vehicle holds its place.
 func _hold() -> Array:
 	var drives: Array = []
 	for i in vehicles.size():
@@ -431,6 +488,6 @@ func _hold() -> Array:
 			continue
 		driver.leader = null
 		driver.leader_driver = null
-		driver.stop_at = driver.along + vehicles[i].half.z
+		driver.stop_at = hold_at[i] + vehicles[i].half.z
 		drives.append(driver.control(vehicles[i]))
 	return drives
