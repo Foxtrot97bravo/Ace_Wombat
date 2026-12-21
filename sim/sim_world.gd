@@ -624,6 +624,31 @@ func _step_missiles() -> void:
 				missile.target = -2
 			elif best == -3:
 				missile.target = -3
+		# True Star: a locked heat-seeker keeps going for the highest heat in its cone.
+		# Other jets, flares, and the sun can all steal the lock if hotter.
+		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+			var locked_heat0: float = jets[missile.target].heat()
+			var missile_dir0: Vector3 = missile.direction()
+			var best_jet: int = missile.target
+			var best_jet_score: float = locked_heat0
+			for j in jets.size():
+				if j == missile.launcher or j == missile.target or jets[j].crashed:
+					continue
+				var to: Vector3 = jets[j].position - missile.position
+				var dist: float = to.length()
+				var max_range: float = 12000.0 * sight_through(missile.position, jets[j].position, tick)
+				if dist < 80.0 or dist > max_range:
+					continue
+				var dir: Vector3 = to / dist
+				if missile_dir0.dot(dir) < missile.type.seeker_cone_cos:
+					continue
+				var heat: float = jets[j].heat()
+				var score: float = heat * (1000.0 / dist)
+				if score > best_jet_score * (1000.0 / maxf(missile.position.distance_to(jets[missile.target].position), 1.0)):
+					best_jet = j
+					best_jet_score = heat
+			if best_jet != missile.target:
+				missile.target = best_jet
 		# True Star: a locked heat-seeker can still be pulled off by a hotter flare.
 		# Idle + flares beat about 7/10; afterburner + flares at most 1/10.
 		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
