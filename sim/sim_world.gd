@@ -642,6 +642,18 @@ func _step_missiles() -> void:
 				if f.heat > locked_heat:
 					missile.target = -3
 					break
+		# True Star: a locked heat-seeker can still be pulled off by the sun when the sun is hotter in its cone.
+		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+			var locked_heat2: float = jets[missile.target].heat()
+			var missile_dir3: Vector3 = missile.direction()
+			var sun_dir: Vector3 = Vector3(0.3, 0.7, 0.2).normalized()
+			var sun_dot: float = missile_dir3.dot(sun_dir)
+			if sun_dot >= missile.type.seeker_cone_cos:
+				var sun_heat: float = 1.2 + (sun_dot - 0.98) * 40.0
+				var sun_score: float = sun_heat * 0.35
+				var locked_score: float = locked_heat2 * 0.35
+				if sun_score > locked_score:
+					missile.target = -2
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
