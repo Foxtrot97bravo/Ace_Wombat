@@ -10,9 +10,10 @@
 ## clear of the ground, cloud or no cloud, and a raid they see calls its base's
 ## alert fighters to scramble (the True Star: an airbase keeps a pair of
 ## fighters on alert that scramble when its radar sees a raid). With no radar
-## left, a raid is seen only when a site's crew sees it by eye, later: kill the
-## radar first and they launch late. A raid is over once no enemy jet has been
-## seen for raid_over_s; the next one seen is a new raid.
+## left, a raid is seen only when the crew of a site close around the base
+## (one of the group its core stands in) sees it by eye, later: kill the radar
+## first and they launch late. A raid is over once no enemy jet has been seen
+## for raid_over_s; the next one seen is a new raid.
 ##
 ## Its base falls once every one of its core buildings is wrecked.
 ##
@@ -35,6 +36,8 @@ var side: int = 0
 var sites := PackedInt32Array()
 var core := PackedInt32Array()
 var radars := PackedInt32Array()
+## The sites close around its base: those of the group its core stands in.
+var around_base := PackedInt32Array()
 ## Each armed site's crew, by its place: {"sight", "gunner", "drive": its
 ## controls}.
 var crews: Dictionary = {}
@@ -57,13 +60,17 @@ func configure(world: RefCounted, placements: Dictionary, defense_side: int, sig
 	raid_over_ticks = roundi(raid_over_s * SimConstants.TICK_RATE)
 	var catalog: Dictionary = DataFiles.load_json(SITES_FILE)
 	for group in placements.values():
+		var base_group: bool = not group.get("core", []).is_empty()
 		for entry in group.get("core", []):
 			var k: int = world.add_site(entry[0], float(entry[1]), float(entry[2]), deg_to_rad(float(entry[3])), side)
 			core.append(k)
 			sites.append(k)
+			around_base.append(k)
 		for entry in group.get("sites", []):
 			var k: int = world.add_site(entry[0], float(entry[1]), float(entry[2]), deg_to_rad(float(entry[3])), side)
 			sites.append(k)
+			if base_group:
+				around_base.append(k)
 			if catalog[entry[0]].has("sees_jets_m"):
 				radars.append(k)
 				radar_reach[k] = float(catalog[entry[0]].sees_jets_m)
@@ -100,7 +107,8 @@ func look(world: RefCounted, view: Object = null) -> void:
 
 
 ## Whether an enemy jet is seen now: by a radar, on its look of every
-## Sight.LOOK_TICKS, or by a site's crew. Starts a raid, or keeps one on.
+## Sight.LOOK_TICKS, or by the crew of a site close around the base. Starts a
+## raid, or keeps one on.
 func _watch_for_raids(world: RefCounted) -> void:
 	var by_radar: bool = false
 	for k in radars:
@@ -113,7 +121,7 @@ func _watch_for_raids(world: RefCounted) -> void:
 	var seen: bool = by_radar
 	if not seen:
 		for k in crews:
-			if world.vehicles[k].wrecked:
+			if world.vehicles[k].wrecked or not around_base.has(k):
 				continue
 			for contact in crews[k].sight.spotted():
 				if contact.kind == "jet" and contact.in_sight:
