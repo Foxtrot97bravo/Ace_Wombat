@@ -11,6 +11,9 @@ var own: RefCounted
 var contacts: Array = []
 ## Radio calls finished this tick.
 var calls: Array = []
+## Ground units the eyes picked up at their last look at the ground
+## (Contacts of kind GROUND), kept apart from the sky's.
+var ground: Array = []
 
 ## The gunsight: the contact it ranges on (-1 for none), the line the gun
 ## must point along for a round fired now to meet it, how long a round takes

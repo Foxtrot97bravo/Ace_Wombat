@@ -2,10 +2,11 @@
 ## Every tick they build a Picture of what the pilot's eyes, radar, avionics
 ## and radio give it, by the True Star's rules, and nothing more:
 ##
-## - Eyes see a fighter out to about 5 km in clear air (a missile to 1.5 km).
-##   Cloud on the sight line shortens that by the share of light that gets
-##   through, and looking into the sun cuts it to a quarter. Terrain hides
-##   everything behind it. The canopy hides what's below the nose and below
+## - Eyes see a fighter out to about 5 km in clear air (a missile to 1.5 km),
+##   and a vehicle that far for every 10 m of its length. Cloud and smoke on
+##   the sight line shorten that by the share of light that gets through, and
+##   looking into the sun cuts it to a quarter. Terrain hides everything
+##   behind it, and buildings hide what's on the ground behind them. The canopy hides what's below the nose and below
 ##   the rails, and the seat and tail hide dead astern. Under G the vignette
 ##   closes the view toward the nose, and new contacts take longer to notice.
 ##   Once in sight, a contact is kept out to a little further.
@@ -37,6 +38,8 @@ const SUN := Vector3(0.321394, 0.766044, 0.55667)
 ## sight are followed as they move.
 const SCAN_TICKS: int = 6
 const GROUND_TICKS: int = 24
+## How often the eyes look over the ground for vehicles and trucks, in ticks.
+const GROUND_UNITS_TICKS: int = 24
 const HUD_TICKS: int = 12
 
 var _world: RefCounted
@@ -56,6 +59,8 @@ var _below_tail: float = 0.14
 var _dead_astern: float = 0.21
 var _tunnel: float = 0.52
 var _notice_ticks: float = 24.0
+## How far the eyes see a ground unit for each metre of its length.
+var _ground_per_m: float = 500.0
 ## What the last sweep found: contact id -> sources.
 var _found: Dictionary = {}
 ## What each contact found looked like at the sweep that found it: between
@@ -63,6 +68,10 @@ var _found: Dictionary = {}
 var _seen: Dictionary = {}
 ## When each contact came into sight, for noticing under G.
 var _sight_since: Dictionary = {}
+## What the last look over the ground found (id -> true), and each unit as it
+## looked then.
+var _ground_found: Dictionary = {}
+var _ground_seen: Dictionary = {}
 var _ground := PackedFloat32Array()
 var _ground_heading: float = 0.0
 var _ground_origin := Vector3.ZERO
@@ -97,6 +106,7 @@ func _init(world: RefCounted, index: int, team_of: PackedInt32Array, radio: RefC
 	_dead_astern = deg_to_rad(float(eyes.get("dead_astern_deg", 12.0)))
 	_tunnel = deg_to_rad(float(eyes.get("tunnel_deg", 30.0)))
 	_notice_ticks = float(eyes.get("g_notice_s", 0.2)) * SimConstants.TICK_RATE
+	_ground_per_m = _fighter_m / float(eyes.get("ground_length_m", 10.0))
 	var jet: RefCounted = world.jets[index]
 	_lift_at_limit = jet.lift.at(rad_to_deg(jet.fbw_alpha_limit))
 	_map = MovingMap.new(world.terrain, world.structures)
@@ -112,9 +122,13 @@ func look() -> RefCounted:
 		_sweep(jet, now)
 	if (now + _phase) % GROUND_TICKS == 0 or _ground.is_empty():
 		_look_at_ground(jet, now)
+	if (now + _phase) % GROUND_UNITS_TICKS == 0:
+		_sweep_ground(jet, now)
 	picture.own = _instruments(jet, now)
 	for id in _seen:
 		picture.contacts.append(Contact.copy_of(_seen[id]))
+	for id in _ground_seen:
+		picture.ground.append(Contact.copy_of(_ground_seen[id]))
 	if _radio != null:
 		picture.calls = _radio.heard(_team_of[_index], _index, now)
 	# The sight is read at each sweep, on what that sweep found: it shows
@@ -176,6 +190,63 @@ func _sweep(jet: RefCounted, now: int) -> void:
 		var contact: RefCounted = _contact(int(id), int(_found[id]))
 		if contact != null:
 			_seen[id] = contact
+
+
+## One look over the ground: the vehicles and trucks the eyes can see now.
+func _sweep_ground(jet: RefCounted, now: int) -> void:
+	var found: Dictionary = {}
+	_ground_seen = {}
+	if jet.crashed:
+		_ground_found = found
+		return
+	var eye: Vector3 = jet.position
+	var back: Quaternion = jet.orientation.inverse()
+	var vignette: float = jet.pilot.vignette()
+	for i in _world.vehicles.size():
+		if _sees_unit(eye, back, _world.vehicles[i], _ground_found.has(Contact.VEHICLE_IDS + i), now, vignette):
+			found[Contact.VEHICLE_IDS + i] = true
+	for i in _world.trucks.size():
+		if _sees_unit(eye, back, _world.trucks[i], _ground_found.has(Contact.TRUCK_IDS + i), now, vignette):
+			found[Contact.TRUCK_IDS + i] = true
+	_ground_found = found
+	for id in found:
+		_ground_seen[id] = _ground_contact(int(id))
+
+
+## Whether the eyes see a ground unit: by its length, at the top of its box,
+## with nothing built in the way.
+func _sees_unit(eye: Vector3, back: Quaternion, unit: RefCounted, in_sight: bool, now: int, vignette: float) -> bool:
+	var spot: float = _ground_per_m * 2.0 * maxf(unit.half.z, unit.half.x)
+	var point: Vector3 = unit.centre() + Vector3.UP * unit.half.y * 0.9
+	var reach: float = spot * (_keep if in_sight else 1.0)
+	if eye.distance_squared_to(point) > reach * reach:
+		return false
+	if not _eyes_see(eye, back, point, spot, in_sight, now, vignette):
+		return false
+	return _world.structures.first_hit(eye, point, 0.0) < 0.0
+
+
+## A ground unit as the last look saw it.
+func _ground_contact(id: int) -> RefCounted:
+	var c: RefCounted = Contact.new()
+	c.id = id
+	c.kind = Contact.Kind.GROUND
+	c.sources = Contact.EYES
+	c.seen_tick = _world.tick
+	var unit: RefCounted
+	if id >= Contact.TRUCK_IDS:
+		unit = _world.trucks[id - Contact.TRUCK_IDS]
+	else:
+		var i: int = id - Contact.VEHICLE_IDS
+		unit = _world.vehicles[i]
+		c.team = _world.vehicle_sides[i] if i < _world.vehicle_sides.size() else -1
+		c.velocity = unit.orientation() * Vector3.FORWARD * unit.speed
+	c.what = unit.id
+	c.position = unit.centre()
+	c.orientation = unit.orientation()
+	c.has_orientation = true
+	c.dead = unit.wrecked
+	return c
 
 
 ## Whether the pilot's eyes, at `eye` and turned by `back` into the cockpit's
