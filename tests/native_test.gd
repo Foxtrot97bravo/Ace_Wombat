@@ -24,6 +24,7 @@ const TESTS: Array[String] = [
 	"test_native_surfaces_agree",
 	"test_native_drive_agrees",
 	"test_native_drivers_agree",
+	"test_native_nearest_agrees",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -58,6 +59,10 @@ const DRIVERS_PER_ROAD: int = 24
 const DRIVER_TICKS: int = 1500
 ## The control's drivers aim this much farther ahead, as a share.
 const CONTROL_AIM: float = 1.000001
+## Points tried about each road for the nearest point along it, and how far
+## the control's points are moved, m.
+const NEAREST_POINTS: int = 20000
+const CONTROL_MOVED_M: float = 0.001
 
 
 ## Random paths over a terrain, from a seed: on and off the grid, starting a
@@ -804,4 +809,61 @@ func test_native_drivers_agree() -> Dictionary:
 		"detail": "%d of %d driver-ticks differed (%d of %d drivers working natively; %d driver-ticks hard over, %d following); the drivers took %.1fx less time natively; control: GDScript drivers aiming a millionth farther ahead differed on %d driver-ticks, caught" % [
 			compared[0], DRIVER_TICKS * count, native_count, count, compared[1], compared[2],
 			float(compared[4]) / maxf(float(compared[3]), 1.0), control[0]],
+	}
+
+
+## How many points about the Front Line map's roads a native road driver puts
+## at a different place along the route, or segment, than one finding it in
+## GDScript with its grid, with the GDScript points moved `moved` m (0 for
+## none): on the road, beside it, and out to 5 km off. Returns [differ,
+## points, µs natively, µs in GDScript].
+static func _nearest_compared(moved: float) -> Array:
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6301
+	var differ: int = 0
+	var total: int = 0
+	var native_us: int = 0
+	var gdscript_us: int = 0
+	for name in map.roads:
+		var points: Array = map.roads[name].points
+		var line: Array = RoadDriver.line_of(points)
+		var native: RefCounted = RoadDriver.new()
+		var here: RefCounted = RoadDriver.new()
+		for driver in [native, here]:
+			driver.route = line[0]
+			driver._along = line[1]
+		here._parts_changed = 1
+		for n in NEAREST_POINTS:
+			var p: Array = points[rng.randi_range(0, points.size() - 1)]
+			var off: float = [0.0, 9.0, 40.0, 600.0, 5000.0][n % 5]
+			var q := Vector2(float(p[0]), float(p[1])) + Vector2.from_angle(rng.randf() * TAU) * off * rng.randf()
+			var t0: int = Time.get_ticks_usec()
+			var a: float = native.nearest_along(q)
+			var t1: int = Time.get_ticks_usec()
+			var b: float = here.nearest_along(q + Vector2(moved, 0.0))
+			gdscript_us += Time.get_ticks_usec() - t1
+			native_us += t1 - t0
+			total += 1
+			if a != b or native._segment != here._segment:
+				differ += 1
+	return [differ, total, native_us, gdscript_us]
+
+
+## The native nearest point along a route agrees with road_driver.gd's grid to
+## the bit: 20,000 points about each of the Front Line map's roads, on them,
+## beside them and out to 5 km off, every distance along and segment the
+## same. Control: GDScript points a millimetre away differ, and are caught.
+func test_native_nearest_agrees() -> Dictionary:
+	if Native.route_follower() == null:
+		return {"name": "The native nearest point agrees", "passed": false,
+			"detail": "the native module has no route follower (%s)" % Native.EXTENSION}
+	var compared: Array = _nearest_compared(0.0)
+	var control: Array = _nearest_compared(CONTROL_MOVED_M)
+	return {
+		"name": "The native nearest point agrees",
+		"passed": compared[0] == 0 and control[0] > 0,
+		"detail": "%d of %d points differed, at %.2f µs a point natively against %.2f with the grid in GDScript; control: points %.0f mm away differed on %d, caught" % [
+			compared[0], compared[1], float(compared[2]) / compared[1], float(compared[3]) / compared[1],
+			CONTROL_MOVED_M * 1000.0, control[0]],
 	}
