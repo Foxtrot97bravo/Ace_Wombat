@@ -318,12 +318,19 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	var turn: float = turn_rate(controls.steer, speed, on, normal)
 	heading = wrapf(heading + turn * dt, -PI, PI)
 	_take_cover(under[1], turn, dt)
-	# It moves along the ground, and sits on it.
+	# It moves along the ground, and sits on it. Standing still, the ground
+	# under it is the ground it started the tick on.
+	var from_x: float = ground_x
+	var from_z: float = ground_z
 	ground_x += ahead.x * speed * dt
 	ground_z += ahead.z * speed * dt
-	var after: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
+	var after: Array = under
+	var after_up: Vector3 = normal
+	if ground_x != from_x or ground_z != from_z:
+		after = world.structures.surface_at(ground_x, ground_z, world.terrain)
+		after_up = _normal(world, ground_x, ground_z, after[1])
 	position = Vector3(ground_x, after[0], ground_z)
-	up = _normal(world, ground_x, ground_z, after[1])
+	up = after_up
 	if after[1] == "sea":
 		_flood()
 
