@@ -1,5 +1,5 @@
 {
-	"note": "The carrier side's ships at sea (Prototype missions: Front Line), all drafts. The carrier group: the carrier holds its spot where the map puts it (Kish, December 2026), with its escorts in an inner and an outer ring and a picket out ahead toward the enemy, each a kind of ship (ships.json) and its station, metres to the carrier's right and ahead of it, laid out to fit the map's carrier waters and keep clear of the shore. The escorts take their stations at the cruising speed, knots. Landings: the carrier side's waves leave the carrier group in landing craft, as many as they need (each carries its kind's load, ships.json). Each craft has its own berth, in a line beside the carrier: the first at launch (metres right of the carrier and ahead), the rest berth_m apart along the carrier, one ahead, one astern. The landing beach is cut into lanes lane_m apart; a wave's craft take a block of free lanes side by side, the block nearest the beach exit, and wait at their berths until one is free. They run in to off_beach_m off the waterline, then up their lanes for a point inland_m past it, so they run up onto the beach, at cruise_kn. Once every craft of a wave has beached or sunk, the vehicles of those that beached come ashore in a line along the beach in front of them, ashore_m up from where the sand is dry (where a vehicle doesn't flood); those of a sunk craft are lost with it. The craft back off for back_off_s, which frees their lanes, and sail back to their berths for the next wave.",
+	"note": "The carrier side's ships at sea (Prototype missions: Front Line), all drafts. The carrier group: the carrier holds its spot where the map puts it (Kish, December 2026), with its escorts in an inner and an outer ring and a picket out ahead toward the enemy, each a kind of ship (ships.json) and its station, metres to the carrier's right and ahead of it, laid out to fit the map's carrier waters and keep clear of the shore. The escorts take their stations at the cruising speed, knots. Landings: the carrier side's waves go ashore in landing craft, as many as they need (each carries its kind's load, ships.json). The landing beach is cut into lanes lane_m apart, and the craft wait at berths berth_m apart in a line across from it, berths_right_m to the carrier's right, beyond its inner ring. A wave takes a block of free lanes side by side, the block nearest the beach exit, or waits aboard until one is free; its craft, the ones waiting nearest its lanes or new ones, each take the lane across from it, so their tracks don't cross. They run in at cruise_kn to off_beach_m off the waterline, then up their lanes for a point inland_m past it, so they run up onto the beach. Once every craft of a wave has beached or sunk, the vehicles of those that beached come ashore in a line along the beach in front of them, ashore_m up from where the sand is dry (where a vehicle doesn't flood); those of a sunk craft are lost with it. The craft back off for back_off_s, which frees their lanes, and sail back to their berths between the lanes, clear of craft running in.",
 	"carrier_group": {
 		"carrier": "carrier",
 		"inner_ring": [["destroyer", 1500.0, 0.0], ["destroyer", -1500.0, 0.0]],
@@ -9,8 +9,8 @@
 	},
 	"landing": {
 		"craft": "landing_craft",
-		"launch": [400.0, 0.0],
-		"berth_m": 50.0,
+		"berths_right_m": 2000.0,
+		"berth_m": 40.0,
 		"lane_m": 120.0,
 		"off_beach_m": 800.0,
 		"inland_m": 60.0,
