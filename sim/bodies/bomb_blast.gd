@@ -125,6 +125,14 @@ static func _boxes(boxes: Array, struck: int, type: RefCounted, at: Vector3, way
 		var box: RefCounted = boxes[k]
 		var amount: float = type.direct_hit
 		if k != struck:
+			# Quick check: the blast's measure is never shorter than the plain
+			# distance (over up_share, upward, where that is above 1), so a box
+			# standing farther than the blast's edge, its size and how far it
+			# moved this tick takes nothing.
+			var moved: float = box.was_position.distance_to(box.position) if "was_position" in box else 0.0
+			var near: float = type.edge * maxf(type.up_share, 1.0) + box.half.length() + box.half.y + moved
+			if at.distance_squared_to(box.position) > near * near:
+				continue
 			var gap: float = truck_distance(box, at, type.up_share, share)
 			if type.back_share < 1.0:
 				gap *= back_stretch(box.nearest_point_at(at, share) - at, way, type.back_share)
