@@ -1,13 +1,17 @@
 // A crew's look out, ported line for line from sim/pilots/sight.gd (look,
 // _beyond, sees, clear_line, _update and _look_for_friends) for crews whose
-// sight changes none of them. GDScript works its floats in 64 bits and a
+// sight changes none of them, with sim/air/smoke.gd's depth and inside_share
+// for the smoke on a line. GDScript works its floats in 64 bits and a
 // Vector3's parts in 32, so this does too, in the same order, and min picks
 // as Godot's does. Keep them in step: a change to one is a change to both,
 // and the native sight test checks they agree to the bit.
 #include "sight_looker.h"
 
+#include <cmath>
+
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
@@ -25,12 +29,20 @@ inline double gd_minf(double a, double b) {
 	return a < b ? a : b;
 }
 
+inline double gd_maxf(double a, double b) {
+	return a > b ? a : b;
+}
+
+// smoke.gd's VIEW_FIELDS.
+const int64_t SMOKE_FIELDS = 8;
+
 } // namespace
 
 void SightLooker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_view", "vehicles", "jets", "vehicle_keys", "jet_keys", "walker", "carrier",
 								 "sight_through", "clear_air", "world_id", "tick"),
 			&SightLooker::set_view);
+	ClassDB::bind_method(D_METHOD("set_smoke", "columns", "cloud_sight", "has_cloud"), &SightLooker::set_smoke);
 	ClassDB::bind_method(D_METHOD("matches", "world_id", "tick"), &SightLooker::matches);
 	ClassDB::bind_method(D_METHOD("look", "contacts", "eyes", "side", "optics", "visibility", "self", "unit", "reaction"),
 			&SightLooker::look);
@@ -88,6 +100,10 @@ void SightLooker::set_view(const Array &p_vehicles, const Array &p_jets, const P
 	carrier = hull::from(p_carrier);
 	sight_through = p_sight_through;
 	clear_air = p_clear_air;
+	native_air = false;
+	has_cloud = false;
+	cloud_sight = Callable();
+	smoke.clear();
 	world_id = p_world_id;
 	tick = p_tick;
 	vehicle_kind = "vehicle";
@@ -100,6 +116,85 @@ void SightLooker::set_view(const Array &p_vehicles, const Array &p_jets, const P
 	key_heading = String("heading");
 	key_tick = String("tick");
 	key_in_sight = in_sight_key;
+}
+
+void SightLooker::set_smoke(const PackedFloat64Array &p_columns, const Callable &p_cloud_sight, bool p_has_cloud) {
+	native_air = true;
+	has_cloud = p_has_cloud;
+	cloud_sight = p_cloud_sight;
+	smoke.assign(p_columns.size(), 0.0);
+	for (int64_t i = 0; i < p_columns.size(); i++) {
+		smoke[i] = p_columns[i];
+	}
+}
+
+double SightLooker::inside_share(const Vector3 &p_a, const Vector3 &p_b, double x, double y, double z, double radius,
+		double top, double lean_x, double lean_z) {
+	const double ay = (double)p_a.y - y;
+	const double by = (double)p_b.y - y;
+	// Quick check: the line passes over or under it.
+	if ((ay < 0.0 && by < 0.0) || (ay > top && by > top)) {
+		return 0.0;
+	}
+	const double ax = (double)p_a.x - x - lean_x * ay;
+	const double az = (double)p_a.z - z - lean_z * ay;
+	const double bx = (double)p_b.x - x - lean_x * by;
+	const double bz = (double)p_b.z - z - lean_z * by;
+	// Quick check: the line passes it by to one side.
+	if ((ax < -radius && bx < -radius) || (ax > radius && bx > radius) || (az < -radius && bz < -radius) ||
+			(az > radius && bz > radius)) {
+		return 0.0;
+	}
+	double lo = 0.0;
+	double hi = 1.0;
+	const double dy = by - ay;
+	if (dy != 0.0) {
+		const double t0 = (0.0 - ay) / dy;
+		const double t1 = (top - ay) / dy;
+		lo = gd_maxf(lo, gd_minf(t0, t1));
+		hi = gd_minf(hi, gd_maxf(t0, t1));
+		if (hi <= lo) {
+			return 0.0;
+		}
+	}
+	const double dx = bx - ax;
+	const double dz = bz - az;
+	const double qa = dx * dx + dz * dz;
+	const double qb = ax * dx + az * dz;
+	const double qc = ax * ax + az * az - radius * radius;
+	if (qa == 0.0) {
+		return qc <= 0.0 ? hi - lo : 0.0;
+	}
+	const double disc = qb * qb - qa * qc;
+	if (disc <= 0.0) {
+		return 0.0;
+	}
+	const double root = std::sqrt(disc);
+	lo = gd_maxf(lo, (-qb - root) / qa);
+	hi = gd_minf(hi, (-qb + root) / qa);
+	return hi > lo ? hi - lo : 0.0;
+}
+
+// smoke.gd's depth, over the columns burning now.
+double SightLooker::smoke_depth(const Vector3 &p_a, const Vector3 &p_b) const {
+	double total = 0.0;
+	double length = -1.0;
+	const int64_t n = (int64_t)smoke.size() / SMOKE_FIELDS;
+	for (int64_t c = 0; c < n; c++) {
+		const double *s = &smoke[c * SMOKE_FIELDS];
+		const double share = inside_share(p_a, p_b, s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
+		if (share <= 0.0) {
+			continue;
+		}
+		if (length < 0.0) {
+			const double dx = (double)p_b.x - (double)p_a.x;
+			const double dy = (double)p_b.y - (double)p_a.y;
+			const double dz = (double)p_b.z - (double)p_a.z;
+			length = std::sqrt(dx * dx + dy * dy + dz * dz);
+		}
+		total += share * length * s[7];
+	}
+	return total;
 }
 
 bool SightLooker::matches(int64_t p_world_id, int64_t p_tick) const {
@@ -123,6 +218,14 @@ bool SightLooker::sees(const Vector3 &p_eyes, const Vector3 &p_at, double p_leng
 	// clear_line: the terrain, the hull, then the cloud and smoke.
 	if (walker->first_hit(p_eyes, p_at, 0.0) >= 0.0 || hull::hit(carrier, p_eyes, p_at, 0.0) >= 0.0) {
 		return false;
+	}
+	if (native_air) {
+		// The wind's sight: its cloud_sight times smoke.gd's through.
+		double through = has_cloud ? (double)cloud_sight.call(p_eyes, p_at, tick) : 1.0;
+		if (!smoke.empty()) {
+			through = through * UtilityFunctions::exp(-smoke_depth(p_eyes, p_at));
+		}
+		return through >= SEE_THROUGH;
 	}
 	if (clear_air) {
 		return true;
