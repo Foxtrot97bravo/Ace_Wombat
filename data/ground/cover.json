@@ -1,5 +1,5 @@
 {
-	"note": "How ground vehicles take cover (Prototype missions: Front Line, sim/bodies/vehicle.gd), as real tank crews do. Game numbers, all drafts, as the True Star has none yet. Cover is taken only on cover_on ground (open ground and sand, which have folds to use and can be dug; not a road, runway or deck): stopped with its cover control held, a vehicle settles hull-down in hull_down_s, the lower hull_down_share of its height behind the earth and only its turret showing; also told to dig in, it deepens that over dig_in_s to dug_in_share. Moving faster than moving_m_s, it leaves its cover at once. What's behind the earth can't be struck: a shell or bomb that would hit it there bursts on the earth instead. A blast is measured to the part above the earth, and crews see only that part, so they spot a vehicle in cover as much nearer as it is smaller.",
+	"note": "How ground vehicles take cover (Prototype missions: Front Line, sim/bodies/vehicle.gd), as real tank crews do. Game numbers, all drafts, as the True Star has none yet. Cover is taken only on cover_on ground (open ground and sand, which have folds to use and can be dug, and a crater a burst left; not a road, runway or deck): stopped with its cover control held, a vehicle settles hull-down in hull_down_s, the lower hull_down_share of its height behind the earth and only its turret showing; also told to dig in, it deepens that over dig_in_s to dug_in_share. Moving faster than moving_m_s, it leaves its cover at once. What's behind the earth can't be struck: a shell or bomb that would hit it there bursts on the earth instead. A blast is measured to the part above the earth, and crews see only that part, so they spot a vehicle in cover as much nearer as it is smaller.",
 	"hull_down_share": 0.6,
 	"hull_down_s": 10.0,
 	"dug_in_share": 0.8,
@@ -7,6 +7,7 @@
 	"moving_m_s": 0.5,
 	"cover_on": [
 		"ground",
-		"sand"
+		"sand",
+		"crater"
 	]
 }
