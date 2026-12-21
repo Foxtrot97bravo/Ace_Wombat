@@ -66,6 +66,8 @@ var aimed_at := Vector3.ZERO
 var flight_time: float = 0.0
 var _shot: int = 0
 var _salt: int = 0
+## Stagger offset so gunners don't all search on the same tick.
+var _offset: int = 0
 
 
 ## Sets the gunner up for its vehicle and its crew's sight. `shell_type` is
@@ -75,6 +77,7 @@ func take_post(gunned: RefCounted, crew_sight: RefCounted, shell_type: RefCounte
 	vehicle = gunned
 	sight = crew_sight
 	_salt = salt
+	_offset = salt % AIM_TICKS
 	var numbers: Dictionary = vehicle.gun
 	lay_error = float(numbers.lay_error_mrad) * 0.001
 	tolerance = float(numbers.lay_tolerance_mrad) * 0.001
@@ -97,7 +100,7 @@ func control(tick: int, drive: RefCounted) -> void:
 		drive.elevate = 0.0
 		drive.buttons &= ~DriveInput.FIRE
 		return
-	if tick % AIM_TICKS == 0:
+	if tick % AIM_TICKS == _offset:
 		_aim(tick)
 	if not has_target:
 		drive.traverse = 0.0
