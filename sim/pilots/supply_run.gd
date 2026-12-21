@@ -5,8 +5,9 @@
 ## through, coming to a stop at the lane's end, it brings the carrier side
 ## its reinforcements, tickets. It unloads there, then sails back out with
 ## its escorts, first turning about to the side clear of land, past the
-## lane's start and offshore_m beyond it, where it turns about again to wait
-## facing in, so its next run, reload_s later, leaves formed up.
+## lane's start and out to sea, where it turns about again to wait offshore_m
+## beyond the lane's start, facing in along it, so its next run, reload_s
+## later, leaves formed up and sails straight in.
 ## A supply ship that's sunk brings nothing: its escorts stay by the wreck
 ## until the next run, reload_s later, brings a new one, and new escorts for
 ## any that were sunk. Each run leaves only once its escorts have formed up
@@ -38,10 +39,9 @@ var numbers: Dictionary = {}
 var lane: Array = []
 var beach_at := Vector2.ZERO
 ## Where its convoy waits between runs, facing in, and the turn about that
-## brings it there: out past the offshore point, then across.
+## brings it there from the lane's start, [x, z] points.
 var waiting_at := Vector2.ZERO
-var _turn_out := Vector2.ZERO
-var _turn_across := Vector2.ZERO
+var _turn_points: Array = []
 var side: int = 0
 ## Its supply ship's place in the world's vehicles and its helmsman, and its
 ## escorts' (-1 for one not yet made), one for each of the sea wave's
@@ -77,18 +77,20 @@ func configure(world: RefCounted, run_numbers: Dictionary, map: Dictionary, run_
 	return self
 
 
-## The offshore point, offshore_m out to sea beyond the supply lane's start
-## along its first leg.
+## The offshore point, offshore_m out to sea beyond the supply lane's start,
+## on its first leg carried on.
 func offshore_point() -> Vector2:
 	var a := Vector2(float(lane[0][0]), float(lane[0][1]))
 	var b := Vector2(float(lane[1][0]), float(lane[1][1]))
 	return a - (b - a).normalized() * float(numbers.offshore_m)
 
 
-## Where its convoy waits, facing in: a tactical diameter to the side of the
-## offshore point, the side clear of land for the turn about beyond it (away
-## from the beach if both are), and that turn: on out a tactical diameter
-## past the offshore point, then across to beyond where it waits.
+## Where its convoy waits, facing in: at the offshore point, on the lane's
+## first leg carried out to sea. And the turn about that brings it there from
+## the lane's start: out a tactical diameter to one side of that line (the
+## side clear of land for the turn, away from the beach if both are), on out
+## a tactical diameter past the offshore point, across, and back in along the
+## line.
 func _lay_out_waiting(world: RefCounted) -> void:
 	var radius: float = float(DataFiles.load_json(SHIPS_FILE)[numbers.ship].tactical_diameter_m) * 0.5
 	var off: Vector2 = offshore_point()
@@ -102,9 +104,8 @@ func _lay_out_waiting(world: RefCounted) -> void:
 	if (other_clear and not one_clear) or (one_clear == other_clear
 			and (off - across * 2.0 * radius).distance_to(beach_at) > (off + across * 2.0 * radius).distance_to(beach_at)):
 		across = -across
-	waiting_at = off + across * 2.0 * radius
-	_turn_out = beyond
-	_turn_across = beyond + across * 2.0 * radius
+	waiting_at = off
+	_turn_points = [off + across * 2.0 * radius, beyond + across * 2.0 * radius, beyond]
 
 
 ## How far out its farthest escort's station is from the supply ship.
@@ -239,8 +240,8 @@ func _route_out(world: RefCounted, supply: RefCounted) -> Array:
 	var route: Array = [[here.x, here.y], [turn.x, turn.y]]
 	for i in range(lane.size() - 2, -1, -1):
 		route.append(lane[i])
-	route.append([_turn_out.x, _turn_out.y])
-	route.append([_turn_across.x, _turn_across.y])
+	for p in _turn_points:
+		route.append([p.x, p.y])
 	route.append([waiting_at.x, waiting_at.y])
 	return route
 
