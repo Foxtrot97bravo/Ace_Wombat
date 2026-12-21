@@ -12,7 +12,13 @@ var name: String = ""
 ## The middle of its base, on the ground, and the way it faces: radians from
 ## north (-z), clockwise seen from above.
 var position := Vector3.ZERO
-var heading: float = 0.0
+var heading: float = 0.0:
+	set(value):
+		heading = value
+		_turn_count += 1
+## How many times its heading has been set (and a vehicle's up,
+## vehicle.gd): what a vehicle works out from them stands until it changes.
+var _turn_count: int = 0
 ## Half its width, height and length (m).
 var half := Vector3(1.25, 1.5, 3.5)
 var strength: float = 100.0
