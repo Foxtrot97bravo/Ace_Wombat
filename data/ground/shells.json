@@ -1,10 +1,17 @@
 {
-	"note": "Shells ground guns fire (Prototype missions: Front Line): each flies as a Stage 10 bomb body, under gravity and its drag (drag area, m², times the drag factor by Mach), and bursts with a blast like a bomb's (direct hit on the box it strikes, the full blast within full_within_m, falling off to nothing at edge_m). Game numbers, all drafts, as the True Star has none: a tank shell's direct hit takes two thirds of a tank, and its blast wrecks anything lighter close by.",
+	"note": "Shells ground guns fire (Prototype missions: Front Line): each flies as a Stage 10 bomb body, under gravity and its drag (drag area, m², times the drag factor by Mach), and bursts with a blast like a bomb's (direct hit on the box it strikes, the full blast within full_within_m, falling off to nothing at edge_m). Game numbers, all drafts, as the True Star has none: a tank shell's direct hit takes two thirds of a tank, and its blast wrecks anything lighter close by. A naval shell (a destroyer's 127 mm, data/naval/ships.json) carries more explosive: its direct hit takes most of a tank, and its blast wrecks a scout car or a truck within a few metres.",
 	"tank_shell": {
 		"name": "Tank shell",
 		"mass_kg": 23,
 		"drag_area_m2": 0.0113,
 		"drag_mach": [[0, 0.25], [0.8, 0.27], [1.0, 0.45], [1.2, 0.42], [2.0, 0.33], [3.0, 0.28], [4.0, 0.25]],
 		"blast": {"direct_hit": 400, "full_within_m": 3.0, "full": 120, "edge_m": 10.0}
+	},
+	"naval_shell": {
+		"name": "Naval shell",
+		"mass_kg": 31.75,
+		"drag_area_m2": 0.0127,
+		"drag_mach": [[0, 0.2], [0.8, 0.22], [1.0, 0.4], [1.2, 0.38], [2.0, 0.3], [3.0, 0.26], [4.0, 0.24]],
+		"blast": {"direct_hit": 500, "full_within_m": 6.0, "full": 150, "edge_m": 20.0}
 	}
 }
