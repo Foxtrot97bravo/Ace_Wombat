@@ -1,5 +1,5 @@
 {
-	"note": "How supply trucks top up the guns of their own side's vehicles (Prototype missions: Front Line, sim/world/resupply.gd). Game numbers, all drafts, as the True Star has none yet: a truck and a vehicle both stopped (no faster than stopped_m_s) with their middles within reach_m of each other hand over one shell every shell_every_s and rounds_per_s rounds a second, the truck serving the emptiest vehicle in reach, until the vehicle is full or the truck is out. Each carrier starts with the stock it carries, about 7 t: 120 tank shells and 1,920 rounds of 35 mm, enough for three tanks and three anti-air vehicles. Repairing and rearming cost no tickets.",
+	"note": "How supply trucks top up the guns of their own side's vehicles (Prototype missions: Front Line, sim/world/resupply.gd). Game numbers, all drafts, as the True Star has none yet: a truck and a vehicle both stopped (no faster than stopped_m_s) with their middles within reach_m of each other hand over one shell every shell_every_s and rounds_per_s rounds a second, the truck serving the emptiest vehicle in reach, until the vehicle is full or the truck is out. Each carrier starts with the stock it carries: 120 tank shells and 1,920 rounds of 35 mm, three tanks' and three anti-air vehicles' loads. Repairing and rearming cost no tickets.",
 	"reach_m": 15.0,
 	"stopped_m_s": 0.5,
 	"shell_every_s": 5.0,
