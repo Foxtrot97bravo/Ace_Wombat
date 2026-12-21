@@ -68,6 +68,8 @@ var _shot: int = 0
 var _salt: int = 0
 ## Stagger offset so gunners don't all search on the same tick.
 var _offset: int = 0
+## Last contact the gunner aimed at, to skip the full scan when it is still valid.
+var _last_seen: Dictionary = {}
 
 
 ## Sets the gunner up for its vehicle and its crew's sight. `shell_type` is
@@ -132,14 +134,28 @@ func control(tick: int, drive: RefCounted) -> void:
 func _aim(tick: int) -> void:
 	var from: Vector3 = vehicle.gun_pivot()
 	var best: Dictionary = {}
-	var nearest: float = INF
-	for seen in sight.spotted():
-		if not engages(seen):
-			continue
-		var d: float = from.distance_to(seen.at)
-		if d < nearest:
-			nearest = d
-			best = seen
+	# Keep the last target if it is still spotted, still the right kind, and still in reach.
+	if not _last_seen.is_empty():
+		var still: bool = false
+		for seen in sight.spotted():
+			if is_same(seen, _last_seen) and engages(seen) and from.distance_to(seen.at) <= reach:
+				still = true
+				best = seen
+				break
+		if still:
+			_last_seen = best
+		else:
+			_last_seen = {}
+	if _last_seen.is_empty():
+		var nearest: float = INF
+		for seen in sight.spotted():
+			if not engages(seen):
+				continue
+			var d: float = from.distance_to(seen.at)
+			if d < nearest:
+				nearest = d
+				best = seen
+		_last_seen = best
 	var had_target: bool = has_target
 	var was_turret: float = aim_turret
 	var was_pitch: float = aim_pitch
