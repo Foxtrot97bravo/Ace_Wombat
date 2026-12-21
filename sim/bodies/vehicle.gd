@@ -5,10 +5,11 @@
 ## Its engine pushes it along the ground with the power that reaches its
 ## tracks or wheels, never more than its gears or the grip allow. Rolling
 ## resistance, which depends on the surface and grows with speed, the slope
-## and the air hold it back. So its speed on any road, slope or ground is
-## wherever those balance: nothing caps it. The brakes and rolling resistance
-## also hold it still, against anything up to their size: a parked vehicle
-## stays put on a slope its brakes can hold.
+## and the air hold it back; in a crater a burst left (craters.gd) it rolls
+## and grips as its ground table's "crater" says. So its speed on any road,
+## slope or ground is wherever those balance: nothing caps it. The brakes and
+## rolling resistance also hold it still, against anything up to their size:
+## a parked vehicle stays put on a slope its brakes can hold.
 ##
 ## It sits on the ground, tilted with it, and steers like its kind: tracked
 ## vehicles pivot on the spot and wheeled ones turn their front wheels, both
@@ -58,7 +59,7 @@ const CREEP: float = 0.01
 ## The surfaces the native drive knows, in its order (ground_surfaces.h), and
 ## the parts of the drive it does as this script does them: a vehicle whose
 ## script changes any of them drives in GDScript.
-const NATIVE_SURFACES: Array = ["deck", "sea", "runway", "road", "sand", "ground"]
+const NATIVE_SURFACES: Array = ["deck", "sea", "runway", "road", "sand", "ground", "crater"]
 const NATIVE_DRIVE_PARTS: Array = ["cover", "_normal", "_ahead", "level_ahead", "next_speed", "forces",
 		"turn_rate", "_take_cover", "_flood"]
 
@@ -392,7 +393,7 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	if surfaces != null:
 		_drive_natively(surfaces, _drive_walker, dt)
 		return
-	var under: Array = world.structures.surface_at(ground_x, ground_z, world.terrain)
+	var under: Array = world.structures.drive_surface_at(ground_x, ground_z, world.terrain)
 	if under[1] == "sea":
 		_flood()
 		return
@@ -412,7 +413,7 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	var after: Array = under
 	var after_up: Vector3 = normal
 	if ground_x != from_x or ground_z != from_z:
-		after = world.structures.surface_at(ground_x, ground_z, world.terrain)
+		after = world.structures.drive_surface_at(ground_x, ground_z, world.terrain)
 		after_up = _normal(world, ground_x, ground_z, after[1])
 	position = Vector3(ground_x, after[0], ground_z)
 	up = after_up
