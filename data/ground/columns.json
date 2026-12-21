@@ -23,7 +23,7 @@
 	"bound_m": 150.0,
 	"pull_off_m": 20.0,
 	"verge_m": 9.0,
-	"verge_in_m": 30.0,
+	"verge_in_m": 40.0,
 	"clear_s": 10.0,
 	"fleeing_m_s": 2.0,
 	"spent_share": 0.2,
