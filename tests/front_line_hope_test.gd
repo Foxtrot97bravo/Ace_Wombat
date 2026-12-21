@@ -5,13 +5,13 @@
 ## losses, and most of a broken unit's losses come after it breaks.
 ##
 ## The fights are scripted, as the gate says; everything else in them is the
-## sim. A battalion (columns.json) holds the end of its road on open ground,
-## facing north. In an even fight another battalion holds the end of its own
+## sim. A wave (columns.json) holds the end of its road on open ground,
+## facing north. In an even fight another wave holds the end of its own
 ## road 1.8 to 2.4 km away, facing it. In an overwhelming fight two
-## battalions come on at it along two roads from 3 km out, marching as
+## waves come on at it along two roads from 3 km out, marching as
 ## columns do and bounding near contact, and a battery of six guns off the
 ## map (its shells carry no shooter) shells it wherever their crews see it.
-## Every battalion is a column with its hope. Each tank whose column is still
+## Every wave is a column with its hope. Each tank whose column is still
 ## fighting fires at the nearest live enemy vehicle its own crew has spotted
 ## and has in sight within its gun's reach, a shell every reload: the script
 ## lands the shell where the target is, scattered by the fire's spread (one
@@ -53,11 +53,11 @@ const GUNNERY_FILE: String = "res://data/ground/gunnery.json"
 ## Even and overwhelming fights, turn about; each control fights fewer.
 const FIGHTS: int = 100
 const CONTROL_FIGHTS: int = 20
-## Two battalions holding the ends of their roads stand this far apart, front
+## Two waves holding the ends of their roads stand this far apart, front
 ## to front, m.
 const APART_LEAST_M: float = 1800.0
 const APART_MOST_M: float = 2400.0
-## Overwhelming: the two battalions coming on march along roads this far to
+## Overwhelming: the two waves coming on march along roads this far to
 ## each side of the holder's, their leads starting this far out, their roads
 ## ending this far short of it.
 const COMING_OFF_M: float = 250.0
@@ -70,12 +70,12 @@ const BATTERY_RELOAD_S: float = 8.0
 const BATTERY_SPREAD_M: float = 30.0
 ## A tank's spread, one standard deviation each way, as a share of the range.
 const SPREAD_SHARE: float = 0.001
-## A holding battalion's places, m back from the end of its road, and a
+## A holding wave's places, m back from the end of its road, and a
 ## marching one's, m back from its lead, both in marching order (the march
 ## gaps of columns.json).
 const HOLD_BACK_M: Array[float] = [0.0, 25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 300.0, 330.0, 360.0]
 const MARCH_BACK_M: Array[float] = [0.0, 86.0, 693.0, 741.0, 788.0, 836.0, 884.0, 1192.0, 1230.0, 1268.0]
-## Every road runs back this far behind where its battalion starts, m.
+## Every road runs back this far behind where its wave starts, m.
 const ROAD_BACK_M: float = 6000.0
 ## A fight ends this long after its first break, once no gun has fired for
 ## this long, or at the last, s.
@@ -101,7 +101,7 @@ const BREAK_FIGHTS: float = 0.9
 enum Role { HOLDS, HOLDS_EVEN, COMES_ON }
 
 
-## One battalion in a fight: its column, its vehicles' places in the world,
+## One wave in a fight: its column, its vehicles' places in the world,
 ## its role, and whether it ever fought on at 40 percent lost.
 class _Unit:
 	var column: RefCounted
@@ -111,7 +111,7 @@ class _Unit:
 
 
 ## A gun the script fires: a tank's (its crew finds the target) or the
-## battery's (the coming battalions' crews call the fire).
+## battery's (the coming waves' crews call the fire).
 class _Gun:
 	var unit: int = -1
 	var member: int = -1
@@ -297,7 +297,7 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	return {"seconds": tick / 120.0, "units": out_units}
 
 
-## A battalion on a straight road from points[0] to points[1], on a side, its
+## A wave on a straight road from points[0] to points[1], on a side, its
 ## lead `lead_at` m along it and the rest `back` m behind it in marching
 ## order, formed into a column (from a script) with its crews' sights.
 static func _unit(world: RefCounted, march: Dictionary, sight_numbers: Dictionary, points: Array, lead_at: float,
@@ -310,9 +310,9 @@ static func _unit(world: RefCounted, march: Dictionary, sight_numbers: Dictionar
 	var unit := _Unit.new()
 	unit.role = role
 	var members: Array = []
-	for i in march.battalion.size():
+	for i in march.wave.size():
 		var at: Vector2 = lead - way * float(back[i])
-		var k: int = world.add_vehicle(march.battalion[i], at.x, at.y, heading, side)
+		var k: int = world.add_vehicle(march.wave[i], at.x, at.y, heading, side)
 		unit.indices.append(k)
 		members.append(world.vehicles[k])
 	unit.column = column_script.new()
@@ -381,7 +381,7 @@ static func _nearest(world: RefCounted, sight: RefCounted, tank: RefCounted) -> 
 	return best
 
 
-## The live enemy vehicles the coming battalions' living crews, still
+## The live enemy vehicles the coming waves' living crews, still
 ## fighting, have spotted and have in sight: for the battery.
 static func _called(world: RefCounted, units: Array) -> Array:
 	var called: Dictionary = {}
