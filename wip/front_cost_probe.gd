@@ -24,6 +24,7 @@ func _initialize() -> void:
 	var drives: Array = []
 	var spent: Dictionary = {"look_tick": 0, "look_other": 0, "control": 0, "step": 0}
 	var look_ticks: int = 0
+	var worst: int = 0
 	var other_ticks: int = 0
 	for tick in minutes * 60 * 120:
 		for base in bases:
@@ -38,6 +39,7 @@ func _initialize() -> void:
 		var t2: int = Time.get_ticks_usec()
 		world.step([], drives)
 		var t3: int = Time.get_ticks_usec()
+		worst = maxi(worst, t3 - t0)
 		if tick % 24 == 0:
 			spent.look_tick += t1 - t0
 			look_ticks += 1
@@ -48,11 +50,12 @@ func _initialize() -> void:
 		spent.step += t3 - t2
 		if tick % 7200 == 7199:
 			var n: int = look_ticks + other_ticks
-			print("%2d min, %3d vehicles: per tick on average %.2f ms looking (%.2f ms on a look tick, %.3f ms between), %.2f ms drivers and gunners, %.2f ms the world's step" % [
-				(tick + 1) / 7200, world.vehicles.size(), (spent.look_tick + spent.look_other) / 1000.0 / n,
+			print("%2d min, %3d vehicles: worst tick %.2f ms; per tick on average %.2f ms looking (%.2f ms on a look tick, %.3f ms between), %.2f ms drivers and gunners, %.2f ms the world's step" % [
+				(tick + 1) / 7200, world.vehicles.size(), worst / 1000.0, (spent.look_tick + spent.look_other) / 1000.0 / n,
 				spent.look_tick / 1000.0 / maxi(look_ticks, 1), spent.look_other / 1000.0 / maxi(other_ticks, 1),
 				spent.control / 1000.0 / n, spent.step / 1000.0 / n])
 			spent = {"look_tick": 0, "look_other": 0, "control": 0, "step": 0}
 			look_ticks = 0
 			other_ticks = 0
+			worst = 0
 	quit()
