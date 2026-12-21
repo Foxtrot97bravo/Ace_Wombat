@@ -10,11 +10,16 @@ const SimWorld = preload("res://sim/sim_world.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
 const Rounds = preload("res://sim/bodies/rounds.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
+const FarSightedSight = preload("res://tests/controls/far_sighted_sight.gd")
+const CoverblindSight = preload("res://tests/controls/coverblind_sight.gd")
 
 const STAGE: String = "Native module"
 const TESTS: Array[String] = [
 	"test_native_terrain_walk_agrees",
 	"test_native_rounds_agree",
+	"test_native_looks_agree",
 ]
 
 ## Paths tried on each map, a quarter each of a shell's tick (9.2 m), a
@@ -30,6 +35,11 @@ const ROUNDS: int = 2000
 const ROUND_TICKS: int = 180
 ## The control's rounds fly with this much more drag.
 const CONTROL_DRAG: float = 1.000001
+## Waves a side for the looks, and how many ticks they look, in clear air and
+## under fog.
+const LOOK_WAVES: int = 2
+const LOOK_TICKS_CLEAR: int = 1800
+const LOOK_TICKS_FOG: int = 600
 
 
 ## Random paths over a terrain, from a seed: on and off the grid, starting a
@@ -240,4 +250,159 @@ func test_native_rounds_agree() -> Dictionary:
 			ROUNDS, ROUND_TICKS, calm.differ, calm.how[0], calm.how[1] - calm.hull, calm.hull, calm.how[2],
 			calm.native / 1000.0, calm.script / 1000.0, windy.differ, windy.how[0], windy.how[1] - windy.hull,
 			windy.hull, windy.how[2], windy.native / 1000.0, windy.script / 1000.0, control.differ],
+	}
+
+
+## Crews in pairs looking at the same world: the first of each pair handed the
+## native view (as their base command hands it), the second not. Both waves
+## of each side face each other along the canyon road, four tanks of one side
+## stand on the carrier's deck, and 16 jets fly over (two crashed); the
+## vehicles drive about and take cover, and one is wrecked every 40 ticks.
+## first and second: the two crews' sight scripts. Returns {"differ":
+## crew-ticks the pair's contacts, friends or kept contacts differed on,
+## "replaced": [contacts each of the pair replaced], "contacts", "friends":
+## the first's, summed over crew-ticks, "wrecked", "native", "script": ms a
+## tick each looked}.
+static func _looks_compared(first: GDScript, second: GDScript, foggy: bool, ticks: int) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = TestWorlds.front_line_terrain()
+	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
+	world.structures.configure(map)
+	var march: Dictionary = DataFiles.load_json("res://data/ground/columns.json")
+	var numbers: Dictionary = DataFiles.load_json("res://data/ground/sights.json")
+	var hope: Dictionary = DataFiles.load_json("res://data/ground/hope.json")
+	var line: Array = RoadDriver.line_of(map.roads.canyon_road.points)
+	var road: RefCounted = RoadDriver.new()
+	road.route = line[0]
+	road._along = line[1]
+	var middle: float = road.length() / 2.0
+	var over: Vector2 = road.point_at(middle)
+	if foggy:
+		var y: float = world.terrain.height_at(over.x, over.y)
+		world.wind.configure_weather({"layers": [], "features": [{"type": "cloud_bank", "name": "fog",
+			"centre_m": [over.x + 300.0, y + 150.0, over.y], "size_m": [1500.0, 400.0, 1500.0], "heading_deg": 30.0}]})
+	var units: Array = []
+	for side in 2:
+		var away: float = 1.0 if side == 0 else -1.0
+		var d: float = middle + away * 200.0
+		for w in LOOK_WAVES:
+			var members: Array = []
+			for n in march.wave.size():
+				var p: Vector2 = road.point_at(d)
+				var heading: float = road.heading_at(d) + (PI if side == 0 else 0.0)
+				p += Vector2(cos(heading), sin(heading)) * (9.0 if n % 2 == 0 else -9.0)
+				members.append(world.vehicles[world.add_vehicle(march.wave[n], p.x, p.y, heading, side)])
+				d += away * 30.0
+			d += away * 100.0
+			units.append([members, side])
+	var deck: Vector3 = world.structures.deck_centre
+	var on_deck: Array = []
+	for n in 4:
+		on_deck.append(world.vehicles[world.add_vehicle("tank", deck.x + (n - 1.5) * 6.0, deck.z + (n - 1.5) * 40.0, 0.0, 1)])
+	units.append([on_deck, 1])
+	var crews: Array = []
+	for u in units.size():
+		var members: Array = units[u][0]
+		for i in members.size():
+			var pair: Array = []
+			for script in [first, second]:
+				var sight: RefCounted = script.new().configure(members[i].id, numbers)
+				sight.unit = members
+				sight.phase = ((7 * u) + (i * Sight.LOOK_TICKS) / members.size()) % Sight.LOOK_TICKS
+				sight.hear_m = float(hope.near_m)
+				sight.strike_m = float(hope.strike_m)
+				pair.append(sight)
+			crews.append([pair[0], pair[1], members[i], units[u][1]])
+	var sides := PackedInt32Array()
+	for i in 16:
+		var jet: RefCounted = JetFactory.create("light_fighter")
+		var at := Vector3(over.x + (i - 8) * 400.0, 0.0, over.y + (i % 4) * 500.0 - 1000.0)
+		at.y = world.terrain.height_at(at.x, at.z) + 300.0 + 120.0 * i
+		jet.place(at, Vector3(220.0, 0.0, 0.0), Quaternion.IDENTITY)
+		world.add_jet(jet)
+		sides.append(i % 2)
+		if i == 3 or i == 12:
+			jet.crashed = true
+	world.jet_sides = sides
+	var drives: Array = []
+	for k in world.vehicles.size():
+		drives.append(DriveInput.new())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6104
+	var out: Dictionary = {"differ": 0, "replaced": [0, 0], "contacts": 0, "friends": 0, "wrecked": 0, "native": 0.0,
+		"script": 0.0, "crew_ticks": crews.size() * ticks}
+	var spent := [0, 0]
+	for t in ticks:
+		var view: Object = Sight.view_of(world)
+		for c in crews:
+			var before: Array = [c[0].contacts.duplicate(), c[1].contacts.duplicate()]
+			var a: int = Time.get_ticks_usec()
+			c[0].view = view
+			c[0].look(world, c[2], c[3])
+			c[0].view = null
+			var b: int = Time.get_ticks_usec()
+			c[1].look(world, c[2], c[3])
+			spent[0] += b - a
+			spent[1] += Time.get_ticks_usec() - b
+			var same: bool = var_to_bytes(c[0].contacts) == var_to_bytes(c[1].contacts) \
+				and var_to_bytes(c[0].friends) == var_to_bytes(c[1].friends)
+			for key in c[0].contacts:
+				var kept: Array = []
+				for which in 2:
+					var had: bool = before[which].has(key) and c[which].contacts.has(key)
+					kept.append(had and is_same(before[which][key], c[which].contacts[key]))
+					if had and not kept[which]:
+						out.replaced[which] += 1
+				same = same and kept[0] == kept[1]
+			if not same:
+				out.differ += 1
+			out.contacts += c[0].contacts.size()
+			out.friends += c[0].friends.size()
+			for which in 2:
+				c[which].heard.clear()
+				c[which].cheered.clear()
+		for k in drives.size():
+			var dr: RefCounted = drives[k]
+			var phase: int = (t / 60 + k) % 4
+			dr.throttle = [0.0, 0.6, 0.0, 0.4][phase]
+			dr.brake = [1.0, 0.0, 1.0, 0.0][phase]
+			dr.steer = sin(0.02 * t + k) * 0.5
+			dr.buttons = DriveInput.COVER if phase == 2 else 0
+		if t % 40 == 39:
+			world.vehicles[rng.randi_range(0, world.vehicles.size() - 1)].wrecked = true
+			out.wrecked += 1
+		world.step([], drives)
+	out.native = spent[0] / 1000.0 / ticks
+	out.script = spent[1] / 1000.0 / ticks
+	return out
+
+
+## The native looks agree with the GDScript ones to the bit: two waves a side
+## facing each other along the canyon road, tanks on the carrier's deck and 16
+## jets overhead, each crew paired with a twin looking in GDScript, for 1,800
+## ticks in clear air and 600 under a fog bank (the world's sight_through
+## called back), with vehicles driving, taking cover and being wrecked: every
+## crew-tick's contacts and friends the same byte for byte, contacts kept and
+## replaced alike, and the native ones faster. A sight that changes the look
+## (a crew blind to cover) looks in GDScript even handed the view, the same as
+## its twin. Control: a GDScript twin that sees any distance differs, and is
+## caught.
+func test_native_looks_agree() -> Dictionary:
+	if Native.sight_looker() == null:
+		return {"name": "The native looks agree", "passed": false,
+			"detail": "the native module has no sight looker (%s)" % Native.EXTENSION}
+	var clear: Dictionary = _looks_compared(Sight, Sight, false, LOOK_TICKS_CLEAR)
+	var fog: Dictionary = _looks_compared(Sight, Sight, true, LOOK_TICKS_FOG)
+	var changed: Dictionary = _looks_compared(CoverblindSight, CoverblindSight, false, LOOK_TICKS_FOG)
+	var control: Dictionary = _looks_compared(Sight, FarSightedSight, false, LOOK_TICKS_FOG)
+	var fog_shows_less: bool = float(fog.contacts) / LOOK_TICKS_FOG < float(clear.contacts) / LOOK_TICKS_CLEAR
+	return {
+		"name": "The native looks agree",
+		"passed": clear.differ == 0 and fog.differ == 0 and changed.differ == 0 and control.differ > 0
+				and clear.replaced[0] > 0 and clear.replaced[0] == clear.replaced[1] and clear.contacts > 0
+				and clear.friends > 0 and clear.wrecked > 0 and fog_shows_less and clear.native < clear.script,
+		"detail": "in clear air, %d crew-ticks of %d differed (contacts replaced %d and %d; %d contacts and %d friends a tick; %d wrecked; natively %.2f ms a tick against %.2f in GDScript); under fog, %d differed (%d contacts a tick); a crew blind to cover handed the view, %d; control: a GDScript twin seeing any distance differed on %d crew-ticks, caught" % [
+			clear.differ, clear.crew_ticks, clear.replaced[0], clear.replaced[1], clear.contacts / LOOK_TICKS_CLEAR,
+			clear.friends / LOOK_TICKS_CLEAR, clear.wrecked, clear.native, clear.script, fog.differ,
+			fog.contacts / LOOK_TICKS_FOG, changed.differ, control.differ],
 	}
