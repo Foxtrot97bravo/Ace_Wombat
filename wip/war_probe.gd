@@ -26,7 +26,8 @@ const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles",
 	"rounds", "firing", "falling", "shells", "stores", "resupply"]
 ## The columns' parts the profiling column times (march holds hold, hold
 ## holds trucks).
-const COLUMN_PARTS: Array[String] = ["gunners", "march", "hold", "trucks", "run", "cover", "column look",
+const COLUMN_PARTS: Array[String] = ["gunners", "gunners: tank", "gunners: anti_air_vehicle",
+	"one gunner's most", "gunners over 1 ms", "march", "hold", "trucks", "run", "cover", "column look",
 	"crews' looks", "listening", "friends"]
 ## The gunners search for targets once every this many ticks.
 const SEARCH_TICKS: int = 24

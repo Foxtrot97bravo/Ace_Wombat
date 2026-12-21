@@ -23,9 +23,31 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 		sights[i] = timed
 
 
+## column.gd's _lay_guns (as of d407570), with each gunner's controls timed
+## by its vehicle's kind ("gunners: tank" and so on), the most one gunner
+## took ("one gunner's most") and how many took over a millisecond ("gunners
+## over 1 ms").
 func _lay_guns(drives: Array) -> void:
 	var t0: int = Time.get_ticks_usec()
-	super._lay_guns(drives)
+	if gunners.is_empty():
+		return
+	var fight: bool = fighting()
+	for i in vehicles.size():
+		if gunners[i] == null:
+			continue
+		if fight and not vehicles[i].wrecked:
+			var a: int = Time.get_ticks_usec()
+			gunners[i].control(ticks, drives[i])
+			var took: int = Time.get_ticks_usec() - a
+			var key: String = "gunners: " + String(vehicles[i].id)
+			ProfilingWorld.spent[key] = ProfilingWorld.spent.get(key, 0) + took
+			ProfilingWorld.spent["one gunner's most"] = maxi(ProfilingWorld.spent.get("one gunner's most", 0), took)
+			if took > 1000:
+				ProfilingWorld.spent["gunners over 1 ms"] = ProfilingWorld.spent.get("gunners over 1 ms", 0) + 1
+		else:
+			drives[i].traverse = 0.0
+			drives[i].elevate = 0.0
+			drives[i].buttons &= ~DriveInput.FIRE
 	ProfilingWorld.spent["gunners"] = ProfilingWorld.spent.get("gunners", 0) + Time.get_ticks_usec() - t0
 
 
