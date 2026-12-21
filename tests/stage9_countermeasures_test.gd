@@ -10,6 +10,7 @@ const SimInput = preload("res://sim/sim_input.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
 const TestWorlds = preload("res://tests/test_worlds.gd")
 const Jet = preload("res://sim/bodies/jet.gd")
+const DataFiles = preload("res://sim/data_files.gd")
 const NoCountermeasuresWorld = preload("res://tests/controls/no_countermeasures_world.gd")
 
 const STAGE: String = "Stage 9: Heat, radar and warnings"
