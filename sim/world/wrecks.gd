@@ -23,6 +23,9 @@ var version: int = 0
 var _feet := PackedFloat64Array()
 ## Vector2i bucket -> PackedInt32Array of the footprints reaching into it.
 var _buckets: Dictionary = {}
+## near's marks: the last query each wreck was found in, so it's found once.
+var _marks := PackedInt32Array()
+var _query: int = 0
 
 
 ## How many wrecks there are.
@@ -113,15 +116,17 @@ func near(x: float, z: float, reach: float) -> PackedInt32Array:
 		return found
 	var lo := Vector2i(floori((x - reach) / BUCKET), floori((z - reach) / BUCKET))
 	var hi := Vector2i(floori((x + reach) / BUCKET), floori((z + reach) / BUCKET))
-	var seen: Dictionary = {}
+	_query += 1
+	if _marks.size() != count():
+		_marks.resize(count())
+		_marks.fill(0)
 	for bx in range(lo.x, hi.x + 1):
 		for bz in range(lo.y, hi.y + 1):
 			var key := Vector2i(bx, bz)
 			if _buckets.has(key):
 				for w in _buckets[key]:
-					seen[w] = true
-	var keys: Array = seen.keys()
-	keys.sort()
-	for w in keys:
-		found.append(w)
+					if _marks[w] != _query:
+						_marks[w] = _query
+						found.append(w)
+	found.sort()
 	return found
