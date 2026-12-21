@@ -1,0 +1,28 @@
+#!/usr/bin/env python
+# Builds the native module (native/src) into native/bin, for Godot 4.5 and
+# later, against a checkout of godot-cpp's 4.5 branch:
+#   git clone --depth 1 --branch 4.5 https://github.com/godotengine/godot-cpp
+#   cd native
+#   GODOT_CPP=/path/to/godot-cpp scons platform=linux target=template_release
+#   GODOT_CPP=/path/to/godot-cpp scons platform=windows target=template_release use_mingw=yes
+# The library's name carries its platform; ace_wombat_native.gdextension
+# lists every one. Floating point is never contracted into fused
+# multiply-adds, so the native walk gives the GDScript one's answers to the
+# bit on every platform.
+import os
+
+godot_cpp = os.environ.get("GODOT_CPP", os.path.join("..", "..", "godot-cpp"))
+if "build_profile" not in ARGUMENTS:
+    ARGUMENTS["build_profile"] = os.path.abspath("build_profile.json")
+env = SConscript(os.path.join(godot_cpp, "SConstruct"))
+env.Append(CPPPATH=["src/"])
+env.Append(CCFLAGS=["-ffp-contract=off", "-fno-fast-math"])
+
+sources = Glob("src/*.cpp")
+name = "ace_wombat_native.{}.{}".format(env["platform"], env["arch"])
+if env["platform"] == "windows":
+    target = "bin/{}{}".format(name, env["SHLIBSUFFIX"])
+else:
+    target = "bin/lib{}{}".format(name, env["SHLIBSUFFIX"])
+library = env.SharedLibrary(target, source=sources)
+Default(library)
