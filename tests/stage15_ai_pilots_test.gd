@@ -53,6 +53,7 @@ const BRAIN_FILES: Array[String] = [
 ]
 const FORBIDDEN: Array[String] = [
 	"world", "jets", "missiles", "rounds", "structures", "terrain", "wind", "flares", "chaff",
+	"vehicles", "trucks", "bombs", "rockets", "vehicle_sides",
 	"Engine", "OS", "Time", "ProjectSettings", "ResourceLoader", "load", "FileAccess", "DirAccess",
 	"instance_from_id", "ClassDB", "Expression", "Thread", "Mutex", "get_tree", "get_node", "JavaScriptBridge",
 	"Gunsight", "SearchRadar", "SimWorld", "JetFactory", "Senses", "Radio", "senses", "radio",
