@@ -51,6 +51,12 @@ static func vehicle_drive() -> Object:
 	return ClassDB.instantiate("VehicleDrive") if loaded() and ClassDB.class_exists("VehicleDrive") else null
 
 
+## A native follower for road drivers' controls (road_driver.gd), or null
+## without the module or in a build of it from before it had one.
+static func route_follower() -> Object:
+	return ClassDB.instantiate("RouteFollower") if loaded() and ClassDB.class_exists("RouteFollower") else null
+
+
 ## Whether a script, or one it extends, changes a method its first base has
 ## (it's listed more than once): such an object's work stays in GDScript,
 ## since the native code does what the base script does. Worked out once a
