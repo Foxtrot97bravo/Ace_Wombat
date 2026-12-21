@@ -1,17 +1,17 @@
 ## A base's command (Prototype missions: Front Line): it sends its troops out
-## in waves, battalion after battalion, one down each of its routes every so
-## often while it has fewer than a few there (res://data/ground/waves.json). Each battalion is formed at the
-## start of its road in marching order and becomes a column (column.gd) with
-## its crews' sights, its hope and its gunners. Its side's troops get better
-## as the war goes: every so often the battalions it sends come a level up,
-## their crews spotting sooner and seeing farther.
+## in waves, wave after wave, one down each of its routes every so often
+## while it has fewer than a few there (res://data/ground/waves.json). Each
+## wave is formed at the start of its road in marching order and becomes a
+## column (column.gd) with its crews' sights, its hope and its gunners. Its
+## side's troops get better as the war goes: every so often the waves it
+## sends come a level up, their crews spotting sooner and seeing farther.
 ##
-## The command puts its battalions into the world and gathers their crews'
-## looks and their controls each tick; it never moves a vehicle any other
-## way. A battalion it sent stays its own to the end, broken, dug in or gone.
+## The command puts its waves into the world and gathers their crews' looks
+## and their controls each tick; it never moves a vehicle any other way. A
+## wave it sent stays its own to the end, broken, dug in or gone.
 ##
 ## Not yet in the world's state: a replay or rewind of a match needs the
-## world to make the same battalions at the same ticks (Bases and the win).
+## world to make the same waves at the same ticks (Bases and the win).
 extends RefCounted
 
 const Column = preload("res://sim/pilots/column.gd")
@@ -25,21 +25,22 @@ var numbers: Dictionary = {}
 var march: Dictionary = {}
 var sight_numbers: Dictionary = {}
 var hope_numbers: Dictionary = {}
-## Every battalion it has sent, in order, with each one's vehicles' places in
+## Every wave it has sent, in order, with each one's vehicles' places in
 ## the world, the route it took and its level.
 var columns: Array = []
 var indices: Array = []
 var route_of: Array = []
 var level_of: Array = []
-## How many waves it has sent, and when the next is due (a world tick).
-var waves: int = 0
+## How many times its waves have been due, and when they next are (a world
+## tick).
+var times_due: int = 0
 var next_tick: int = 0
 ## A script for its columns, for tests.
 var column_script: GDScript = Column
 
 
 ## Takes command of a base in the wave numbers, on a map (its roads), with
-## the march, sight and hope numbers its battalions use.
+## the march, sight and hope numbers its waves use.
 func configure(base: String, wave_numbers: Dictionary, map: Dictionary, march_numbers: Dictionary,
 		sights: Dictionary, hope: Dictionary) -> RefCounted:
 	numbers = wave_numbers
@@ -58,14 +59,14 @@ func configure(base: String, wave_numbers: Dictionary, map: Dictionary, march_nu
 	return self
 
 
-## The level its battalions come at, a tick into the war.
+## The level its waves come at, a tick into the war.
 func level_at(tick: int) -> int:
 	var every: int = roundi(float(numbers.level_s) * SimConstants.TICK_RATE)
 	return mini(tick / maxi(every, 1), numbers.levels.size() - 1)
 
 
-## Sends a wave when one is due: a battalion down each route, unless it
-## already has most_on_road battalions there with anyone alive.
+## Sends its waves when they're due: one down each route, unless it already
+## has most_on_road waves there with anyone alive.
 func update(world: RefCounted) -> void:
 	if world.tick < next_tick:
 		return
@@ -73,11 +74,11 @@ func update(world: RefCounted) -> void:
 	for r in routes.size():
 		if on_road(r) < int(numbers.get("most_on_road", 1 << 30)):
 			_send(world, r, level)
-	waves += 1
+	times_due += 1
 	next_tick += roundi(float(numbers.every_s) * SimConstants.TICK_RATE)
 
 
-## How many of its battalions on route r still have anyone alive.
+## How many of its waves on route r still have anyone alive.
 func on_road(r: int) -> int:
 	var count: int = 0
 	for c in columns.size():
@@ -90,12 +91,12 @@ func on_road(r: int) -> int:
 	return count
 
 
-## A battalion down route r at a level: its vehicles bunched at the road's
+## A wave down route r at a level: its vehicles bunched at the road's
 ## start in marching order, the lead ahead, formed into a column whose crews
 ## are of that level, with its hope and its guns manned.
 func _send(world: RefCounted, r: int, level: int) -> void:
 	var points: Array = routes[r]
-	var kinds: Array = march.battalion
+	var kinds: Array = march.wave
 	var bunched: float = float(numbers.bunched_m)
 	var members: Array = []
 	var places: Array = []
@@ -136,13 +137,13 @@ static func _point_along(points: Array, along: float) -> Array:
 	return [float(points[0][0]), float(points[0][1]), 0.0]
 
 
-## Every battalion's crews look out (call every tick).
+## Every wave's crews look out (call every tick).
 func look(world: RefCounted) -> void:
 	for column in columns:
 		column.look(world)
 
 
-## Every battalion's controls for this tick, into `drives` at their
+## Every wave's controls for this tick, into `drives` at their
 ## vehicles' places in the world (it must be as long as the world's list).
 func control(drives: Array) -> void:
 	for c in columns.size():
