@@ -189,26 +189,50 @@ bool GroundSurfaces::on_sand(double x, double z) const {
 	return false;
 }
 
-Array GroundSurfaces::surface_at(double x, double z, Object *p_walker) const {
-	Array out;
+double GroundSurfaces::surface(double x, double z, const TerrainWalker *p_walker, int &r_surface) const {
 	if (over_deck(x, z)) {
-		out.push_back((double)deck_centre.y);
-		out.push_back(deck_name);
-		return out;
+		r_surface = SURFACE_DECK;
+		return (double)deck_centre.y;
 	}
-	const TerrainWalker *walker = Object::cast_to<TerrainWalker>(p_walker);
-	const double h = walker->height_at(x, z);
-	out.push_back(h);
+	const double h = p_walker->height_at(x, z);
 	if (h <= 0.5) {
-		out.push_back(sea_name);
+		r_surface = SURFACE_SEA;
 	} else if (on_runway(x, z)) {
-		out.push_back(runway_name);
+		r_surface = SURFACE_RUNWAY;
 	} else if (on_road(x, z)) {
-		out.push_back(road_name);
+		r_surface = SURFACE_ROAD;
 	} else if (on_sand(x, z)) {
-		out.push_back(sand_name);
+		r_surface = SURFACE_SAND;
 	} else {
-		out.push_back(ground_name);
+		r_surface = SURFACE_GROUND;
+	}
+	return h;
+}
+
+Array GroundSurfaces::surface_at(double x, double z, Object *p_walker) const {
+	int code = SURFACE_GROUND;
+	const double h = surface(x, z, Object::cast_to<TerrainWalker>(p_walker), code);
+	Array out;
+	out.push_back(h);
+	switch (code) {
+		case SURFACE_DECK:
+			out.push_back(deck_name);
+			break;
+		case SURFACE_SEA:
+			out.push_back(sea_name);
+			break;
+		case SURFACE_RUNWAY:
+			out.push_back(runway_name);
+			break;
+		case SURFACE_ROAD:
+			out.push_back(road_name);
+			break;
+		case SURFACE_SAND:
+			out.push_back(sand_name);
+			break;
+		default:
+			out.push_back(ground_name);
+			break;
 	}
 	return out;
 }

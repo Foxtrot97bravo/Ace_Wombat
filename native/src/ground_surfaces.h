@@ -20,6 +20,17 @@
 
 namespace godot {
 
+// The surfaces, by number, in the order surface() tells them.
+enum Surface {
+	SURFACE_DECK,
+	SURFACE_SEA,
+	SURFACE_RUNWAY,
+	SURFACE_ROAD,
+	SURFACE_SAND,
+	SURFACE_GROUND,
+	SURFACE_COUNT,
+};
+
 class GroundSurfaces : public RefCounted {
 	GDCLASS(GroundSurfaces, RefCounted)
 
@@ -71,6 +82,8 @@ public:
 			const Array &p_sand);
 	// [height, surface name] under (x, z), over the walker's terrain.
 	Array surface_at(double x, double z, Object *p_walker) const;
+	// The height under (x, z), with the surface's number in r_surface.
+	double surface(double x, double z, const TerrainWalker *p_walker, int &r_surface) const;
 };
 
 } // namespace godot
