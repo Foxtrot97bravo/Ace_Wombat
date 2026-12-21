@@ -16,8 +16,9 @@
 ## H switches Hardcore (assists off) on and off. 1 to 4 start in the air,
 ## on the runway, on final to the runway, or on final to the carrier. 7, 8
 ## and 9 start a fight against an AI pilot: a Rookie, a Veteran or an Ace in
-## the same jet as yours. R, or A or Start on a gamepad, flies again after a
-## crash, into the same start or fight.
+## the same jet as yours; 5 flies you and three AI wingmen against the
+## Rival Squadron's four Aces. R, or A or Start on a gamepad, flies again
+## after a crash, into the same start or fight.
 ##
 ## Your jet carries a rocket pod under each wing and a heavy bomb on the
 ## centreline, put back every time you start. Truck drones to hit are parked
@@ -26,6 +27,7 @@ extends Node3D
 
 const AIPilot = preload("res://sim/pilots/ai/ai_pilot.gd")
 const Skill = preload("res://sim/pilots/ai/skill.gd")
+const RivalSquadron = preload("res://sim/missions/rival_squadron.gd")
 const SimWorld = preload("res://sim/sim_world.gd")
 const SimInput = preload("res://sim/sim_input.gd")
 const JetFactory = preload("res://sim/jet_factory.gd")
@@ -109,11 +111,12 @@ const KEYBOARD: Dictionary = {
 	"fight_rookie": KEY_7,
 	"fight_veteran": KEY_8,
 	"fight_ace": KEY_9,
+	"rival_squadron": KEY_5,
 }
 
 ## The starts, in the order Back cycles them: the last three are fights.
-enum Start { AIR, RUNWAY, FINAL, CARRIER, FIGHT_ROOKIE, FIGHT_VETERAN, FIGHT_ACE }
-const START_ACTIONS: Array[String] = ["start_air", "start_runway", "start_final", "start_carrier", "fight_rookie", "fight_veteran", "fight_ace"]
+enum Start { AIR, RUNWAY, FINAL, CARRIER, FIGHT_ROOKIE, FIGHT_VETERAN, FIGHT_ACE, SQUADRON }
+const START_ACTIONS: Array[String] = ["start_air", "start_runway", "start_final", "start_carrier", "fight_rookie", "fight_veteran", "fight_ace", "rival_squadron"]
 
 ## A fight: you and one Stage 15 AI pilot in the same jet, nose to nose 5 km
 ## apart at 3,000 m over the open ground south-east of the airfield, out of
@@ -123,9 +126,14 @@ const FIGHT_AT := Vector3(5000.0, 3000.0, 7000.0)
 const FIGHT_APART_M: float = 5000.0
 const FIGHT_TEMPERAMENT: String = "turn_fighter"
 const FIGHT_NAMES: Array[String] = ["the Rookie", "the Veteran", "the Ace"]
-## Out of a fight, the opponent's jet circles far outside the map, beyond
-## every sensor's reach, flown by a drone pilot.
+## Jets for AI pilots: one fight's opponent, or a Rival Squadron match's
+## three wingmen and four Aces. A jet not in use circles far outside the map,
+## beyond every sensor's reach, flown by a drone pilot.
+const AI_SLOTS: int = 7
 const OPPONENT_AWAY := Vector3(60000.0, 9000.0, 60000.0)
+## How many radio calls the screen shows, and how long a call stays on it.
+const RADIO_LINES: int = 5
+const RADIO_SHOW_S: float = 8.0
 
 ## Truck drones to bomb and rocket, on the flat ground 1 to 1.4 km past the
 ## runway's north end: a convoy of four on the road heading east, and four
@@ -167,14 +175,17 @@ var _hud: Label
 var _start: int = Start.AIR
 var _pad_buttons: Dictionary = {}  # last frame's state, for presses
 var _drone_pilots: Array = []
-## The opponent: its slot in the world, its AI pilot in a fight (null out of
-## one), the drone pilot that keeps it away between fights, and its drawing.
-var _opponent_index: int = -1
-var _opponent_pilot: RefCounted = null
-var _opponent_away: RefCounted = DronePilot.new()
-var _opponent_visual: Node3D
-var _opponent_prev := Transform3D()
-var _opponent_cur := Transform3D()
+## The AI jets: the first one's world slot; for each, a fight's AI pilot
+## (null otherwise), the drone pilot that keeps it away when it's not in
+## use, its drawing and its last two poses. A Rival Squadron match flies its
+## own seven.
+var _ai_index: int = -1
+var _ai_pilots: Array = []
+var _away_pilots: Array = []
+var _ai_visuals: Array[Node3D] = []
+var _ai_prev: Array[Transform3D] = []
+var _ai_cur: Array[Transform3D] = []
+var _squadron: RefCounted = null
 var _ai_data: Dictionary = {}
 var _fights: int = 0
 var _drone_visuals: Array[Node3D] = []
@@ -242,10 +253,15 @@ func _ready() -> void:
 		world.add_jet(drone)
 		_drone_pilots.append(DronePilot.new())
 	_place_drones()
-	world.add_jet(JetFactory.create("light_fighter"))
-	_opponent_index = world.jets.size() - 1
+	_ai_index = world.jets.size()
+	for k in AI_SLOTS:
+		world.add_jet(JetFactory.create("light_fighter"))
+		_ai_pilots.append(null)
+		_away_pilots.append(DronePilot.new())
+		_ai_prev.append(Transform3D())
+		_ai_cur.append(Transform3D())
 	_ai_data = DataFiles.load_json(Skill.AI_FILE)
-	_set_up_opponent(_start)
+	_set_up_ai(_start)
 	_feedback.observe(world)
 	_telemetry.start(world)
 	driver = FixedStepDriver.new(world)
@@ -263,9 +279,11 @@ func _ready() -> void:
 		var visual: Node3D = _make_jet_visual(world.jets[k + 1], Color(1.0, 0.35, 0.3))
 		add_child(visual)
 		_drone_visuals.append(visual)
-	_opponent_visual = _make_jet_visual(world.jets[_opponent_index], Color(1.0, 0.35, 0.3))
-	_opponent_visual.visible = false
-	add_child(_opponent_visual)
+	for k in AI_SLOTS:
+		var ai_visual: Node3D = _make_jet_visual(world.jets[_ai_index + k], Color(1.0, 0.35, 0.3))
+		ai_visual.visible = false
+		add_child(ai_visual)
+		_ai_visuals.append(ai_visual)
 	_ordnance = OrdnanceView.new()
 	add_child(_ordnance)
 	_missile_lines = ImmediateMesh.new()
@@ -341,9 +359,10 @@ func _process(delta: float) -> void:
 	_place_visual(_jet_visual, world.jets[0], Transform3D(Basis(rotation_now), position_now))
 	for k in _drone_visuals.size():
 		_place_visual(_drone_visuals[k], world.jets[k + 1], _drone_prev[k].interpolate_with(_drone_cur[k], alpha))
-	_opponent_visual.visible = _opponent_pilot != null
-	if _opponent_visual.visible:
-		_place_visual(_opponent_visual, world.jets[_opponent_index], _opponent_prev.interpolate_with(_opponent_cur, alpha))
+	for k in AI_SLOTS:
+		_ai_visuals[k].visible = _ai_in_use(k)
+		if _ai_visuals[k].visible:
+			_place_visual(_ai_visuals[k], world.jets[_ai_index + k], _ai_prev[k].interpolate_with(_ai_cur[k], alpha))
 	if _gear_visual != null:
 		_gear_visual.visible = world.jets[0].gear_position > 0.0
 		_gear_visual.scale = Vector3(1.0, maxf(world.jets[0].gear_position, 0.05), 1.0)
@@ -361,13 +380,19 @@ func _process(delta: float) -> void:
 	_remember_pad()
 
 
-## Each tick's inputs: the player's, then each drone pilot's, then the
-## opponent's (its AI pilot in a fight), all through the same controls.
+## Each tick's inputs: the player's, then each drone pilot's, then each AI
+## jet's (its AI pilot in a fight or a match, else the pilot keeping it
+## away), all through the same controls.
 func _input_for_tick(_next_tick: int) -> PackedFloat32Array:
 	for k in _drone_pilots.size():
 		_drone_pilots[k].fly(world.jets[k + 1]).write_to(_packed, (k + 1) * SimInput.FIELDS)
-	var opponent: RefCounted = _opponent_pilot.fly() if _opponent_pilot != null else _opponent_away.fly(world.jets[_opponent_index])
-	opponent.write_to(_packed, _opponent_index * SimInput.FIELDS)
+	for k in AI_SLOTS:
+		if _squadron == null and _ai_pilots[k] != null:
+			_ai_pilots[k].fly().write_to(_packed, (_ai_index + k) * SimInput.FIELDS)
+		elif not _ai_in_use(k):
+			_away_pilots[k].fly(world.jets[_ai_index + k]).write_to(_packed, (_ai_index + k) * SimInput.FIELDS)
+	if _squadron != null:
+		_squadron.fly(_packed)
 	return _packed
 
 
@@ -381,9 +406,12 @@ func _on_tick(sim_world: RefCounted, inputs: PackedFloat32Array) -> void:
 		var drone: RefCounted = sim_world.jets[k + 1]
 		_drone_prev[k] = _drone_cur[k]
 		_drone_cur[k] = Transform3D(Basis(drone.orientation), drone.position)
-	var opponent: RefCounted = sim_world.jets[_opponent_index]
-	_opponent_prev = _opponent_cur
-	_opponent_cur = Transform3D(Basis(opponent.orientation), opponent.position)
+	for k in AI_SLOTS:
+		var ai_jet: RefCounted = sim_world.jets[_ai_index + k]
+		_ai_prev[k] = _ai_cur[k]
+		_ai_cur[k] = Transform3D(Basis(ai_jet.orientation), ai_jet.position)
+	if _squadron != null:
+		_squadron.after_step(sim_world)
 	_track_missiles(sim_world)
 	_ordnance.track(sim_world)
 	for k in sim_world.jets.size():
@@ -485,15 +513,19 @@ func _draw_puffs(puffs: RefCounted, tick: int, colour: Color) -> void:
 ## true path, ending where it hit.
 func _draw_tracers() -> void:
 	_tracer_lines.clear_surfaces()
-	if _tracers.paths.is_empty():
-		return
-	_tracer_lines.surface_begin(Mesh.PRIMITIVE_LINES, _tracer_material)
-	_tracer_lines.surface_set_color(Color(1.0, 0.85, 0.35))
+	# A round seen at only one point yet has no streak to draw.
+	var ends := PackedVector3Array()
 	for id in _tracers.paths:
 		var points: PackedVector3Array = _tracers.paths[id]
 		for i in range(maxi(1, points.size() - TRACER_STREAK), points.size()):
-			_tracer_lines.surface_add_vertex(points[i - 1])
-			_tracer_lines.surface_add_vertex(points[i])
+			ends.append(points[i - 1])
+			ends.append(points[i])
+	if ends.is_empty():
+		return
+	_tracer_lines.surface_begin(Mesh.PRIMITIVE_LINES, _tracer_material)
+	_tracer_lines.surface_set_color(Color(1.0, 0.85, 0.35))
+	for point in ends:
+		_tracer_lines.surface_add_vertex(point)
 	_tracer_lines.surface_end()
 
 
@@ -629,19 +661,38 @@ func _place(jet: RefCounted, start: int) -> void:
 		Start.FIGHT_ROOKIE, Start.FIGHT_VETERAN, Start.FIGHT_ACE:
 			jet.place(FIGHT_AT, SPAWN_VELOCITY, SPAWN_ATTITUDE)
 			throttle_level = 0.8
+		Start.SQUADRON:
+			# The match puts you at your start with the rest (_set_up_ai).
+			throttle_level = 0.8
 	jet.measure(world)
 	_start = start
 
 
-## Puts the opponent's jet where a start wants it. In a fight it starts nose
-## to nose with you, FIGHT_APART_M to the north at your speed, flown by a
-## fresh AI pilot of the fight's level; your side is yours alone, and the
-## target drones are on its side, so it fights you and leaves them be. Out
-## of a fight it circles far away, flown by a drone pilot.
-func _set_up_opponent(start: int) -> void:
-	var opponent: RefCounted = world.jets[_opponent_index]
+## Puts the AI jets where a start wants them. In a fight, the first starts
+## nose to nose with you, FIGHT_APART_M to the north at your speed, flown by
+## a fresh AI pilot of the fight's level; your side is yours alone, and the
+## target drones are on its side, so it fights you and leaves them be. In a
+## Rival Squadron match, all seven are the match's: your three wingmen and
+## the four Aces, and the drones go away. Every AI jet not in use circles far
+## away, flown by a drone pilot.
+func _set_up_ai(start: int) -> void:
+	_squadron = null
+	for k in AI_SLOTS:
+		_ai_pilots[k] = null
 	var level: int = start - Start.FIGHT_ROOKIE
-	if level >= 0:
+	if start == Start.SQUADRON:
+		_fights += 1
+		for k in DRONES.size():
+			_send_away(world.jets[k + 1], _drone_pilots[k], k + 1)
+		var at := PackedInt32Array([0])
+		for k in AI_SLOTS:
+			at.append(_ai_index + k)
+		_squadron = RivalSquadron.new()
+		_squadron.set_up(world, at, _fights)
+		for k in AI_SLOTS:
+			_tint(_ai_visuals[k] if not _ai_visuals.is_empty() else null, _squadron.liveries[_ai_index + k])
+	elif level >= 0 and level <= 2:
+		var opponent: RefCounted = world.jets[_ai_index]
 		opponent.place(FIGHT_AT + Vector3.FORWARD * FIGHT_APART_M, -SPAWN_VELOCITY,
 			Quaternion(Vector3.UP, PI) * SPAWN_ATTITUDE)
 		opponent.core_spool = 0.85
@@ -650,31 +701,54 @@ func _set_up_opponent(start: int) -> void:
 		for j in world.jets.size():
 			team_of.append(0 if j == 0 else 1)
 		_fights += 1
-		_opponent_pilot = AIPilot.new(world, _opponent_index, team_of, null, Skill.make(level, FIGHT_TEMPERAMENT, _ai_data), {
-			"flight": PackedInt32Array([_opponent_index]),
+		_ai_pilots[0] = AIPilot.new(world, _ai_index, team_of, null, Skill.make(level, FIGHT_TEMPERAMENT, _ai_data), {
+			"flight": PackedInt32Array([_ai_index]),
 			"job": {"kind": "patrol", "centre": FIGHT_AT, "radius": 3000.0, "altitude": FIGHT_AT.y},
 			"seed": _fights, "home": SPAWN_POSITION})
-	else:
-		opponent.place(OPPONENT_AWAY, SPAWN_VELOCITY, SPAWN_ATTITUDE)
-		opponent.core_spool = 0.85
-		opponent.measure(world)
-		_opponent_pilot = null
-		_opponent_away.altitude = OPPONENT_AWAY.y
-		_opponent_away.speed = SPAWN_VELOCITY.length()
-		_opponent_away.heading = 0.0
-		_opponent_away.g = 2.0
-		_opponent_away.direction = 1.0
-		_opponent_away.start(DronePilot.Move.TURN)
-	_opponent_prev = Transform3D(Basis(opponent.orientation), opponent.position)
-	_opponent_cur = _opponent_prev
+		_tint(_ai_visuals[0] if not _ai_visuals.is_empty() else null, Color(1.0, 0.35, 0.3))
+	for k in AI_SLOTS:
+		if not _ai_in_use(k):
+			_send_away(world.jets[_ai_index + k], _away_pilots[k], _ai_index + k)
+		var jet: RefCounted = world.jets[_ai_index + k]
+		_ai_prev[k] = Transform3D(Basis(jet.orientation), jet.position)
+		_ai_cur[k] = _ai_prev[k]
+
+
+## Whether AI jet `k` is in a fight or a match now.
+func _ai_in_use(k: int) -> bool:
+	return _squadron != null or _ai_pilots[k] != null
+
+
+## Sends a jet far outside the map, each to its own spot, circling there out
+## of every sensor's reach under `pilot`, a drone pilot.
+func _send_away(jet: RefCounted, pilot: RefCounted, slot: int) -> void:
+	var at: Vector3 = OPPONENT_AWAY + Vector3(3000.0 * slot, 0.0, 0.0)
+	jet.place(at, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+	jet.core_spool = 0.85
+	jet.measure(world)
+	pilot.altitude = at.y
+	pilot.speed = SPAWN_VELOCITY.length()
+	pilot.heading = 0.0
+	pilot.g = 2.0
+	pilot.direction = 1.0
+	pilot.start(DronePilot.Move.TURN)
+
+
+## Colours a jet's wireframe drawing (a model keeps its own paint for now).
+func _tint(visual: Node3D, colour: Color) -> void:
+	if visual == null or visual is JetModel:
+		return
+	for child in visual.get_children():
+		if child is MeshInstance3D and child.material_override is StandardMaterial3D:
+			(child.material_override as StandardMaterial3D).albedo_color = colour
 
 
 ## The drawing of the jet in a world slot.
 func _visual_of(k: int) -> Node3D:
 	if k == 0:
 		return _jet_visual
-	if k == _opponent_index:
-		return _opponent_visual
+	if k >= _ai_index:
+		return _ai_visuals[k - _ai_index]
 	return _drone_visuals[k - 1]
 
 
@@ -706,7 +780,7 @@ func _fly_again(start: int) -> void:
 	var jet: RefCounted = world.jets[0]
 	_place(jet, start)
 	_place_drones()
-	_set_up_opponent(start)
+	_set_up_ai(start)
 	# The trucks stand again, whole, and nothing is left in the air.
 	for truck in world.trucks:
 		truck.park(truck.position, truck.heading)
@@ -752,8 +826,9 @@ func _run_killcam(delta: float) -> void:
 	_place_visual(_jet_visual, world.jets[0], frame.jets[0])
 	for d in _drone_visuals.size():
 		_place_visual(_drone_visuals[d], world.jets[d + 1], frame.jets[d + 1])
-	if _opponent_visual.visible:
-		_place_visual(_opponent_visual, world.jets[_opponent_index], frame.jets[_opponent_index])
+	for a in AI_SLOTS:
+		if _ai_visuals[a].visible:
+			_place_visual(_ai_visuals[a], world.jets[_ai_index + a], frame.jets[_ai_index + a])
 	_camera.position = _killcam.camera[k][0]
 	_camera.look_at(_killcam.camera[k][1], Vector3.UP)
 	_tracer_lines.clear_surfaces()
@@ -809,7 +884,13 @@ func _make_replay_world() -> RefCounted:
 func _killcam_text() -> String:
 	var names: Array = ["you"]
 	names.append_array(DRONE_NAMES)
-	names.append(FIGHT_NAMES[_start - Start.FIGHT_ROOKIE] if _start >= Start.FIGHT_ROOKIE else "the opponent")
+	for k in AI_SLOTS:
+		if _squadron != null:
+			names.append(_squadron.callsigns[_ai_index + k])
+		elif k == 0 and _start >= Start.FIGHT_ROOKIE and _start <= Start.FIGHT_ACE:
+			names.append(FIGHT_NAMES[_start - Start.FIGHT_ROOKIE])
+		else:
+			names.append("a spare jet")
 	var lines: PackedStringArray = ["KILLCAM   " + _killcam.caption(names)]
 	if _killcam_ticks >= _killcam.frames.size() - 1:
 		var card: Dictionary = _telemetry.card(0)
@@ -1207,8 +1288,7 @@ func _update_hud() -> void:
 		"Altitude %d m   Above ground %d m" % [roundi(jet.position.y), roundi(jet.position.y - ground)],
 		"G %.1f   Angle of attack %.1f°" % [jet.load_factor, rad_to_deg(jet.alpha)],
 		"Throttle %d%%%s" % [roundi(throttle_level * 100.0), afterburner],
-		"Tick %d   %s   %s" % [world.tick, jet.display_name,
-			"Fighting %s (7, 8, 9 start a new fight)" % FIGHT_NAMES[_start - Start.FIGHT_ROOKIE] if _start >= Start.FIGHT_ROOKIE else "7, 8, 9: fight a Rookie, a Veteran or an Ace"],
+		"Tick %d   %s   %s" % [world.tick, jet.display_name, _mode_line()],
 		"%s   Stick %+.2f pitch, %+.2f roll   (H switches)" % ["Assists on" if jet.assists else "HARDCORE: assists off", player.pitch, player.roll],
 		"Gear %s   Hook %s%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
 			"   Brakes" if player.buttons & jet.BUTTON_BRAKES else "", "   Wheels on the ground" if jet.weight_on_wheels else ""],
@@ -1249,10 +1329,52 @@ func _update_hud() -> void:
 		lines.append("In cloud: you can see %d m   Rough air: gusts %.1f m/s" % [roundi(seen), jet.turbulence] if seen < world.wind.clear_visibility
 			else "Rough air: gusts %.1f m/s" % jet.turbulence)
 	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")
+	lines.append_array(_radio_lines())
 	if jet.crashed and _killcam == null:
 		lines.append("")
 		lines.append("Crashed. Press R, or A or Start on a gamepad, to fly again.")
 	_hud.text = _killcam_text() if _killcam != null else "\n".join(lines)
+
+
+## What you're flying in: a fight, a Rival Squadron match and how it stands,
+## or neither, with the keys that start them.
+func _mode_line() -> String:
+	if _squadron != null:
+		var flying := [0, 0]
+		for k in 8:
+			var slot: int = _squadron.slots[k]
+			if not (world.jets[slot].killed or world.jets[slot].crashed):
+				flying[0 if k < 4 else 1] += 1
+		var outcome: String = ["   YOUR FLIGHT WINS", "   THE RIVAL SQUADRON WINS", "   NOBODY LEFT FLYING"][_squadron.winner()] if _squadron.winner() >= 0 else ""
+		return "Rival Squadron: your flight %d, theirs %d%s (5 starts again)" % [flying[0], flying[1], outcome]
+	if _start >= Start.FIGHT_ROOKIE and _start <= Start.FIGHT_ACE:
+		return "Fighting %s (7, 8, 9 start a new fight)" % FIGHT_NAMES[_start - Start.FIGHT_ROOKIE]
+	return "7, 8, 9: fight a Rookie, a Veteran or an Ace   5: the Rival Squadron"
+
+
+## The last few radio calls you'd hear in a Rival Squadron match, your
+## flight's and the Aces' alike, each once and only while it's fresh.
+func _radio_lines() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _squadron == null:
+		return out
+	var shown: Dictionary = {}
+	var calls: Array = _squadron.radio.log
+	for i in range(calls.size() - 1, -1, -1):
+		var call: RefCounted = calls[i]
+		if (world.tick - call.heard_tick) * SimConstants.DT > RADIO_SHOW_S or call.heard_tick > world.tick:
+			continue
+		if shown.has(call.text):
+			continue
+		shown[call.text] = true
+		var who: String = _squadron.callsigns.get(call.from_id, "?")
+		out.insert(0, call.text if call.text.begins_with(who) else "%s: %s" % [who, call.text])
+		if out.size() >= RADIO_LINES:
+			break
+	if not out.is_empty():
+		out.insert(0, "")
+		out.insert(1, "RADIO")
+	return out
 
 
 static func _travel(position: float, going_down: bool) -> String:
