@@ -1,5 +1,5 @@
 {
-	"note": "What ground crews see (Prototype missions: Front Line, sim/pilots/sight.gd). Game numbers, drafts: each kind's optics, how much farther than the bare eye its crew sees (a scout's job is to see first); and the crew's reaction time, s, a veteran's (the True Star's AI pilots: rookie about 0.6 s, veteran about 0.35, ace about 0.2). How far the bare eye sees comes from the True Star: a fighter at about 5 km in clear air, a vehicle that far for every 10 m of its length.",
+	"note": "What ground crews see (Prototype missions: Front Line, sim/pilots/sight.gd). Game numbers, drafts: each kind's optics, how much farther than the bare eye its crew sees (a scout's job is to see first); and the crew's reaction time, s, a veteran's (the True Star's AI pilots: rookie about 0.6 s, veteran about 0.35, ace about 0.2). How far the bare eye sees comes from the True Star: a fighter at about 5 km in clear air, a vehicle that far for every 10 m of its length. A ship's crew looks out from its bridge with big binoculars and rangefinders: a destroyer's, a patrol boat's and the carrier's see twice as far as the bare eye.",
 	"reaction_s": 0.35,
-	"optics": {"tank": 1.0, "anti_air_vehicle": 1.0, "scout_car": 1.5, "supply_truck": 0.8}
+	"optics": {"tank": 1.0, "anti_air_vehicle": 1.0, "scout_car": 1.5, "supply_truck": 0.8, "destroyer": 2.0, "patrol_boat": 2.0, "carrier": 2.0}
 }
