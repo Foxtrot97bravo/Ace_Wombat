@@ -118,10 +118,29 @@ func _initialize() -> void:
 		in_step += " %s %.3f ms," % [key, step_total.get(key, 0) / 1000.0 / count]
 	print(in_step)
 	var over: int = 0
+	var over_humans: int = 0
+	var worst_humans: Array = []
 	for e in ticks:
 		if e[0] > 8333:
 			over += 1
-	print("%d ticks over 8.3 ms (%.2f%%)" % [over, 100.0 * over / count])
+		var without: int = e[0] - e[2][3]
+		if without > 8333:
+			over_humans += 1
+		worst_humans.append([without, e])
+	worst_humans.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	print("%d ticks over 8.3 ms (%.2f%%); without the AI pilots, as with every seat a player's, %d (%.2f%%), the worst %.2f ms" % [
+		over, 100.0 * over / count, over_humans, 100.0 * over_humans / count, worst_humans[0][0] / 1000.0])
+	for i in mini(4, worst_humans.size()):
+		var e: Array = worst_humans[i][1]
+		var s2: String = "  without AI: tick %6d (%.1f s): %.2f ms =" % [e[1], e[1] / 120.0, worst_humans[i][0] / 1000.0]
+		for p in 5:
+			if p != 3:
+				s2 += " %s %.2f," % [PARTS[p], e[2][p] / 1000.0]
+		s2 += " (of the step:"
+		for key in STEP_PARTS:
+			s2 += " %s %.2f," % [key, e[4].get(key, 0) / 1000.0]
+		s2 += " %d rounds in the air)" % e[6]
+		print(s2)
 	for i in mini(show, ticks.size()):
 		var e: Array = ticks[i]
 		var s: String = "tick %6d (%.1f s), %3d vehicles: %.2f ms =" % [e[1], e[1] / 120.0, e[3], e[0] / 1000.0]
