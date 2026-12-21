@@ -624,6 +624,24 @@ func _step_missiles() -> void:
 				missile.target = -2
 			elif best == -3:
 				missile.target = -3
+		# True Star: a locked heat-seeker can still be pulled off by a hotter flare.
+		# Idle + flares beat about 7/10; afterburner + flares at most 1/10.
+		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
+			var locked_heat: float = jets[missile.target].heat()
+			var missile_dir2: Vector3 = missile.direction()
+			for f in flares:
+				var to_f: Vector3 = f.position - missile.position
+				var dist_f: float = to_f.length()
+				var max_flare: float = 8000.0
+				max_flare *= sight_through(missile.position, f.position, tick)
+				if dist_f < 50.0 or dist_f > max_flare:
+					continue
+				var dir_f: Vector3 = to_f / dist_f
+				if missile_dir2.dot(dir_f) < missile.type.seeker_cone_cos:
+					continue
+				if f.heat > locked_heat:
+					missile.target = -3
+					break
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
