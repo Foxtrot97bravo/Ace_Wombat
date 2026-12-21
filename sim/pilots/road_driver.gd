@@ -134,7 +134,9 @@ static func _turns_of(at: PackedVector2Array) -> PackedFloat64Array:
 	return turns
 
 
-## Sets the route from a line (line_of), and finds where along it a vehicle is.
+## Sets the route from a line (line_of), and finds where along it a vehicle is:
+## natively, where the module is loaded and its script works it out as this
+## one does, to the same answer.
 func follow_line(line: Array, vehicle: RefCounted) -> void:
 	route = line[0]
 	_along = line[1]
@@ -142,7 +144,13 @@ func follow_line(line: Array, vehicle: RefCounted) -> void:
 		_turns = line[2]
 	_grid = {}
 	_segment = 0
-	along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
+	if route.size() >= 2 and _along.size() == route.size() and _follows_natively():
+		var out: PackedFloat64Array = _follower.nearest(route, _along, vehicle.ground_x, vehicle.ground_z, along,
+				_segment)
+		along = out[0]
+		_segment = int(out[1])
+	else:
+		along = _project(Vector2(vehicle.ground_x, vehicle.ground_z), 0, route.size() - 1)
 	_trim = 0.0
 
 
