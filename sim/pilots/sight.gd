@@ -30,6 +30,7 @@
 extends RefCounted
 
 const Rounds = preload("res://sim/bodies/rounds.gd")
+const Native = preload("res://sim/native.gd")
 
 ## Looks five times a second (the True Star's decisions re-checked).
 const LOOK_TICKS: int = 24
@@ -46,6 +47,10 @@ const EYE_ABOVE_M: float = 0.5
 ## out of sight without working out where it shows.
 const STANDS_WITHIN_M: float = 10.0
 
+## What a crew's look works out that a sight's script may change: one that
+## changes any of these looks in GDScript, never natively.
+const LOOK_PARTS: Array[String] = ["sees", "shown", "_update", "reach", "_beyond", "_look_for_friends"]
+
 ## Contact keys, made once ("vehicle 3", "jet 2").
 static var _vehicle_keys := PackedStringArray()
 static var _jet_keys := PackedStringArray()
@@ -53,6 +58,11 @@ static var _jet_keys := PackedStringArray()
 ## to those in the cells around it.
 const LANDING_CELL_M: float = 200.0
 
+## Whether each sight script looks the way this one does (none of LOOK_PARTS
+## changed), so its crews can look natively: script -> bool.
+static var _looks_as_base: Dictionary = {}
+## _changes' answers: "script path method" -> bool.
+static var _changed: Dictionary = {}
 ## What landed last tick, worked out once a tick for every crew: [key, kind,
 ## at, shooter's key, shooter's kind, shooter's side], for the world (by its
 ## instance id) and tick it was worked out for. With it, which landed in each
@@ -104,6 +114,11 @@ var now: int = 0
 ## Which tick of every LOOK_TICKS they look on, so a unit's crews don't all
 ## look at once.
 var phase: int = 0
+## The native view of the world for this round of looks (view_of), handed to
+## the crew by its base command just before it looks and taken back after;
+## with it the crew's look runs natively, to the same answers. Null: in
+## GDScript.
+var view: Object = null
 
 
 ## The crew's eyes, on top of their vehicle.
@@ -146,6 +161,15 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 	_enemy_cells_for = -1.0
 	var eyes: Vector3 = eyes_of(vehicle)
 	var visibility: float = world.wind.visibility_at(eyes, world.tick)
+	if view != null and view.matches(world.get_instance_id(), world.tick) and _looks_natively():
+		var vehicles: Array = world.vehicles
+		var own := PackedInt32Array()
+		for member in unit:
+			var k: int = vehicles.find(member)
+			if k >= 0:
+				own.append(k)
+		friends = view.look(contacts, eyes, side, optics, visibility, vehicles.find(vehicle), own, reaction)
+		return true
 	for k in world.vehicles.size():
 		var other: RefCounted = world.vehicles[k]
 		if world.vehicle_sides[k] == side or world.vehicle_sides[k] < 0:
@@ -176,6 +200,96 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 				jet.velocity, world.tick)
 	_look_for_friends(world, vehicle, side, eyes, visibility)
 	return true
+
+
+## The world as every crew will look at it this tick, for their native looks:
+## every vehicle's place, size, exposed centre and the length of it that
+## shows, its velocity, whether it's wrecked and its side; every jet's place,
+## velocity, whether it has crashed and its side. Worked out once for a round
+## of looks, while nothing moves: a base command hands it to its crews just
+## before they look (sight.view) and takes it back after. Null without the
+## native module or a terrain with its native walk.
+static func view_of(world: RefCounted) -> Object:
+	if world.terrain.get("_walker") == null:
+		return null
+	var looker: Object = Native.sight_looker()
+	if looker == null:
+		return null
+	var n: int = world.vehicles.size()
+	var positions := PackedVector3Array()
+	var half_z := PackedFloat64Array()
+	var centres := PackedVector3Array()
+	var lengths := PackedFloat64Array()
+	var velocities := PackedVector3Array()
+	var wrecked := PackedByteArray()
+	positions.resize(n)
+	half_z.resize(n)
+	centres.resize(n)
+	lengths.resize(n)
+	velocities.resize(n)
+	wrecked.resize(n)
+	for k in n:
+		var other: RefCounted = world.vehicles[k]
+		positions[k] = other.position
+		half_z[k] = other.half.z
+		centres[k] = other.exposed_centre()
+		lengths[k] = 2.0 * other.half.z * (1.0 - other.covered)
+		velocities[k] = other.velocity()
+		wrecked[k] = 1 if other.wrecked else 0
+	var m: int = world.jets.size()
+	var jet_positions := PackedVector3Array()
+	var jet_velocities := PackedVector3Array()
+	var crashed := PackedByteArray()
+	jet_positions.resize(m)
+	jet_velocities.resize(m)
+	crashed.resize(m)
+	for j in m:
+		var jet: RefCounted = world.jets[j]
+		jet_positions[j] = jet.position
+		jet_velocities[j] = jet.velocity
+		crashed[j] = 1 if jet.crashed else 0
+	if n > 0:
+		vehicle_key(n - 1)
+	if m > 0:
+		jet_key(m - 1)
+	var structures: RefCounted = world.structures
+	var carrier: Array = []
+	if structures.has_carrier:
+		carrier = [structures.deck_centre, structures.deck_right, structures.deck_forward, structures.deck_width,
+			structures.deck_length, structures.hull_bottom]
+	# Clear air lets every line through: no cloud in the weather, and neither
+	# the world's sight_through nor the wind's sight changed by its script.
+	var clear: bool = world.wind.features.is_empty() and not _changes(world.get_script(), "sight_through") \
+		and not _changes(world.wind.get_script(), "sight")
+	looker.set_view([positions, half_z, centres, lengths, velocities, wrecked, world.vehicle_sides],
+		[jet_positions, jet_velocities, crashed, world.jet_sides], _vehicle_keys, _jet_keys, world.terrain._walker,
+		carrier, Callable(world, "sight_through"), clear, world.get_instance_id(), world.tick)
+	return looker
+
+
+## Whether a script, or one it extends, changes a method its first base has
+## (it's listed more than once), worked out once a script and method.
+static func _changes(script: Script, method: String) -> bool:
+	var key: String = "%s %s" % [script.resource_path, method]
+	if not _changed.has(key):
+		var count: int = 0
+		for m in script.get_script_method_list():
+			if m.name == method:
+				count += 1
+		_changed[key] = count > 1
+	return _changed[key]
+
+
+## Whether this crew's sight looks the way this script does, so its look can
+## run natively.
+func _looks_natively() -> bool:
+	var script: Script = get_script()
+	if not _looks_as_base.has(script):
+		var same: bool = true
+		for part in LOOK_PARTS:
+			same = same and not _changes(script, part)
+		_looks_as_base[script] = same
+	return _looks_as_base[script]
 
 
 ## Everything that burst or struck the ground last tick, as the crew hear it
