@@ -133,7 +133,9 @@ var fbw_yaw_stop_s: float = 0.3
 ## short of its command (fbw_alpha_limit_gain when the stick asks for more
 ## than a limit allows, or the gear is down), per rad/s the nose moves, and
 ## how much of the command's own movement it lets the nose follow undamped.
-var fbw_alpha_gain: float = 2.0
+## At 2.0 with that lead, fine tracking wobbled: an aim held on the true
+## solution drifted 11 mrad on a turning target (2 mrad at 1.6 and 1.8).
+var fbw_alpha_gain: float = 1.6
 var fbw_alpha_limit_gain: float = 1.2
 var fbw_alpha_rate_gain: float = 0.5
 var fbw_alpha_lead: float = 0.3
