@@ -84,6 +84,11 @@ var reaction: float = 0.35
 var contacts: Dictionary = {}
 ## Their own unit's vehicles, never counted among the friends they see.
 var unit: Array = []
+## Where their unit's vehicles and their own lie in the world's list, as last
+## found: checked against the list at each native look, and found again
+## wherever it no longer holds that vehicle there.
+var _unit_at := PackedInt32Array()
+var _own_at: int = -1
 ## Friends in sight at the last look, outside their own unit: key ->
 ## {"kind": "vehicle" or "jet", "at"}.
 var friends: Dictionary = {}
@@ -163,12 +168,21 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 	var visibility: float = world.wind.visibility_at(eyes, world.tick)
 	if view != null and view.matches(world.get_instance_id(), world.tick) and _looks_natively():
 		var vehicles: Array = world.vehicles
+		var count: int = vehicles.size()
+		if _unit_at.size() != unit.size():
+			_unit_at.resize(unit.size())
+			_unit_at.fill(-1)
 		var own := PackedInt32Array()
-		for member in unit:
-			var k: int = vehicles.find(member)
+		for u in unit.size():
+			var k: int = _unit_at[u]
+			if k < 0 or k >= count or not is_same(vehicles[k], unit[u]):
+				k = vehicles.find(unit[u])
+				_unit_at[u] = k
 			if k >= 0:
 				own.append(k)
-		friends = view.look(contacts, eyes, side, optics, visibility, vehicles.find(vehicle), own, reaction)
+		if _own_at < 0 or _own_at >= count or not is_same(vehicles[_own_at], vehicle):
+			_own_at = vehicles.find(vehicle)
+		friends = view.look(contacts, eyes, side, optics, visibility, _own_at, own, reaction)
 		return true
 	for k in world.vehicles.size():
 		var other: RefCounted = world.vehicles[k]
