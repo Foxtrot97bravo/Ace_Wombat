@@ -17,8 +17,10 @@
 ##
 ## Everything the column knows of the enemy comes through its crews' sights
 ## (sight.gd): look() lets every crew look out, and a contact any of them has
-## spotted is reported where it lies along the route. Nothing else in the
-## column, or its drivers, reaches the world.
+## spotted is reported where it lies along the route. Its drivers see the
+## wrecks and the ground on their way, and steer round a wreck in it
+## (road_driver.gd). Nothing else in the column, or its drivers, reaches the
+## world.
 ##
 ## Tanks bounding near contact are a wave set up for its fight: its tanks
 ## and anti-air vehicles move out onto the verges (each pair's two tanks on
@@ -202,6 +204,7 @@ func report_contact(along: float) -> void:
 func look(world: RefCounted) -> void:
 	var engaged: bool = false
 	for i in vehicles.size():
+		drivers[i].world = world
 		if vehicles[i].wrecked:
 			continue
 		if sights[i].look(world, vehicles[i], side):
