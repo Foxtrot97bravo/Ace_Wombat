@@ -18,11 +18,15 @@ const Skill = preload("res://sim/pilots/ai/skill.gd")
 const Radio = preload("res://sim/pilots/ai/radio.gd")
 const AIFights = preload("res://tests/ai_fights.gd")
 const ProfilingWorld = preload("res://wip/profiling_world.gd")
+const ProfilingColumn = preload("res://wip/profiling_column.gd")
 
 const PARTS: Array[String] = ["sending", "looking", "driving and gunning", "AI pilots", "the step"]
 ## The step's parts the profiling world times.
 const STEP_PARTS: Array[String] = ["flares", "jets", "jets' ground", "vehicles", "missiles", "launches",
 	"rounds", "firing", "falling", "shells", "stores", "resupply"]
+## The columns' parts the profiling column times (march holds hold, hold
+## holds trucks).
+const COLUMN_PARTS: Array[String] = ["gunners", "march", "hold", "trucks", "run", "cover"]
 ## The gunners search for targets once every this many ticks.
 const SEARCH_TICKS: int = 24
 
@@ -43,7 +47,9 @@ func _initialize() -> void:
 	var hope: Dictionary = DataFiles.load_json("res://data/ground/hope.json")
 	var bases: Array = []
 	for name in ["airbase", "carrier"]:
-		bases.append(BaseCommand.new().configure(name, waves, map, march, sights, hope))
+		var base: RefCounted = BaseCommand.new().configure(name, waves, map, march, sights, hope)
+		base.column_script = ProfilingColumn
+		bases.append(base)
 	# The jets: team 0 (the airbase's side) to the east, team 1 to the west,
 	# over the middle of the canyon road.
 	var road: Array = map.roads.canyon_road.points
@@ -82,6 +88,7 @@ func _initialize() -> void:
 	var step_total: Dictionary = {}
 	var count: int = roundi(minutes * 60.0 * 120.0)
 	for tick in count:
+		ProfilingWorld.clear()
 		var t := [Time.get_ticks_usec(), 0, 0, 0, 0, 0]
 		for base in bases:
 			base.update(world)
@@ -97,7 +104,6 @@ func _initialize() -> void:
 		for p in pilots:
 			inputs.append(p.fly())
 		t[4] = Time.get_ticks_usec()
-		ProfilingWorld.clear()
 		world.step(inputs, drives)
 		t[5] = Time.get_ticks_usec()
 		var step_parts: Dictionary = ProfilingWorld.spent.duplicate()
@@ -167,6 +173,10 @@ func _initialize() -> void:
 	for key in STEP_PARTS:
 		in_step += " %s %.3f ms," % [key, step_total.get(key, 0) / 1000.0 / count]
 	print(in_step)
+	var in_columns: String = "  of driving and gunning:"
+	for key in COLUMN_PARTS:
+		in_columns += " %s %.3f ms," % [key, step_total.get(key, 0) / 1000.0 / count]
+	print(in_columns)
 	var over: int = 0
 	var over_humans: int = 0
 	var worst_humans: Array = []
@@ -188,8 +198,12 @@ func _initialize() -> void:
 				s2 += " %s %.2f," % [PARTS[p], e[2][p] / 1000.0]
 		s2 += " (of the step:"
 		for key in STEP_PARTS:
+			if e[4].get(key, 0) >= 100:
+				s2 += " %s %.2f," % [key, e[4].get(key, 0) / 1000.0]
+		s2 += " %d rounds in the air; of driving and gunning:" % e[6]
+		for key in COLUMN_PARTS:
 			s2 += " %s %.2f," % [key, e[4].get(key, 0) / 1000.0]
-		s2 += " %d rounds in the air)" % e[6]
+		s2 += ")"
 		print(s2)
 	for i in mini(show, ticks.size()):
 		var e: Array = ticks[i]
