@@ -53,6 +53,9 @@ var index: int = 0
 var team: int = 0
 var callsign: String = ""
 var callsigns: Dictionary = {}
+## Its own words for some of its radio calls, by call (radio_call.gd's Kind,
+## lower case): "{me}" is its callsign, "{to}" the one it's talking to.
+var lines: Dictionary = {}
 ## The pilot's flight, lead first.
 var flight := PackedInt32Array()
 ## Its job: {"kind": "patrol" (centre, radius, altitude), "escort" (escort:
@@ -135,6 +138,7 @@ func _init(with_skill: RefCounted, slot: int, my_team: int, setup: Dictionary = 
 	home = setup.get("home", Vector3(0.0, 1500.0, 0.0))
 	callsigns = setup.get("callsigns", {})
 	callsign = callsign_of(slot)
+	lines = setup.get("lines", {})
 	var seed_value: int = int(setup.get("seed", 1)) * 7919 + slot * 104729
 	rng.seed = seed_value
 	memory = Memory.new(skill.memory_ticks, skill.predicts_acceleration)
@@ -214,6 +218,10 @@ func _hear(seen: RefCounted, now: int) -> void:
 
 ## A call said now; the radio delivers it once it's been said.
 func say(kind: int, to_id: int, subject: int, now: int, text: String) -> RefCounted:
+	# A pilot with words of its own for this call says those instead.
+	var own_words: String = String(lines.get(String(RadioCall.Kind.keys()[kind]).to_lower(), ""))
+	if own_words != "":
+		text = own_words.replace("{me}", callsign).replace("{to}", callsign_of(to_id) if to_id >= 0 else "")
 	var call: RefCounted = RadioCall.new()
 	call.kind = kind
 	call.from_id = index

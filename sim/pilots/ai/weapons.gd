@@ -10,7 +10,10 @@
 ## (the True Star's, about 2 km slow and low to 6 km fast and high, longer
 ## against a target coming at it, shorter against one running away), then
 ## waits before the next. Veterans and Aces hold fire while a friend is in
-## the seeker's view; Aces hold a heat shot near the sun.
+## the seeker's view; Aces hold a heat shot near the sun. A pressure shot is
+## a missile at a target a friend is closing on, to make it defend while the
+## friend gets in: a gun duelist fires no other kind, and an Ace takes one
+## from further out than a shot meant to kill.
 ##
 ## Decoys: Rookies and Veterans press for them all the while they're warned
 ## of a missile, Veterans chaff as well as flares. Aces time theirs to the
@@ -21,6 +24,7 @@ extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Contact = preload("res://sim/pilots/ai/contact.gd")
+const RadioCall = preload("res://sim/pilots/ai/radio_call.gd")
 
 ## The jet's buttons (jet.gd).
 const BUTTON_FIRE_MISSILE: int = 16
@@ -34,6 +38,9 @@ const SUN_HOLD: float = 0.26
 const CLOSING_M_S: float = 50.0
 ## Warned of a missile in sight that will arrive within this long, s.
 const WARNED_IMPACT_S: float = 6.0
+## A friend this near a target, and nearer it than the pilot, makes a shot at
+## it a pressure shot, m.
+const PRESSURE_FRIEND_M: float = 2500.0
 
 var _fired_tick: int = -1000000
 var _launch_heard: int = -1000000
@@ -42,6 +49,7 @@ var _press_at: int = -1
 var _burst_left: int = 0
 var _burst_done: int = -1000000
 var _burner_cut_until: int = -1
+var _pressure: bool = false
 
 
 ## The buttons to press this tick besides the gun, for the pilot of `brain`
@@ -52,6 +60,8 @@ func buttons(brain: RefCounted, own: RefCounted, seen: RefCounted, now: int) -> 
 	if _missile_shot(brain, own, now):
 		_fired_tick = now
 		pressed |= BUTTON_FIRE_MISSILE
+		brain.say(RadioCall.Kind.MISSILE_AWAY, -1, brain.target, now,
+			("%s, pressure shot, missile away." if _pressure else "%s, missile away.") % brain.callsign)
 	return pressed
 
 
@@ -78,11 +88,19 @@ func _missile_shot(brain: RefCounted, own: RefCounted, now: int) -> bool:
 	if r < float(numbers["min_m"]):
 		return false
 	var line: Vector3 = to / r
+	_pressure = _friend_closing(brain, own.position + to, r, now)
+	if skill.missile_use == "pressure" and not _pressure:
+		return false
+	var range_share: float = skill.missile_range_share
+	var cone_share: float = skill.missile_cone_share
+	if _pressure and skill.knows("brackets"):
+		range_share = 1.0
+		cone_share = maxf(cone_share, 0.8)
 	var closure: float = -(brain.memory.moving(t, now) - own.velocity).dot(line)
-	if r > reach(own, closure, numbers) * skill.missile_range_share:
+	if r > reach(own, closure, numbers) * range_share:
 		return false
 	var nose: Vector3 = own.orientation * Vector3.FORWARD
-	if nose.angle_to(line) > own.missile_cone * skill.missile_cone_share:
+	if nose.angle_to(line) > own.missile_cone * cone_share:
 		return false
 	if skill.missile_minds_friends:
 		for b in brain.memory.beliefs.values():
@@ -94,6 +112,18 @@ func _missile_shot(brain: RefCounted, own: RefCounted, now: int) -> bool:
 	if skill.missile_minds_sun and own.missile_seeker == "heat" and line.angle_to(SUN) < SUN_HOLD:
 		return false
 	return true
+
+
+## Whether a friend is closing on the target at `at` (`r` from the pilot):
+## alive, within PRESSURE_FRIEND_M of it and nearer it than the pilot.
+func _friend_closing(brain: RefCounted, at: Vector3, r: float, now: int) -> bool:
+	for b in brain.memory.beliefs.values():
+		if b.kind != Contact.Kind.JET or b.dead or b.team != brain.team or b.id == brain.index:
+			continue
+		var d: float = brain.memory.where(b, now).distance_to(at)
+		if d < PRESSURE_FRIEND_M and d < r:
+			return true
+	return false
 
 
 ## How far the jet's missile reaches, as its pilot reckons it: the True

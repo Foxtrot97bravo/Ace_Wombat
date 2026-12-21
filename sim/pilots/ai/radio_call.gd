@@ -2,7 +2,7 @@
 ## arrives when the caller has finished saying it.
 extends RefCounted
 
-enum Kind { CONTACT, THREAT, BRACKET, BREAKING, ENGAGED, NEED_HELP, SPLASH, REGROUP, BUG_OUT, RTB, COVERING, LEAD_DOWN, ACK }
+enum Kind { CONTACT, THREAT, BRACKET, BREAKING, ENGAGED, NEED_HELP, SPLASH, REGROUP, BUG_OUT, RTB, COVERING, LEAD_DOWN, ACK, MISSILE_AWAY }
 
 var kind: int = Kind.CONTACT
 ## The caller's slot, its team, and who it's for (-1: the whole flight).

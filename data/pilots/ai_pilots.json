@@ -106,14 +106,15 @@
 		}
 	},
 	"temperaments": {
-		"note": "A temperament shapes a pilot's choices, never its stats. aggression: how readily it attacks. caution: how soon it defends or leaves. energy_patience: how much it waits for an energy edge before committing. range_m: where it likes to fight from. loyalty: how much it puts its wingmen first. low_morale: what it does when its lead goes down or the fight turns: regroup, bug out or go reckless.",
+		"note": "A temperament shapes a pilot's choices, never its stats. aggression: how readily it attacks. caution: how soon it defends or leaves. energy_patience: how much it waits for an energy edge before committing. range_m: where it likes to fight from. loyalty: how much it puts its wingmen first. low_morale: what it does when its lead goes down or the fight turns: regroup, bug out or go reckless. missiles: when it fires its missiles: any good shot, or only a pressure shot, to make a target defend while a friend closes on it (a gun duelist saves its missiles for that).",
 		"turn_fighter": {
 			"aggression": 0.85,
 			"caution": 0.3,
 			"energy_patience": 0.15,
 			"range_m": 600.0,
 			"loyalty": 0.5,
-			"low_morale": "reckless"
+			"low_morale": "reckless",
+			"missiles": "any"
 		},
 		"boom_and_zoom": {
 			"aggression": 0.55,
@@ -121,7 +122,8 @@
 			"energy_patience": 0.9,
 			"range_m": 1000.0,
 			"loyalty": 0.5,
-			"low_morale": "bug_out"
+			"low_morale": "bug_out",
+			"missiles": "any"
 		},
 		"missile_sniper": {
 			"aggression": 0.45,
@@ -129,7 +131,8 @@
 			"energy_patience": 0.6,
 			"range_m": 5000.0,
 			"loyalty": 0.4,
-			"low_morale": "bug_out"
+			"low_morale": "bug_out",
+			"missiles": "any"
 		},
 		"loyal_wingman": {
 			"aggression": 0.6,
@@ -137,7 +140,17 @@
 			"energy_patience": 0.45,
 			"range_m": 800.0,
 			"loyalty": 1.0,
-			"low_morale": "regroup"
+			"low_morale": "regroup",
+			"missiles": "any"
+		},
+		"gun_duelist": {
+			"aggression": 0.8,
+			"caution": 0.4,
+			"energy_patience": 0.3,
+			"range_m": 500.0,
+			"loyalty": 0.6,
+			"low_morale": "reckless",
+			"missiles": "pressure"
 		}
 	},
 	"missiles": {

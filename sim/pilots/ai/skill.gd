@@ -11,7 +11,7 @@ const AI_FILE: String = "res://data/pilots/ai_pilots.json"
 
 enum Level { ROOKIE, VETERAN, ACE }
 const LEVEL_NAMES: Array[String] = ["rookie", "veteran", "ace"]
-const TEMPERAMENTS: Array[String] = ["turn_fighter", "boom_and_zoom", "missile_sniper", "loyal_wingman"]
+const TEMPERAMENTS: Array[String] = ["turn_fighter", "boom_and_zoom", "missile_sniper", "loyal_wingman", "gun_duelist"]
 
 var level: int = Level.VETERAN
 var level_name: String = "veteran"
@@ -54,6 +54,8 @@ var energy_patience: float = 0.5
 var range_m: float = 800.0
 var loyalty: float = 0.5
 var low_morale: String = "regroup"
+## When it fires its missiles: "any" good shot, or only "pressure" shots.
+var missile_use: String = "any"
 
 var decision_ticks: int = 24
 var eyes: Dictionary = {}
@@ -101,6 +103,7 @@ static func make(at_level: int, with_temperament: String, data: Dictionary = {})
 	s.range_m = float(t["range_m"])
 	s.loyalty = float(t["loyalty"])
 	s.low_morale = String(t["low_morale"])
+	s.missile_use = String(t.get("missiles", "any"))
 	s.decision_ticks = maxi(int(round(SimConstants.TICK_RATE / float(d["decisions_per_s"]))), 1)
 	s.eyes = d["eyes"]
 	s.radio_call_s = float(d["radio"]["call_s"])
