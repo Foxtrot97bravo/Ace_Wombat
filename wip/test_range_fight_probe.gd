@@ -31,7 +31,7 @@ func _fight(level: int) -> void:
 		s.player.throttle = 0.8
 	var world: RefCounted = scene.world
 	var me: RefCounted = world.jets[0]
-	var them: RefCounted = world.jets[scene._opponent_index]
+	var them: RefCounted = world.jets[scene._ai_index]
 	var closest: float = INF
 	var flown: float = 0.0
 	while flown < MAX_S and scene._killcam == null:
@@ -48,7 +48,7 @@ func _fight(level: int) -> void:
 			"crashed" if them.crashed else "killed" if them.killed else "flying", str(them.position.round())]
 		var log: Array = scene._opponent_pilot.brain.log if scene._opponent_pilot != null else []
 		print("  its decisions (tick, goal, move, target, threat): ", str(log.slice(0, 12)))
-	line += "; its jet visible: %s" % scene._opponent_visual.visible
+	line += "; its jet visible: %s" % scene._ai_visuals[0].visible
 	print(line)
 	scene.queue_free()
 	await process_frame
