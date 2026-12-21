@@ -1335,10 +1335,12 @@ func _update_hud() -> void:
 	# Speed, altitude, G and the throttle are on the flight instruments.
 	_flight_hud.queue_redraw()
 	var lines: PackedStringArray = [
+		"Throttle: Shift up, Ctrl down, or the gamepad triggers; past 80% is afterburner",
+		"Fly: W nose down, S nose up, A/D roll, Q/E rudder, or click to fly with the mouse (Esc frees it)",
 		"Tick %d   %s   %s" % [world.tick, jet.display_name, _mode_line()],
 		"%s   Stick %+.2f pitch, %+.2f roll   (H switches)" % ["Assists on" if jet.assists else "HARDCORE: assists off", player.pitch, player.roll],
-		"Gear %s   Hook %s%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
-			"   Brakes" if player.buttons & jet.BUTTON_BRAKES else "", "   Wheels on the ground" if jet.weight_on_wheels else ""],
+		"Gear %s (G or D-pad up)   Hook %s (K or D-pad down)   Brakes: B or X%s%s" % [_travel(jet.gear_position, jet.gear_down), _travel(jet.hook_position, jet.hook_down),
+			"   Brakes on" if player.buttons & jet.BUTTON_BRAKES else "", "   Wheels on the ground" if jet.weight_on_wheels else ""],
 	]
 	if jet.reload_ticks > 0:
 		lines.append("Missiles 0/%d, reloading %.1f s   (Space fires)" % [jet.magazine_size, jet.reload_left()])
@@ -1504,8 +1506,9 @@ func _draw_flight_hud() -> void:
 	_hud_text(Vector2(left, row), "%d" % roundi(speed * 3.6), 32, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row + 24.0), "km/h   Mach %.2f" % (speed / Atmosphere.speed_of_sound(jet.position.y)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row + 52.0), "Throttle %d%%" % roundi(throttle_level * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hud_text(Vector2(left, row + 70.0), "Shift up, Ctrl down", 14, HORIZONTAL_ALIGNMENT_RIGHT)
 	if jet.afterburner > 0.005:
-		_hud_text(Vector2(left, row + 74.0), "Afterburner %d%%" % roundi(jet.afterburner * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
+		_hud_text(Vector2(left, row + 92.0), "Afterburner %d%%" % roundi(jet.afterburner * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	var ground: float = world.structures.surface_at(jet.position.x, jet.position.z, world.terrain)[0]
 	_hud_text(Vector2(right, row), "%d" % roundi(jet.position.y), 32, HORIZONTAL_ALIGNMENT_LEFT)
 	_hud_text(Vector2(right, row + 24.0), "m   Above ground %d m" % roundi(jet.position.y - ground), 16, HORIZONTAL_ALIGNMENT_LEFT)
