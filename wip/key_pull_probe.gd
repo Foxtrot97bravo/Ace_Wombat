@@ -5,9 +5,11 @@ extends SceneTree
 ## path's angle above the horizon, pitch rate, and the camera's pitch) and a
 ## picture is saved every 6 frames around the let-go to /tmp/keypull/.
 ## Run in a window (DISPLAY set) with --fixed-fps 60, so a frame is 1/60 s.
-## Args: how long to pull in seconds (default 2.5), then "w" to push instead,
-## or "turn" to roll right (D) for 0.4 s first and pull in the bank; those two
-## write to /tmp/keypull_w/ and /tmp/keypull_turn/.
+## Args: how long to pull in seconds (default 2.5), then any of "w" to push
+## instead, "turn" to roll right (D) for 0.4 s first and pull in the bank, and
+## "nose" for the old camera that followed the nose; each run with any of
+## these writes to its own folder, such as /tmp/keypull_w/ or
+## /tmp/keypull_turn_nose/.
 
 const OUT_BASE: String = "/tmp/keypull"
 const LEVEL_FRAMES: int = 60
@@ -16,15 +18,16 @@ const AFTER_FRAMES: int = 270
 
 func _init() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	var OUT: String = OUT_BASE + ("_" + args[1] if args.size() > 1 else "")
+	var OUT: String = OUT_BASE + ("_" + "_".join(args.slice(1)) if args.size() > 1 else "")
 	DirAccess.make_dir_recursive_absolute(OUT)
 	var hold_s: float = float(args[0]) if args.size() > 0 else 2.5
-	var action: String = "pitch_down" if args.size() > 1 and args[1] == "w" else "pitch_up"
-	var turn: bool = args.size() > 1 and args[1] == "turn"
+	var action: String = "pitch_down" if args.has("w") else "pitch_up"
+	var turn: bool = args.has("turn")
 	var hold_frames: int = roundi(hold_s * 60.0)
 	var release_frame: int = LEVEL_FRAMES + hold_frames
 	var scene: Node = load("res://game/test_range/test_range.tscn").instantiate()
 	root.add_child(scene)
+	scene.chase_follows_path = not args.has("nose")
 	await process_frame
 	await process_frame
 	var jet: RefCounted = scene.world.jets[0]
