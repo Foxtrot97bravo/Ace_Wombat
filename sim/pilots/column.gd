@@ -214,8 +214,10 @@ func look(world: RefCounted) -> void:
 		ticks = sights[i].now
 	if engaged:
 		_last_engaged = ticks
-	# Its hope takes stock five times a second, of what its crews last saw.
-	var stock: bool = ticks % Sight.LOOK_TICKS == 0
+	# Its hope takes stock five times a second, of what its crews last saw, on
+	# the column's own tick of every five, so the columns don't all take stock
+	# at once.
+	var stock: bool = (ticks + look_offset) % Sight.LOOK_TICKS == 0
 	if hope != null and not broken and hope.update(ticks, vehicles, sights, stock):
 		_run_home()
 
