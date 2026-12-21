@@ -473,20 +473,23 @@ func _new_drive_core() -> Object:
 
 
 ## The rest of drive, natively: from the ground under it to the ground it
-## ends on.
+## ends on. Its heading and up are set only where they changed to the bit,
+## so a vehicle standing still keeps the orientation it worked out.
 func _drive_natively(surfaces: Object, walker: Object, dt: float) -> void:
-	var out: PackedFloat64Array = _drive_core.drive(speed, heading, covered, ground_x, ground_z, half.z,
-			controls.throttle, controls.steer, controls.brake, controls.buttons, surfaces, walker, dt)
+	var out: PackedFloat64Array = _drive_core.drive_with_up(speed, heading, covered, ground_x, ground_z, half.z,
+			up.x, up.y, up.z, controls.throttle, controls.steer, controls.brake, controls.buttons, surfaces, walker, dt)
 	if out[0] == 1.0:
 		_flood()
 		return
 	speed = out[1]
-	heading = out[2]
+	if out[10] != 0.0:
+		heading = out[2]
 	covered = out[3]
 	ground_x = out[4]
 	ground_z = out[5]
 	position = Vector3(ground_x, out[6], ground_z)
-	up = Vector3(out[7], out[8], out[9])
+	if out[11] != 0.0:
+		up = Vector3(out[7], out[8], out[9])
 	if out[0] == 2.0:
 		_flood()
 
