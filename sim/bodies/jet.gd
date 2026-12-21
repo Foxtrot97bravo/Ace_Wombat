@@ -55,7 +55,7 @@ const BUTTON_DROP_CHAFF: int = 128
 ## Fires a rocket from every rocket pod at once, then again each pod's ripple
 ## time for as long as it's held, until the pods are empty.
 const BUTTON_FIRE_ROCKETS: int = 256
-const BASE_STATE_SIZE: int = 48
+const BASE_STATE_SIZE: int = 49
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
 
@@ -177,6 +177,8 @@ var previous_buttons: int = 0
 var crashed: bool = false
 var lock_warning: bool = false
 var launch_warning: bool = false
+## Missile approach warning fitted. Heat-seekers stay silent without it.
+var missile_warning: bool = false
 ## Assists on: the fly-by-wire flies the surfaces. Off: Hardcore.
 var assists: bool = true
 var fbw_trim: float = 0.0  # the computer's G trim: a fraction on the load it asks for
@@ -525,6 +527,7 @@ func place(start_position: Vector3, start_velocity: Vector3, start_orientation: 
 	reload_ticks = 0
 	next_rail = 0
 	launch_rail = -1
+	missile_warning = false
 	dropped = []
 	flare_to_drop = false
 	chaff_to_drop = false
@@ -1289,7 +1292,8 @@ func write_state(out: PackedFloat64Array) -> void:
 			float(wire), wire_anchor, pilot.meter, over_g_time, over_g_peak,
 			float(magazine), float(reload_ticks), float(next_rail),
 			structure[0], structure[1], structure[2], structure[3], 1.0 if killed else 0.0,
-			gun_owed, float(rounds_fired), float(rocket_wait)]:
+			gun_owed, float(rounds_fired), float(rocket_wait),
+			1.0 if missile_warning else 0.0]:
 		out.append(value)
 	for l in loads:
 		out.append(float(l))
@@ -1332,6 +1336,7 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	gun_owed = src[offset + 45]
 	rounds_fired = int(src[offset + 46])
 	rocket_wait = int(src[offset + 47])
+	missile_warning = src[offset + 48] != 0.0
 	rounds_to_fire = 0
 	rockets_to_fire = []
 	_update_damage()

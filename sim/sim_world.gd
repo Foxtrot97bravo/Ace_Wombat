@@ -293,14 +293,34 @@ func launch_missile(type_index: int, from_jet: int, at: Vector3, start_velocity:
 	return missile
 
 
-## Drop a flare from a jet. Heat is fixed high so it can beat a low-throttle jet
-## but loses to afterburner (True Star numbers).
-func drop_flare(from_jet: int, heat: float = 1.8) -> void:
+## A flare's heat when it leaves the jet. Hotter than an idle or military
+## tailpipe, cooler than full afterburner, so chopping the throttle matters.
+const FLARE_HEAT: float = 1.15
+## How long a flare burns, in ticks. It cools as it burns.
+const FLARE_TICKS: int = 120 * 3
+## A radar lock breaks when the target pulls at least this many G.
+const HARD_TURN_G: float = 6.5
+## Side-on enough to notch: the target's velocity this far off the missile's look.
+## About 7 of 10 notch attempts land inside this, and the rest are too nose-on.
+const NOTCH_ASPECT: float = 0.55
+## How far past the target the radar looks for terrain, m.
+const NOTCH_BEHIND_M: float = 1800.0
+## Heat-seeker and radar range in clear air, m.
+const SEEKER_RANGE_M: float = 12000.0
+
+
+## Drop a flare from a jet. It starts hotter than a chopped tailpipe and cools
+## as it burns, so it only holds a seeker while it stays hotter.
+func drop_flare(from_jet: int, heat: float = FLARE_HEAT) -> void:
 	if from_jet < 0 or from_jet >= jets.size():
 		return
 	var jet: RefCounted = jets[from_jet]
 	var pos: Vector3 = jet.position + jet.orientation * Vector3(0.0, -1.5, 4.0)
-	flares.append({"position": pos, "heat": heat, "ticks": 120 * 4, "from_jet": from_jet})
+	# The flare is left behind. It keeps only its ejection, aft and down, not
+	# the jet's speed, so the jet flies off it and a seeker that takes it misses.
+	var drift: Vector3 = jet.orientation * Vector3(0.0, -8.0, 25.0)
+	flares.append({"position": pos, "velocity": drift, "heat": heat, "start_heat": heat,
+			"ticks": FLARE_TICKS, "life": FLARE_TICKS, "from_jet": from_jet})
 
 
 ## Drop chaff from a jet. Breaks radar locks when near the target.
@@ -351,6 +371,9 @@ func step_flat(flat: PackedFloat32Array) -> void:
 	for f in flares:
 		f.ticks -= 1
 		if f.ticks > 0:
+			f.heat = float(f.start_heat) * float(f.ticks) / float(f.life)
+			f.velocity.y -= SimConstants.GRAVITY * SimConstants.DT
+			f.position += f.velocity * SimConstants.DT
 			still_flares.append(f)
 	flares = still_flares
 	var still_chaff: Array = []
@@ -511,174 +534,13 @@ func _step_missiles() -> void:
 		var from_velocity: Vector3 = missile.velocity
 		var was_armed: bool = missile.armed
 		missile.step(self)
-		# Stage 8: lose lock if target leaves the seeker cone (even before rail drop).
+		_update_seeker(missile)
 		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			var tgt: RefCounted = jets[missile.target]
-			var to_tgt: Vector3 = tgt.position - missile.position
-			var dist: float = to_tgt.length()
-			if dist > 1.0:
-				var dir: Vector3 = to_tgt / dist
-				if missile.direction().dot(dir) < missile.type.seeker_cone_cos:
-					missile.lock_lost = true
-					missile.target = -1
-		if missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			jets[missile.target].lock_warning = true
-		# Stage 8 radar notching, hard turns, and chaff.
-		if missile.target >= 0 and missile.type.seeker == "radar" and not missile.lock_lost:
-			var tgt: RefCounted = jets[missile.target]
-			# Hard turn: high angular rate breaks radar lock.
-			if tgt.angular_velocity.length() > 1.6:
-				missile.lock_lost = true
-				missile.target = -1
-			else:
-				# Chaff near the target breaks the radar lock (True Star).
-				var chaff_break: bool = false
-				for c in chaff:
-					if c.position.distance_to(tgt.position) < 250.0:
-						chaff_break = true
-						break
-				if chaff_break:
-					missile.lock_lost = true
-					missile.target = -1
-				else:
-					var to_tgt: Vector3 = tgt.position - missile.position
-					var dist: float = to_tgt.length()
-					if dist > 1.0:
-						var look: Vector3 = to_tgt / dist
-						var vel_dir: Vector3 = tgt.velocity.normalized() if tgt.velocity.length() > 1.0 else look
-						var aspect: float = absf(vel_dir.dot(look))
-						# Side-on is aspect near 0. Check terrain behind the target along the look direction.
-						if aspect < 0.25:
-							var behind: Vector3 = tgt.position + look * 1200.0
-							var ground_behind: float = structures.surface_at(behind.x, behind.z, terrain)[0]
-							var ground_under: float = structures.surface_at(tgt.position.x, tgt.position.z, terrain)[0]
-							if ground_behind > tgt.position.y - 150.0 or ground_under > tgt.position.y - 80.0:
-								missile.lock_lost = true
-								missile.target = -1
-		# True Star: heat-seeker goes for the highest heat value in its cone
-		# (jets, flares, burning jets, and the sun). Flares only beat when hotter than the tailpipe.
-		if missile.target < 0 and not missile.lock_lost:
-			var best: int = -1
-			var best_score: float = -1.0
-			var missile_dir: Vector3 = missile.direction()
-			for j in jets.size():
-				if j == missile.launcher or jets[j].crashed:
-					continue
-				var to: Vector3 = jets[j].position - missile.position
-				var dist: float = to.length()
-				var max_range: float = 12000.0
-				if missile.type.seeker == "heat":
-					# True Star: water vapor shortens heat-seeker range.
-					# Full storm cell lands at about half (Stage 12 gate).
-					max_range *= sight_through(missile.position, jets[j].position, tick)
-				if dist < 80.0 or dist > max_range:
-					continue
-				var dir: Vector3 = to / dist
-				if missile_dir.dot(dir) < missile.type.seeker_cone_cos:
-					continue
-				var score: float = 1000.0 / dist
-				if missile.type.seeker == "heat":
-					# True Star: heat rises with throttle and afterburner
-					var heat: float = jets[j].heat()
-					score *= heat
-				if score > best_score:
-					best_score = score
-					best = j
-			# Flares (True Star: only work when hotter than the tailpipe).
-			if missile.type.seeker == "heat":
-				for f in flares:
-					var to_f: Vector3 = f.position - missile.position
-					var dist_f: float = to_f.length()
-					var max_flare: float = 8000.0
-					# True Star: vapor shortens heat-seeker range (flares too).
-					max_flare *= sight_through(missile.position, f.position, tick)
-					if dist_f < 50.0 or dist_f > max_flare:
-						continue
-					var dir_f: Vector3 = to_f / dist_f
-					if missile_dir.dot(dir_f) < missile.type.seeker_cone_cos:
-						continue
-					var jet_heat: float = 0.2
-					if f.from_jet >= 0 and f.from_jet < jets.size():
-						var fj: RefCounted = jets[f.from_jet]
-						jet_heat = fj.heat()
-					if f.heat <= jet_heat:
-						continue  # True Star: flares only beat when hotter than the tailpipe
-					var flare_score: float = (1000.0 / dist_f) * f.heat
-					if flare_score > best_score:
-						best_score = flare_score
-						best = -3  # -3 = flare (guidance treats it like a point target)
-			# Sun as a heat source (True Star). Stronger when the missile is closer to looking at it.
-			# Tuned so a shot within ~10° of the sun chases it about half the time against a typical jet.
-			if missile.type.seeker == "heat":
-				var sun_dir: Vector3 = Vector3(0.3, 0.7, 0.2).normalized()
-				var sun_dot: float = missile_dir.dot(sun_dir)
-				if sun_dot >= missile.type.seeker_cone_cos:
-					var sun_heat: float = 1.2 + (sun_dot - 0.98) * 40.0  # rises sharply inside ~10°
-					var sun_score: float = sun_heat * 0.35
-					if sun_score > best_score:
-						best = -2
-						best_score = sun_score
-			if best >= 0:
-				missile.target = best
-			elif best == -2:
-				missile.target = -2
-			elif best == -3:
-				missile.target = -3
-		# True Star: a locked heat-seeker keeps going for the highest heat in its cone.
-		# Other jets, flares, and the sun can all steal the lock if hotter.
-		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			var locked_heat0: float = jets[missile.target].heat()
-			var missile_dir0: Vector3 = missile.direction()
-			var best_jet: int = missile.target
-			var best_jet_score: float = locked_heat0
-			for j in jets.size():
-				if j == missile.launcher or j == missile.target or jets[j].crashed:
-					continue
-				var to: Vector3 = jets[j].position - missile.position
-				var dist: float = to.length()
-				var max_range: float = 12000.0 * sight_through(missile.position, jets[j].position, tick)
-				if dist < 80.0 or dist > max_range:
-					continue
-				var dir: Vector3 = to / dist
-				if missile_dir0.dot(dir) < missile.type.seeker_cone_cos:
-					continue
-				var heat: float = jets[j].heat()
-				var score: float = heat * (1000.0 / dist)
-				if score > best_jet_score * (1000.0 / maxf(missile.position.distance_to(jets[missile.target].position), 1.0)):
-					best_jet = j
-					best_jet_score = heat
-			if best_jet != missile.target:
-				missile.target = best_jet
-		# True Star: a locked heat-seeker can still be pulled off by a hotter flare.
-		# Idle + flares beat about 7/10; afterburner + flares at most 1/10.
-		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			var locked_heat: float = jets[missile.target].heat()
-			var missile_dir2: Vector3 = missile.direction()
-			for f in flares:
-				var to_f: Vector3 = f.position - missile.position
-				var dist_f: float = to_f.length()
-				var max_flare: float = 8000.0
-				max_flare *= sight_through(missile.position, f.position, tick)
-				if dist_f < 50.0 or dist_f > max_flare:
-					continue
-				var dir_f: Vector3 = to_f / dist_f
-				if missile_dir2.dot(dir_f) < missile.type.seeker_cone_cos:
-					continue
-				if f.heat > locked_heat:
-					missile.target = -3
-					break
-		# True Star: a locked heat-seeker can still be pulled off by the sun when the sun is hotter in its cone.
-		if missile.type.seeker == "heat" and missile.target >= 0 and not missile.lock_lost and missile.target < jets.size():
-			var locked_heat2: float = jets[missile.target].heat()
-			var missile_dir3: Vector3 = missile.direction()
-			var sun_dir: Vector3 = Vector3(0.3, 0.7, 0.2).normalized()
-			var sun_dot: float = missile_dir3.dot(sun_dir)
-			if sun_dot >= missile.type.seeker_cone_cos:
-				var sun_heat: float = 1.2 + (sun_dot - 0.98) * 40.0
-				var sun_score: float = sun_heat * 0.35
-				var locked_score: float = locked_heat2 * 0.35
-				if sun_score > locked_score:
-					missile.target = -2
+			var warned: RefCounted = jets[missile.target]
+			# Radar locks warn at once. A heat-seeker stays silent unless the
+			# jet carries a missile approach warning part.
+			if _warns(missile, warned):
+				warned.lock_warning = true
 		var end: Variant = _missile_end(missile, from, was_armed, solid_top)
 		if end != null:
 			end["from_velocity"] = from_velocity
@@ -786,7 +648,10 @@ func _launch_from(index: int, jet: RefCounted) -> void:
 			var to: Vector3 = jets[j].position - at
 			var d: float = to.length()
 			if d > 1.0 and d < 8000.0 and dir.dot(to / d) > 0.85:
-				jets[j].launch_warning = true
+				# Radar launches warn at once. Heat-seekers stay silent unless
+				# the jet carries a missile approach warning part.
+				if _launch_warns(type, jets[j]):
+					jets[j].launch_warning = true
 				break
 
 ## A store off one of a jet's pylons: at the pylon, with the jet's velocity
@@ -960,8 +825,13 @@ func snapshot() -> PackedFloat64Array:
 		out.append(f.position.x)
 		out.append(f.position.y)
 		out.append(f.position.z)
+		out.append(f.velocity.x)
+		out.append(f.velocity.y)
+		out.append(f.velocity.z)
 		out.append(f.heat)
+		out.append(float(f.start_heat))
 		out.append(float(f.ticks))
+		out.append(float(f.life))
 		out.append(float(f.from_jet))
 	out.append(float(chaff.size()))
 	for c in chaff:
@@ -1009,12 +879,15 @@ func restore(state: PackedFloat64Array) -> void:
 	flares = []
 	for k in flare_count:
 		flares.append({
-			"position": Vector3(state[offset], state[offset+1], state[offset+2]),
-			"heat": state[offset+3],
-			"ticks": int(state[offset+4]),
-			"from_jet": int(state[offset+5])
+			"position": Vector3(state[offset], state[offset + 1], state[offset + 2]),
+			"velocity": Vector3(state[offset + 3], state[offset + 4], state[offset + 5]),
+			"heat": state[offset + 6],
+			"start_heat": state[offset + 7],
+			"ticks": int(state[offset + 8]),
+			"life": int(state[offset + 9]),
+			"from_jet": int(state[offset + 10])
 		})
-		offset += 6
+		offset += 11
 	var chaff_count: int = int(state[offset])
 	offset += 1
 	chaff = []
@@ -1051,3 +924,196 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = truck.read_state(state, offset)
 	for vehicle in vehicles:
 		offset = vehicle.read_state(state, offset)
+
+
+## Radar locks and launches warn. A heat-seeker warns only a jet with the part.
+func _warns(missile: RefCounted, jet: RefCounted) -> bool:
+	return missile.type.seeker == "radar" or jet.missile_warning
+
+
+func _launch_warns(type: RefCounted, jet: RefCounted) -> bool:
+	return type.seeker == "radar" or jet.missile_warning
+
+
+## Nothing solid between two points: terrain and structures both block a seeker.
+func clear_sight(a: Vector3, b: Vector3) -> bool:
+	if not terrain.line_of_sight(a, b):
+		return false
+	return structures.first_hit(a, b, 0.0) < 0.0
+
+
+## The sun's heat as a heat-seeker sees it. It falls as the nose points away,
+## so a shot within about 10° of the sun chases the sun about half the time
+## against a jet at military throttle.
+func sun_heat(way: Vector3) -> float:
+	var toward: float = way.dot(SimConstants.SUN)
+	if toward <= 0.0:
+		return -1.0
+	var angle: float = acos(clampf(toward, -1.0, 1.0))
+	# 0.85 on the sun, 0.55 at 10° off it. A military tailpipe is about 0.7,
+	# so the sun wins on about half of the shots inside 10°.
+	return 0.85 - (angle / deg_to_rad(10.0)) * 0.30
+
+
+## One tick of the seeker. A lock that leaves the cone, or loses sight of its
+## jet, is gone for good. A heat-seeker then goes for the highest heat still
+## in its cone: jets, flares hotter than the tailpipe, and the sun.
+func _update_seeker(missile: RefCounted) -> void:
+	if missile.lock_lost:
+		return
+	var way: Vector3 = missile.direction()
+	if missile.target >= 0:
+		if missile.target >= jets.size() or not _jet_in_seeker(missile, missile.target, way):
+			_lose_lock(missile)
+			return
+		if missile.type.seeker == "radar" and _radar_broken(missile):
+			_lose_lock(missile)
+			return
+	elif missile.target == -2:
+		if way.dot(SimConstants.SUN) < missile.type.seeker_cone_cos:
+			_lose_lock(missile)
+			return
+	elif missile.target == -3:
+		# The jet lock was given up for the flare. If the flare is gone, out of
+		# the cone, or no longer hotter than a tailpipe in the cone, the lock
+		# is lost for good. The seeker does not go back to the jet.
+		var flare_i: int = _hottest_flare(missile, way)
+		if flare_i < 0 or float(flares[flare_i].heat) <= _hottest_jet_heat(missile, way):
+			_lose_lock(missile)
+		return
+	if missile.type.seeker == "heat":
+		_heat_seek(missile, way)
+	elif missile.target < 0:
+		_radar_seek(missile, way)
+
+
+func _lose_lock(missile: RefCounted) -> void:
+	missile.lock_lost = true
+	missile.target = -1
+
+
+func _jet_in_seeker(missile: RefCounted, index: int, way: Vector3) -> bool:
+	var jet: RefCounted = jets[index]
+	if jet.crashed:
+		return false
+	var to: Vector3 = jet.position - missile.position
+	var dist: float = to.length()
+	if dist < 1.0:
+		return true
+	if way.dot(to / dist) < missile.type.seeker_cone_cos:
+		return false
+	return clear_sight(missile.position, jet.position)
+
+
+func _radar_broken(missile: RefCounted) -> bool:
+	var tgt: RefCounted = jets[missile.target]
+	if tgt.load_factor >= HARD_TURN_G:
+		return true
+	for c in chaff:
+		if int(c.from_jet) == missile.target and c.position.distance_to(tgt.position) < 250.0:
+			return true
+	var to: Vector3 = tgt.position - missile.position
+	var dist: float = to.length()
+	if dist < 1.0 or tgt.velocity.length() < 1.0:
+		return false
+	var look: Vector3 = to / dist
+	var aspect: float = absf(tgt.velocity.normalized().dot(look))
+	if aspect > NOTCH_ASPECT:
+		return false
+	var behind: Vector3 = tgt.position + look * NOTCH_BEHIND_M
+	return not clear_sight(tgt.position, behind)
+
+
+func _heat_seek(missile: RefCounted, way: Vector3) -> void:
+	var best: int = -1
+	var best_heat: float = -1.0
+	var best_dist: float = INF
+	for j in jets.size():
+		if j == missile.launcher or not _jet_seen(missile, j, way):
+			continue
+		var heat: float = jets[j].heat()
+		var dist: float = missile.position.distance_to(jets[j].position)
+		if heat > best_heat + 0.001 or (absf(heat - best_heat) <= 0.001 and dist < best_dist):
+			best = j
+			best_heat = heat
+			best_dist = dist
+	var flare_heat: float = -1.0
+	var flare_i: int = _hottest_flare(missile, way)
+	if flare_i >= 0:
+		flare_heat = float(flares[flare_i].heat)
+	# A flare only works when it burns hotter than the tailpipe it is competing with.
+	var tailpipe: float = best_heat
+	if missile.target >= 0 and missile.target < jets.size():
+		tailpipe = jets[missile.target].heat()
+	if flare_i >= 0 and flare_heat > tailpipe and flare_heat > best_heat:
+		best = -3
+		best_heat = flare_heat
+	if way.dot(SimConstants.SUN) >= missile.type.seeker_cone_cos:
+		var seen_sun: float = sun_heat(way)
+		if seen_sun > best_heat:
+			best = -2
+			best_heat = seen_sun
+	if best != -1:
+		missile.target = best
+
+
+## The hottest jet the seeker can see, or 0 if it sees none.
+func _hottest_jet_heat(missile: RefCounted, way: Vector3) -> float:
+	var best: float = 0.0
+	for j in jets.size():
+		if j == missile.launcher or not _jet_seen(missile, j, way):
+			continue
+		best = maxf(best, jets[j].heat())
+	return best
+
+
+func _radar_seek(missile: RefCounted, way: Vector3) -> void:
+	var best: int = -1
+	var best_dist: float = INF
+	for j in jets.size():
+		if j == missile.launcher or not _jet_seen(missile, j, way):
+			continue
+		var dist: float = missile.position.distance_to(jets[j].position)
+		if dist < best_dist:
+			best = j
+			best_dist = dist
+	if best >= 0:
+		missile.target = best
+
+
+func _jet_seen(missile: RefCounted, index: int, way: Vector3) -> bool:
+	var jet: RefCounted = jets[index]
+	if jet.crashed:
+		return false
+	var to: Vector3 = jet.position - missile.position
+	var dist: float = to.length()
+	var reach: float = SEEKER_RANGE_M
+	if missile.type.seeker == "heat":
+		reach *= sight_through(missile.position, jet.position, tick)
+	if dist < 1.0 or dist > reach:
+		return false
+	if way.dot(to / dist) < missile.type.seeker_cone_cos:
+		return false
+	return clear_sight(missile.position, jet.position)
+
+
+## The hottest flare in the cone and in sight, or -1.
+func _hottest_flare(missile: RefCounted, way: Vector3) -> int:
+	var best: int = -1
+	var best_heat: float = -1.0
+	for i in flares.size():
+		var f: Dictionary = flares[i]
+		var to: Vector3 = f.position - missile.position
+		var dist: float = to.length()
+		var reach: float = 8000.0 * sight_through(missile.position, f.position, tick)
+		if dist < 1.0 or dist > reach:
+			continue
+		if way.dot(to / dist) < missile.type.seeker_cone_cos:
+			continue
+		if not clear_sight(missile.position, f.position):
+			continue
+		if float(f.heat) > best_heat:
+			best_heat = float(f.heat)
+			best = i
+	return best
+
