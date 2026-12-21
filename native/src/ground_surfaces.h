@@ -3,7 +3,9 @@
 // checks in the same order and number types, so it gives GDScript's answers
 // to the bit. structures.gd hands it the deck, the runway, the road segments
 // and the sand strips whenever they change, and asks it for every vehicle,
-// truck and jet over the ground each tick.
+// truck and jet over the ground each tick. It hands it the craters too
+// (sim/world/craters.gd), one at a time as bursts leave them; only a vehicle
+// driving finds a crater under it.
 #pragma once
 
 #include "terrain_walker.h"
@@ -28,6 +30,7 @@ enum Surface {
 	SURFACE_ROAD,
 	SURFACE_SAND,
 	SURFACE_GROUND,
+	SURFACE_CRATER,
 	SURFACE_COUNT,
 };
 
@@ -58,17 +61,23 @@ class GroundSurfaces : public RefCounted {
 	std::unordered_map<int64_t, std::vector<int32_t>> buckets;
 	bool has_sand = false;
 	std::vector<Strip> sand;
+	double crater_bucket = 25.0;
+	std::vector<double> craters;
+	std::unordered_map<int64_t, std::vector<int32_t>> crater_buckets;
 	String deck_name;
 	String sea_name;
 	String runway_name;
 	String road_name;
 	String sand_name;
 	String ground_name;
+	String crater_name;
 
 	bool over_deck(double x, double z) const;
 	bool on_runway(double x, double z) const;
 	bool on_road(double x, double z) const;
 	bool on_sand(double x, double z) const;
+	bool on_crater(double x, double z) const;
+	Array named(double p_height, int p_surface) const;
 
 protected:
 	static void _bind_methods();
@@ -80,10 +89,18 @@ public:
 	// bucket: its BUCKET. sand: [[z0, dz, from_x, to_x], ...].
 	void setup(const Array &p_deck, const Array &p_runway, const PackedFloat64Array &p_segments, double p_bucket,
 			const Array &p_sand);
+	// Forgets every crater; craters.gd files them in buckets this wide.
+	void clear_craters(double p_bucket);
+	// A crater of this radius about (x, z), after the others.
+	void add_crater(double x, double z, double p_radius);
 	// [height, surface name] under (x, z), over the walker's terrain.
 	Array surface_at(double x, double z, Object *p_walker) const;
-	// The height under (x, z), with the surface's number in r_surface.
-	double surface(double x, double z, const TerrainWalker *p_walker, int &r_surface) const;
+	// The same for a vehicle driving there: "crater" where a crater lies on a
+	// road, sand or open ground (structures.gd's drive_surface_at).
+	Array drive_surface_at(double x, double z, Object *p_walker) const;
+	// The height under (x, z), with the surface's number in r_surface; with
+	// p_craters, a crater on a road, sand or open ground is SURFACE_CRATER.
+	double surface(double x, double z, const TerrainWalker *p_walker, int &r_surface, bool p_craters = false) const;
 };
 
 } // namespace godot

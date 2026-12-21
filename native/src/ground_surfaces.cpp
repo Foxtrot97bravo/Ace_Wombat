@@ -1,6 +1,6 @@
 // The surface under a point, ported line for line from structures.gd's
-// surface_at, over_deck and on_runway and ground_cover.gd's on_road and
-// on_sand. GDScript works its floats in 64 bits and a Vector3's parts in 32,
+// surface_at, over_deck and on_runway, ground_cover.gd's on_road and
+// on_sand and craters.gd's add and on. GDScript works its floats in 64 bits and a Vector3's parts in 32,
 // so this does too, in the same order. Keep them in step: a change to one is
 // a change to both, and the native ground test checks they agree to the bit.
 #include "ground_surfaces.h"
@@ -39,6 +39,9 @@ inline int64_t bucket_key(int64_t bx, int64_t bz) {
 void GroundSurfaces::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "deck", "runway", "segments", "bucket", "sand"), &GroundSurfaces::setup);
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z", "walker"), &GroundSurfaces::surface_at);
+	ClassDB::bind_method(D_METHOD("drive_surface_at", "x", "z", "walker"), &GroundSurfaces::drive_surface_at);
+	ClassDB::bind_method(D_METHOD("clear_craters", "bucket"), &GroundSurfaces::clear_craters);
+	ClassDB::bind_method(D_METHOD("add_crater", "x", "z", "radius"), &GroundSurfaces::add_crater);
 }
 
 void GroundSurfaces::setup(const Array &p_deck, const Array &p_runway, const PackedFloat64Array &p_segments,
@@ -109,6 +112,30 @@ void GroundSurfaces::setup(const Array &p_deck, const Array &p_runway, const Pac
 	road_name = "road";
 	sand_name = "sand";
 	ground_name = "ground";
+	crater_name = "crater";
+}
+
+void GroundSurfaces::clear_craters(double p_bucket) {
+	crater_bucket = p_bucket;
+	craters.clear();
+	crater_buckets.clear();
+}
+
+// craters.gd's add: the crater filed in every bucket its box reaches.
+void GroundSurfaces::add_crater(double x, double z, double p_radius) {
+	const int32_t index = (int32_t)(craters.size() / 3);
+	craters.push_back(x);
+	craters.push_back(z);
+	craters.push_back(p_radius);
+	const int64_t lo_x = (int32_t)gd_floori((x - p_radius) / crater_bucket);
+	const int64_t lo_z = (int32_t)gd_floori((z - p_radius) / crater_bucket);
+	const int64_t hi_x = (int32_t)gd_floori((x + p_radius) / crater_bucket);
+	const int64_t hi_z = (int32_t)gd_floori((z + p_radius) / crater_bucket);
+	for (int64_t bx = lo_x; bx < hi_x + 1; bx++) {
+		for (int64_t bz = lo_z; bz < hi_z + 1; bz++) {
+			crater_buckets[bucket_key(bx, bz)].push_back(index);
+		}
+	}
 }
 
 bool GroundSurfaces::over_deck(double x, double z) const {
@@ -189,7 +216,29 @@ bool GroundSurfaces::on_sand(double x, double z) const {
 	return false;
 }
 
-double GroundSurfaces::surface(double x, double z, const TerrainWalker *p_walker, int &r_surface) const {
+// craters.gd's on: within the radius of a crater filed in this bucket.
+bool GroundSurfaces::on_crater(double x, double z) const {
+	if (craters.empty()) {
+		return false;
+	}
+	const auto found = crater_buckets.find(
+			bucket_key((int32_t)gd_floori(x / crater_bucket), (int32_t)gd_floori(z / crater_bucket)));
+	if (found == crater_buckets.end()) {
+		return false;
+	}
+	for (const int32_t index : found->second) {
+		const int64_t b = (int64_t)index * 3;
+		const double dx = x - craters[b];
+		const double dz = z - craters[b + 1];
+		const double r = craters[b + 2];
+		if (dx * dx + dz * dz <= r * r) {
+			return true;
+		}
+	}
+	return false;
+}
+
+double GroundSurfaces::surface(double x, double z, const TerrainWalker *p_walker, int &r_surface, bool p_craters) const {
 	if (over_deck(x, z)) {
 		r_surface = SURFACE_DECK;
 		return (double)deck_centre.y;
@@ -199,6 +248,8 @@ double GroundSurfaces::surface(double x, double z, const TerrainWalker *p_walker
 		r_surface = SURFACE_SEA;
 	} else if (on_runway(x, z)) {
 		r_surface = SURFACE_RUNWAY;
+	} else if (p_craters && on_crater(x, z)) {
+		r_surface = SURFACE_CRATER;
 	} else if (on_road(x, z)) {
 		r_surface = SURFACE_ROAD;
 	} else if (on_sand(x, z)) {
@@ -212,9 +263,19 @@ double GroundSurfaces::surface(double x, double z, const TerrainWalker *p_walker
 Array GroundSurfaces::surface_at(double x, double z, Object *p_walker) const {
 	int code = SURFACE_GROUND;
 	const double h = surface(x, z, Object::cast_to<TerrainWalker>(p_walker), code);
+	return named(h, code);
+}
+
+Array GroundSurfaces::drive_surface_at(double x, double z, Object *p_walker) const {
+	int code = SURFACE_GROUND;
+	const double h = surface(x, z, Object::cast_to<TerrainWalker>(p_walker), code, true);
+	return named(h, code);
+}
+
+Array GroundSurfaces::named(double p_height, int p_surface) const {
 	Array out;
-	out.push_back(h);
-	switch (code) {
+	out.push_back(p_height);
+	switch (p_surface) {
 		case SURFACE_DECK:
 			out.push_back(deck_name);
 			break;
@@ -229,6 +290,9 @@ Array GroundSurfaces::surface_at(double x, double z, Object *p_walker) const {
 			break;
 		case SURFACE_SAND:
 			out.push_back(sand_name);
+			break;
+		case SURFACE_CRATER:
+			out.push_back(crater_name);
 			break;
 		default:
 			out.push_back(ground_name);
