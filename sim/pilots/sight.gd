@@ -271,13 +271,22 @@ static func view_of(world: RefCounted) -> Object:
 	if structures.has_carrier:
 		carrier = [structures.deck_centre, structures.deck_right, structures.deck_forward, structures.deck_width,
 			structures.deck_length, structures.hull_bottom]
-	# Clear air lets every line through: no cloud in the weather, and neither
-	# the world's sight_through nor the wind's sight changed by its script.
-	var clear: bool = world.wind.features.is_empty() and not _changes(world.get_script(), "sight_through") \
-		and not _changes(world.wind.get_script(), "sight")
+	# The air: where neither the world's sight_through nor the wind's sight
+	# and cloud_sight nor the smoke's way of finding its depth are changed by
+	# a script, the looks work the smoke out themselves and call back only
+	# for cloud, where there's any. Otherwise they call the world's
+	# sight_through back, unless the air is known to be clear.
+	var wind: RefCounted = world.wind
+	var smoke: Script = wind.smoke.get_script()
+	var custom: bool = _changes(world.get_script(), "sight_through") or _changes(wind.get_script(), "sight") \
+		or _changes(wind.get_script(), "cloud_sight") or _changes(smoke, "through") or _changes(smoke, "depth") \
+		or _changes(smoke, "strength") or _changes(smoke, "inside_share") or _changes(smoke, "columns_at")
 	looker.set_view([positions, half_z, centres, lengths, velocities, wrecked, world.vehicle_sides],
 		[jet_positions, jet_velocities, crashed, world.jet_sides], _vehicle_keys, _jet_keys, world.terrain._walker,
-		carrier, Callable(world, "sight_through"), clear, world.get_instance_id(), world.tick)
+		carrier, Callable(world, "sight_through"), wind.features.is_empty() and not custom, world.get_instance_id(),
+		world.tick)
+	if not custom:
+		looker.set_smoke(wind.smoke.columns_at(world.tick), Callable(wind, "cloud_sight"), not wind.features.is_empty())
 	return looker
 
 
