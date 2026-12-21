@@ -43,6 +43,7 @@ func _init() -> void:
 		scene._cur_position = jet.position
 		scene._prev_rotation = jet.orientation
 		scene._cur_rotation = jet.orientation
+		scene._chase_snap = true
 		for k in 4:
 			await process_frame
 		await RenderingServer.frame_post_draw
