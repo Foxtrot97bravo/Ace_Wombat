@@ -253,11 +253,13 @@ var _tracer_lines: ImmediateMesh
 var _tracer_material: StandardMaterial3D
 var _pipper: Control
 var _flight_hud: Control
-## How fast the sim runs against real time, measured every half second: below
-## 10 frames a second the sim falls into slow motion.
+## How fast the sim runs against real time, measured about every half second
+## from the frame rate (no clock is read here: a frame's own time is capped
+## when frames are slow, so it can't tell slow motion): below 10 frames a
+## second the sim falls into slow motion.
 var _sim_speed: float = 1.0
-var _speed_clock_usec: int = -1
-var _speed_clock_tick: int = 0
+var _speed_frames: int = 0
+var _speed_clock_tick: int = -1
 var _pipper_at := Vector2.ZERO
 var _pipper_on: bool = false
 ## Each weather feature's cloud, drawn where the sim has it.
@@ -1532,18 +1534,19 @@ func _draw_flight_hud() -> void:
 	_hud_text(Vector2(right, row + 24.0), "m   Above ground %d m" % roundi(jet.position.y - ground), 16, HORIZONTAL_ALIGNMENT_LEFT)
 
 
-## Measures how much sim time passed against real time over the last half
-## second; frozen time, and a fresh start, start the clock again.
+## Measures how much sim time passed against real time over about the last
+## half second: that many frames take frames / frame rate of real time.
+## Frozen time, and a fresh start, start the count again.
 func _measure_sim_speed() -> void:
-	var now: int = Time.get_ticks_usec()
-	if _speed_clock_usec < 0 or frozen or world.tick < _speed_clock_tick:
-		_speed_clock_usec = now
+	if _speed_clock_tick < 0 or frozen or world.tick < _speed_clock_tick:
+		_speed_frames = 0
 		_speed_clock_tick = world.tick
 		return
-	var real: float = (now - _speed_clock_usec) * 1e-6
-	if real >= 0.5:
-		_sim_speed = (world.tick - _speed_clock_tick) * SimConstants.DT / real
-		_speed_clock_usec = now
+	_speed_frames += 1
+	var fps: float = Engine.get_frames_per_second()
+	if fps > 0.0 and _speed_frames >= maxi(1, roundi(fps * 0.5)):
+		_sim_speed = (world.tick - _speed_clock_tick) * SimConstants.DT * fps / _speed_frames
+		_speed_frames = 0
 		_speed_clock_tick = world.tick
 
 
