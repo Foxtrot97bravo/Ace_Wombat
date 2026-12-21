@@ -7,8 +7,11 @@
 extends RefCounted
 
 const FIELDS: int = 6
-## Buttons: fire the gun.
+## Buttons: fire the gun; take cover where it stands (hull-down, once
+## stopped); and dig in deeper (with cover held).
 const FIRE: int = 1
+const COVER: int = 2
+const DIG: int = 4
 
 ## Forward is positive, -1 (full reverse) to 1.
 var throttle: float = 0.0
@@ -20,7 +23,7 @@ var brake: float = 0.0
 ## -1 to 1 of its fastest.
 var traverse: float = 0.0
 var elevate: float = 0.0
-## Button bitmask: FIRE.
+## Button bitmask: FIRE, COVER, DIG.
 var buttons: int = 0
 
 
