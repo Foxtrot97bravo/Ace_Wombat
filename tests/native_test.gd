@@ -16,6 +16,7 @@ const FarSightedSight = preload("res://tests/controls/far_sighted_sight.gd")
 const CoverblindSight = preload("res://tests/controls/coverblind_sight.gd")
 const Structures = preload("res://sim/world/structures.gd")
 const Craters = preload("res://sim/world/craters.gd")
+const Smoke = preload("res://sim/air/smoke.gd")
 
 const STAGE: String = "Native module"
 const TESTS: Array[String] = [
@@ -362,7 +363,7 @@ static func _looks_compared(first: GDScript, second: GDScript, foggy: bool, tick
 		drives.append(DriveInput.new())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6104
-	var out: Dictionary = {"differ": 0, "replaced": [0, 0], "contacts": 0, "friends": 0, "wrecked": 0, "native": 0.0,
+	var out: Dictionary = {"differ": 0, "replaced": [0, 0], "contacts": 0, "friends": 0, "wrecked": 0, "smoke": 0, "native": 0.0,
 		"script": 0.0, "crew_ticks": crews.size() * ticks}
 	var spent := [0, 0]
 	for t in ticks:
@@ -405,6 +406,7 @@ static func _looks_compared(first: GDScript, second: GDScript, foggy: bool, tick
 			world.vehicles[rng.randi_range(0, world.vehicles.size() - 1)].wrecked = true
 			out.wrecked += 1
 		world.step([], drives)
+		out.smoke = maxi(out.smoke, world.wind.smoke.columns_at(world.tick).size() / Smoke.VIEW_FIELDS)
 	out.native = spent[0] / 1000.0 / ticks
 	out.script = spent[1] / 1000.0 / ticks
 	return out
@@ -413,8 +415,9 @@ static func _looks_compared(first: GDScript, second: GDScript, foggy: bool, tick
 ## The native looks agree with the GDScript ones to the bit: two waves a side
 ## facing each other along the canyon road, tanks on the carrier's deck and 16
 ## jets overhead, each crew paired with a twin looking in GDScript, for 1,800
-## ticks in clear air and 600 under a fog bank (the world's sight_through
-## called back), with vehicles driving, taking cover and being wrecked: every
+## ticks in clear air and 600 under a fog bank (the wind's cloud called
+## back), with vehicles driving, taking cover and being wrecked, the wrecks'
+## smoke rising among them: every
 ## crew-tick's contacts and friends the same byte for byte, contacts kept and
 ## replaced alike, and the native ones faster. A sight that changes the look
 ## (a crew blind to cover) looks in GDScript even handed the view, the same as
@@ -433,10 +436,11 @@ func test_native_looks_agree() -> Dictionary:
 		"name": "The native looks agree",
 		"passed": clear.differ == 0 and fog.differ == 0 and changed.differ == 0 and control.differ > 0
 				and clear.replaced[0] > 0 and clear.replaced[0] == clear.replaced[1] and clear.contacts > 0
-				and clear.friends > 0 and clear.wrecked > 0 and fog_shows_less and clear.native < clear.script,
-		"detail": "in clear air, %d crew-ticks of %d differed (contacts replaced %d and %d; %d contacts and %d friends a tick; %d wrecked; natively %.2f ms a tick against %.2f in GDScript); under fog, %d differed (%d contacts a tick); a crew blind to cover handed the view, %d; control: a GDScript twin seeing any distance differed on %d crew-ticks, caught" % [
+				and clear.friends > 0 and clear.wrecked > 0 and clear.smoke > 0 and fog.smoke > 0 and fog_shows_less \
+				and clear.native < clear.script,
+		"detail": "in clear air, %d crew-ticks of %d differed (contacts replaced %d and %d; %d contacts and %d friends a tick; %d wrecked, up to %d smoke columns at once; natively %.2f ms a tick against %.2f in GDScript); under fog, %d differed (%d contacts a tick); a crew blind to cover handed the view, %d; control: a GDScript twin seeing any distance differed on %d crew-ticks, caught" % [
 			clear.differ, clear.crew_ticks, clear.replaced[0], clear.replaced[1], clear.contacts / LOOK_TICKS_CLEAR,
-			clear.friends / LOOK_TICKS_CLEAR, clear.wrecked, clear.native, clear.script, fog.differ,
+			clear.friends / LOOK_TICKS_CLEAR, clear.wrecked, clear.smoke, clear.native, clear.script, fog.differ,
 			fog.contacts / LOOK_TICKS_FOG, changed.differ, control.differ],
 	}
 
