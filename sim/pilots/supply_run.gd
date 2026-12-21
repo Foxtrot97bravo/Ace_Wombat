@@ -4,9 +4,9 @@
 ## patrol boats keeping station around it by their helmsmen. If it gets
 ## through, coming to a stop at the lane's end, it brings the carrier side
 ## its reinforcements, tickets. It unloads there, then sails back out with
-## its escorts, first turning about to the side clear of land, to wait
-## offshore_m out to sea beyond the lane's start, where the next run leaves
-## reload_s later.
+## its escorts, first turning about to the side clear of land, past the
+## lane's start and offshore_m beyond it, where it turns about again to wait
+## facing in, so its next run, reload_s later, leaves formed up.
 ## A supply ship that's sunk brings nothing: its escorts stay by the wreck
 ## until the next run, reload_s later, brings a new one, and new escorts for
 ## any that were sunk. Each run leaves only once its escorts have formed up
@@ -20,6 +20,9 @@ extends RefCounted
 
 const Helmsman = preload("res://sim/pilots/helmsman.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+
+const SHIPS_FILE: String = "res://data/naval/ships.json"
 
 const KNOT: float = 1852.0 / 3600.0
 ## An escort has formed up once it's within this share of its station's
@@ -34,6 +37,11 @@ var numbers: Dictionary = {}
 ## the beach, which it turns away from.
 var lane: Array = []
 var beach_at := Vector2.ZERO
+## Where its convoy waits between runs, facing in, and the turn about that
+## brings it there: out past the offshore point, then across.
+var waiting_at := Vector2.ZERO
+var _turn_out := Vector2.ZERO
+var _turn_across := Vector2.ZERO
 var side: int = 0
 ## Its supply ship's place in the world's vehicles and its helmsman, and its
 ## escorts' (-1 for one not yet made), one for each of the sea wave's
@@ -63,18 +71,48 @@ func configure(world: RefCounted, run_numbers: Dictionary, map: Dictionary, run_
 	for i in numbers.sea_wave.size():
 		escorts.append(-1)
 		escort_helms.append(null)
-	var start: Vector2 = offshore_point()
-	_new_ship(world, start, _leg_heading(0))
+	_lay_out_waiting(world)
+	_new_ship(world, waiting_at, _leg_heading(0))
 	_fill_escorts(world)
 	return self
 
 
-## Where its convoy waits between runs: offshore_m out to sea beyond the
-## supply lane's start, along its first leg.
+## The offshore point, offshore_m out to sea beyond the supply lane's start
+## along its first leg.
 func offshore_point() -> Vector2:
 	var a := Vector2(float(lane[0][0]), float(lane[0][1]))
 	var b := Vector2(float(lane[1][0]), float(lane[1][1]))
 	return a - (b - a).normalized() * float(numbers.offshore_m)
+
+
+## Where its convoy waits, facing in: a tactical diameter to the side of the
+## offshore point, the side clear of land for the turn about beyond it (away
+## from the beach if both are), and that turn: on out a tactical diameter
+## past the offshore point, then across to beyond where it waits.
+func _lay_out_waiting(world: RefCounted) -> void:
+	var radius: float = float(DataFiles.load_json(SHIPS_FILE)[numbers.ship].tactical_diameter_m) * 0.5
+	var off: Vector2 = offshore_point()
+	var a := Vector2(float(lane[0][0]), float(lane[0][1]))
+	var out_way: Vector2 = (off - a).normalized()
+	var across := Vector2(-out_way.y, out_way.x)
+	var beyond: Vector2 = off + out_way * 2.0 * radius
+	var reach: float = _reach()
+	var one_clear: bool = clear_turn(world, beyond + across * radius, radius, reach)
+	var other_clear: bool = clear_turn(world, beyond - across * radius, radius, reach)
+	if (other_clear and not one_clear) or (one_clear == other_clear
+			and (off - across * 2.0 * radius).distance_to(beach_at) > (off + across * 2.0 * radius).distance_to(beach_at)):
+		across = -across
+	waiting_at = off + across * 2.0 * radius
+	_turn_out = beyond
+	_turn_across = beyond + across * 2.0 * radius
+
+
+## How far out its farthest escort's station is from the supply ship.
+func _reach() -> float:
+	var reach: float = 0.0
+	for station in numbers.sea_wave:
+		reach = maxf(reach, Vector2(float(station[1]), float(station[2])).length())
+	return reach
 
 
 func _lane_end() -> Vector2:
@@ -152,7 +190,7 @@ func update(world: RefCounted) -> int:
 			if world.tick < next_tick:
 				return 0
 			if supply.wrecked:
-				_new_ship(world, offshore_point(), _leg_heading(0))
+				_new_ship(world, waiting_at, _leg_heading(0))
 				supply = world.vehicles[ship]
 			_fill_escorts(world)
 			if not formed(world):
@@ -174,23 +212,22 @@ func update(world: RefCounted) -> int:
 				ship_helm.sail_route(_route_out(world, supply), supply)
 				doing = Run.SAILING_OUT
 		Run.SAILING_OUT:
-			if _stopped_at(supply, offshore_point()):
+			if _stopped_at(supply, waiting_at):
 				doing = Run.WAITING
 				next_tick = world.tick + roundi(float(numbers.reload_s) * SimConstants.TICK_RATE)
 	return 0
 
 
 ## Its way back out: first a tactical diameter out to one side, to turn
-## about, then back along the lane to wait offshore. It turns to the side
+## about, then back along the lane, past the offshore point and about again
+## to where it waits, facing in. At the lane's end it turns to the side
 ## where the water is clear of land all around its turn, out to its farthest
 ## escort's station either side; if both are, the side away from the beach.
 func _route_out(world: RefCounted, supply: RefCounted) -> Array:
 	var here := Vector2(supply.ground_x, supply.ground_z)
 	var radius: float = float(supply.turn_radius)
 	var right := Vector2(cos(supply.heading), sin(supply.heading))
-	var reach: float = 0.0
-	for station in numbers.sea_wave:
-		reach = maxf(reach, Vector2(float(station[1]), float(station[2])).length())
+	var reach: float = _reach()
 	var right_clear: bool = clear_turn(world, here + right * radius, radius, reach)
 	var left_clear: bool = clear_turn(world, here - right * radius, radius, reach)
 	var side_way: Vector2 = right
@@ -202,8 +239,9 @@ func _route_out(world: RefCounted, supply: RefCounted) -> Array:
 	var route: Array = [[here.x, here.y], [turn.x, turn.y]]
 	for i in range(lane.size() - 2, -1, -1):
 		route.append(lane[i])
-	var off: Vector2 = offshore_point()
-	route.append([off.x, off.y])
+	route.append([_turn_out.x, _turn_out.y])
+	route.append([_turn_across.x, _turn_across.y])
+	route.append([waiting_at.x, waiting_at.y])
 	return route
 
 
