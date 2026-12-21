@@ -1,17 +1,41 @@
 {
-	"note": "Ground vehicles' guns (Prototype missions: Front Line). Game numbers, all drafts: the turret's pivot height above the vehicle's base and the barrel's length from it; how fast the turret turns and the gun lifts, °/s, and how low and high it can point; for a gun firing shells (shells.json), the shell, its muzzle velocity, its spread (one standard deviation) and the reload time; for a gun firing rounds (Stage 11's rounds), its rounds per second, muzzle velocity, drag, damage, spread, barrels and self-destruct time, as the jets' guns have (data/guns/guns.json: a round of the twin 35 mm does a little more than the jets' 30 mm's 3.4). The gunner lays the gun with a human error (one standard deviation, mrad), fires once the gun is laid within its tolerance, and only at targets within the gun's reach.",
+	"note": "Ground vehicles' guns (Prototype missions: Front Line). Game numbers, all drafts: the turret's pivot height above the vehicle's base and the barrel's length from it; how fast the turret turns and the gun lifts, \u00b0/s, and how low and high it can point; for a gun firing shells (shells.json), the shell, its muzzle velocity, its spread (one standard deviation) and the reload time; for a gun firing rounds (Stage 11's rounds), its rounds per second, muzzle velocity, drag, damage, spread, barrels and self-destruct time, as the jets' guns have (data/guns/guns.json: a round of the twin 35 mm does a little more than the jets' 30 mm's 3.4). The gunner lays the gun with a human error (one standard deviation, mrad), fires once the gun is laid within its tolerance, and only at targets within the gun's reach. Each gun carries a load (shells or rounds), drafted from real vehicles: a main battle tank about 40 shells, a twin 35 mm anti-air gun 640 rounds; empty, it can't fire until a supply truck tops it up (resupply.json).",
 	"tank": {
-		"pivot_m": 2.0, "barrel_m": 5.5,
-		"traverse_dps": 40.0, "elevate_dps": 8.0, "lowest_deg": -8.0, "highest_deg": 20.0,
-		"shell": "tank_shell", "muzzle_m_s": 1100.0, "dispersion_mrad": 0.3, "reload_s": 7.0, "reach_m": 3500.0,
-		"lay_error_mrad": 0.4, "lay_tolerance_mrad": 0.5
+		"pivot_m": 2.0,
+		"barrel_m": 5.5,
+		"traverse_dps": 40.0,
+		"elevate_dps": 8.0,
+		"lowest_deg": -8.0,
+		"highest_deg": 20.0,
+		"shell": "tank_shell",
+		"muzzle_m_s": 1100.0,
+		"dispersion_mrad": 0.3,
+		"reload_s": 7.0,
+		"reach_m": 3500.0,
+		"load": 40,
+		"lay_error_mrad": 0.4,
+		"lay_tolerance_mrad": 0.5
 	},
 	"anti_air_vehicle": {
-		"pivot_m": 2.6, "barrel_m": 3.0,
-		"traverse_dps": 90.0, "elevate_dps": 60.0, "lowest_deg": -5.0, "highest_deg": 85.0,
-		"rounds": {"name": "Twin 35 mm cannon", "rounds_per_s": 18.0, "muzzle_velocity_m_s": 1175.0, "drag_per_m": 0.0004,
-			"damage": 4.5, "dispersion_mrad": 2.0, "barrels": 2, "self_destruct_s": 6.0},
+		"pivot_m": 2.6,
+		"barrel_m": 3.0,
+		"traverse_dps": 90.0,
+		"elevate_dps": 60.0,
+		"lowest_deg": -5.0,
+		"highest_deg": 85.0,
+		"rounds": {
+			"name": "Twin 35 mm cannon",
+			"rounds_per_s": 18.0,
+			"muzzle_velocity_m_s": 1175.0,
+			"drag_per_m": 0.0004,
+			"damage": 4.5,
+			"dispersion_mrad": 2.0,
+			"barrels": 2,
+			"self_destruct_s": 6.0
+		},
 		"reach_m": 3500.0,
-		"lay_error_mrad": 2.0, "lay_tolerance_mrad": 3.0
+		"load": 640,
+		"lay_error_mrad": 2.0,
+		"lay_tolerance_mrad": 3.0
 	}
 }
