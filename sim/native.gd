@@ -23,3 +23,9 @@ static func loaded() -> bool:
 ## A native terrain walker, or null without the module.
 static func terrain_walker() -> Object:
 	return ClassDB.instantiate("TerrainWalker") if loaded() else null
+
+
+## A native stepper for gun rounds (rounds.gd), or null without the module
+## or in a build of it from before it had one.
+static func rounds_stepper() -> Object:
+	return ClassDB.instantiate("RoundsStepper") if loaded() and ClassDB.class_exists("RoundsStepper") else null
