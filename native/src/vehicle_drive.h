@@ -64,11 +64,19 @@ public:
 	// that order: whether it takes cover there].
 	void setup(const PackedFloat64Array &p_numbers, const PackedFloat64Array &p_ground,
 			const PackedFloat64Array &p_cover);
-	// One tick from its state and its controls (already clamped), over the
-	// structures' surfaces and the terrain's walker. Returns [0 if it drove, 1
-	// if it stood in the sea (and floods there, nothing else changed), 2 if it
-	// drove into the sea; then its speed, heading, covered share, ground_x,
-	// ground_z, the height it sits at, and its up's x, y and z].
+	// One tick from its state (its up's parts as the 32-bit numbers they are)
+	// and its controls (already clamped), over the structures' surfaces and
+	// the terrain's walker. Returns [0 if it drove, 1 if it stood in the sea
+	// (and floods there, nothing else changed), 2 if it drove into the sea;
+	// then its speed, heading, covered share, ground_x, ground_z, the height
+	// it sits at, its up's x, y and z, and 1 or 0: whether its heading
+	// changed, to the bit, and whether its up did].
+	PackedFloat64Array drive_with_up(double p_speed, double p_heading, double p_covered, double p_ground_x,
+			double p_ground_z, double p_half_z, double p_up_x, double p_up_y, double p_up_z, double p_throttle,
+			double p_steer, double p_brake, int64_t p_buttons, Object *p_surfaces, Object *p_walker,
+			double p_dt) const;
+	// The same without its up, for vehicle.gd from before drive_with_up:
+	// its up always counts as changed.
 	PackedFloat64Array drive(double p_speed, double p_heading, double p_covered, double p_ground_x,
 			double p_ground_z, double p_half_z, double p_throttle, double p_steer, double p_brake,
 			int64_t p_buttons, Object *p_surfaces, Object *p_walker, double p_dt) const;

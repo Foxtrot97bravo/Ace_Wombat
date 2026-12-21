@@ -15,10 +15,27 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cmath>
+#include <cstring>
 
 using namespace godot;
 
 namespace {
+
+inline bool same_bits(double a, double b) {
+	uint64_t x;
+	uint64_t y;
+	std::memcpy(&x, &a, sizeof(x));
+	std::memcpy(&y, &b, sizeof(y));
+	return x == y;
+}
+
+inline bool same_bits(float a, float b) {
+	uint32_t x;
+	uint32_t y;
+	std::memcpy(&x, &a, sizeof(x));
+	std::memcpy(&y, &b, sizeof(y));
+	return x == y;
+}
 
 inline double gd_minf(double a, double b) {
 	return a < b ? a : b;
@@ -40,6 +57,10 @@ inline Vector3 normal_of(const TerrainWalker *p_walker, double x, double z, int 
 
 void VehicleDrive::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "numbers", "ground", "cover"), &VehicleDrive::setup);
+	ClassDB::bind_method(D_METHOD("drive_with_up", "speed", "heading", "covered", "ground_x", "ground_z", "half_z",
+								 "up_x", "up_y", "up_z", "throttle", "steer", "brake", "buttons", "surfaces", "walker",
+								 "dt"),
+			&VehicleDrive::drive_with_up);
 	ClassDB::bind_method(D_METHOD("drive", "speed", "heading", "covered", "ground_x", "ground_z", "half_z",
 								 "throttle", "steer", "brake", "buttons", "surfaces", "walker", "dt"),
 			&VehicleDrive::drive);
@@ -154,10 +175,19 @@ double VehicleDrive::take_cover(double p_covered, double p_speed, double p_turn,
 PackedFloat64Array VehicleDrive::drive(double p_speed, double p_heading, double p_covered, double p_ground_x,
 		double p_ground_z, double p_half_z, double p_throttle, double p_steer, double p_brake, int64_t p_buttons,
 		Object *p_surfaces, Object *p_walker, double p_dt) const {
+	PackedFloat64Array out = drive_with_up(p_speed, p_heading, p_covered, p_ground_x, p_ground_z, p_half_z, NAN,
+			NAN, NAN, p_throttle, p_steer, p_brake, p_buttons, p_surfaces, p_walker, p_dt);
+	out.set(11, 1.0);
+	return out;
+}
+
+PackedFloat64Array VehicleDrive::drive_with_up(double p_speed, double p_heading, double p_covered, double p_ground_x,
+		double p_ground_z, double p_half_z, double p_up_x, double p_up_y, double p_up_z, double p_throttle,
+		double p_steer, double p_brake, int64_t p_buttons, Object *p_surfaces, Object *p_walker, double p_dt) const {
 	const GroundSurfaces *surfaces = Object::cast_to<GroundSurfaces>(p_surfaces);
 	const TerrainWalker *walker = Object::cast_to<TerrainWalker>(p_walker);
 	PackedFloat64Array out;
-	out.resize(10);
+	out.resize(12);
 	double *o = out.ptrw();
 	int under = SURFACE_GROUND;
 	const double height = surfaces->surface(p_ground_x, p_ground_z, walker, under);
@@ -192,5 +222,10 @@ PackedFloat64Array VehicleDrive::drive(double p_speed, double p_heading, double 
 	o[7] = after_up.x;
 	o[8] = after_up.y;
 	o[9] = after_up.z;
+	o[10] = same_bits(heading, p_heading) ? 0.0 : 1.0;
+	o[11] = same_bits(after_up.x, (real_t)p_up_x) && same_bits(after_up.y, (real_t)p_up_y) &&
+					same_bits(after_up.z, (real_t)p_up_z)
+			? 0.0
+			: 1.0;
 	return out;
 }
