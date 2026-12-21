@@ -63,7 +63,8 @@ func _initialize() -> void:
 		for end in world.bomb_ends:
 			var bomb: RefCounted = end.get("bomb")
 			var at: Vector3 = end.get("at", bomb.position if bomb != null else Vector3.ZERO)
-			var by: int = bomb.launcher if bomb != null else -1
+			# A vehicle's shell names it as -2 - its place in the world's vehicles.
+			var by: int = -2 - bomb.launcher if bomb != null and bomb.launcher <= -2 else -1
 			var nearest: float = INF
 			for k in enemies:
 				nearest = minf(nearest, Vector2(at.x, at.z).distance_to(Vector2(world.vehicles[k].ground_x, world.vehicles[k].ground_z)))
