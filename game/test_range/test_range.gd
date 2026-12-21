@@ -78,7 +78,12 @@ const STORM_FOG_COLOR := Color(0.27, 0.29, 0.33)
 const HUD_GREEN := Color(0.6, 1.0, 0.6)
 const HUD_EDGE := Color(0.0, 0.0, 0.0, 0.7)
 const FOG_RATE: float = 4.0
+## The AI pilots' home in the test range's fights: over the airfield.
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
+## The Air start: over the airfield heading north at 3,000 m. The highest
+## ground on the map, a ridge 5.5 km north at about 1,550 m, passes 1,450 m
+## below; at 1,500 m the jet flew into it 26 s after the start.
+const AIR_START := Vector3(0.0, 3000.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 ## Nose up by the angle of attack that holds 1 G at the spawn speed.
 const SPAWN_ATTITUDE := Quaternion(Vector3.RIGHT, 0.05)
@@ -667,7 +672,7 @@ func _place(jet: RefCounted, start: int) -> void:
 	var structures: RefCounted = world.structures
 	match start:
 		Start.AIR:
-			jet.place(SPAWN_POSITION, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+			jet.place(AIR_START, SPAWN_VELOCITY, SPAWN_ATTITUDE)
 			throttle_level = 0.8
 		Start.RUNWAY:
 			var heading: Vector3 = structures.runway_heading
