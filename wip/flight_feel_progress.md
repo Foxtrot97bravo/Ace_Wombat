@@ -1,0 +1,68 @@
+# Flight feel plan: progress
+
+Kish and Claude agreed on this on 21 December 2026, and Kish asked Claude to
+work through it overnight with hourly check-ins. Any session picking this up:
+read this file and `git log -5` first, then carry on with the next unchecked
+item.
+
+## What was agreed (Kish's approved summary)
+
+Ace Wombat should fly the way Gran Turismo 7 drives, with Ace Combat as the
+Forza: the jet never fights you, and flying it well is a real skill. A beginner
+can pick it up and have fun right away. A good pilot gets more out of the same
+jet by holding on to speed through a fight, turning at the jet's best speed,
+riding the edge of a hard turn without going over, and trading speed for height
+to cash back in later. Every real thing a jet does stays in the game, but only
+if a player can feel it and use it, because the jet answers the moment you ask
+and lets you feel what it's doing. A detail that just slows everyone down and
+gives a good pilot nothing comes out. Speeds go up by one number using Kish's
+ratio, so turns, rolls and the rest keep their timing while the jets go much
+faster, because a jet in open sky has nothing near it to make real speeds feel
+fast. Picking up speed gets quicker on top of that. The depth also comes from
+everything happening around you: the missiles, the AI pilots working together,
+the war on the ground, the clouds and the terrain. We tune it by feel instead of
+by real jets: Kish flies a few key moments (hitting afterburner, a hard break
+turn, letting go of the stick, a dive and pull-out) and says what's off, and
+Claude tunes until it's right, so the numbers come out of the feel.
+
+## The plan
+
+1. **Write it down.** The summary above, without the comparisons, into the
+   True Star, and a new stage for it in the Build plan. Both as suggestions
+   for Kish to accept. Nothing in the game changes before that.
+2. **Make each part adjustable.** Each part becomes its own number in data,
+   starting at today's value, so nothing else in the game moves and the
+   other sessions keep working (every test stays as it is).
+3. **First test build.** The test range set to Claude's best arcade guess;
+   Claude flies the four moments, films them and checks them before Kish sees
+   anything. AI fights in that build stay rough until step 5.
+4. **Tune it with Kish** (needs him): he flies, says what's off; repeat.
+5. **Lock it in** (needs his sign-off): the signed-off numbers replace the old
+   ones in the True Star's numbers table, the gate tests move to them (each
+   still with a control), the AI pilots and the gun get retuned, the whole
+   suite runs once, and Kish gets one note for the missiles (the number to
+   scale their speed and range by, for him or Grok).
+
+## Rules for this work
+
+- Never touch missile, seeker, heat, fuse, blast, bomb or rocket code or data,
+  or the logic of Kish's tests.
+- Defaults stay at today's values until Kish signs off: with every new number
+  at its default the sim must be bit-identical, so every test still passes.
+- One concern per commit, push often, rebase on sim-core first.
+
+## Status
+
+- [ ] Step 1: True Star suggestion
+- [ ] Step 1: Build plan stage (suggestion)
+- [ ] Step 2: the adjustable numbers (list below as they land)
+- [ ] Step 3: the test build, the four moments flown and filmed
+- [ ] Morning note sent to Kish
+
+## Open for Kish (do not decide these for him)
+
+- How much faster: the one speed number (about 2 puts the light fighter near
+  2,450 km/h).
+- Takeoff and landing once speeds go up (twice the landing speed and runway).
+- The gun gets harder at the longer fight distances: accept it, or tighten
+  the bullet spread.
