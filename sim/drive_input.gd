@@ -19,6 +19,9 @@ const DIG: int = 4
 const SPREAD: int = 8
 const GET_OFF: int = 16
 const GET_ON: int = 32
+## A vehicle's: throw a salvo of smoke grenades where its turret points, once
+## each time it's pressed (vehicle.gd).
+const SMOKE: int = 64
 
 ## Forward is positive, -1 (full reverse) to 1.
 var throttle: float = 0.0
@@ -30,7 +33,8 @@ var brake: float = 0.0
 ## -1 to 1 of its fastest.
 var traverse: float = 0.0
 var elevate: float = 0.0
-## Button bitmask: FIRE, COVER, DIG, and a squad's SPREAD and GET_OFF.
+## Button bitmask: FIRE, COVER, DIG and SMOKE, and a squad's SPREAD,
+## GET_OFF and GET_ON.
 var buttons: int = 0
 
 
