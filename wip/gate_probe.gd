@@ -188,7 +188,16 @@ static func fight(n: int, holds: bool) -> Dictionary:
 		if OS.get_environment("FINE") != "":
 			var span: PackedStringArray = OS.get_environment("FINE").split(",")
 			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 240 == 0:
-				print(_fine(tick, world, measured, enemies))
+				if OS.get_environment("FINE_PART") == "smoke":
+					world.wind.smoke.columns_at(tick)
+				elif OS.get_environment("FINE_PART") == "seen":
+					for e in enemies:
+						for sight in e.sights:
+							for key in sight.contacts:
+								for vehicle in measured.vehicles:
+									sight.contacts[key].at.distance_to(vehicle.exposed_centre())
+				else:
+					print(_fine(tick, world, measured, enemies))
 		# What it kept: pulling back, once out of the fight; broken, KEEP_S on.
 		if kept_at < 0 and (r.joined_s >= 0 or (measured.holding_spot and measured.dug_in) or (home_sent and r.broke_s < 0)
 				or (r.broke_s >= 0 and tick >= roundi((r.broke_s + KEEP_S) * SimConstants.TICK_RATE))):
