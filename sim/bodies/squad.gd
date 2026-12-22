@@ -21,7 +21,9 @@
 ## Riding a vehicle (ride), its men sit bunched on it where it carries them,
 ## going where it goes. They get off only once it's slow; if it's wrecked
 ## under them, a share of them go with it and the rest are thrown off beside
-## it.
+## it. On foot beside a vehicle of their own side with a seat free (vehicle.gd),
+## going no faster than they could get off it, they get on: the nearest such
+## seat within board_m of their middle.
 ##
 ## A squad with an anti-tank weapon (gunnery.json, a shell gun) carries it as
 ## a vehicle carries its gun, with the same parts a gunner lays (gunner.gd):
@@ -70,7 +72,11 @@ var cover_show_share: float = 0.3
 var eye_m: float = 1.6
 var low_eye_m: float = 0.4
 var get_off_speed: float = 3.0
+var board_reach: float = 8.0
 var wreck_share: float = 0.3
+## Its side, from the world (sim_world.gd's add_squad): it gets on only its
+## own side's vehicles.
+var side: int = -1
 
 ## Its state. Men still standing, and the share of a man its blasts have
 ## killed beyond whole men.
@@ -144,6 +150,7 @@ func configure(kind: String, data: Dictionary, catalog: Dictionary = {}) -> RefC
 	eye_m = float(numbers.eye_m)
 	low_eye_m = float(numbers.low_eye_m)
 	get_off_speed = float(numbers.get_off_m_s)
+	board_reach = float(numbers.board_m)
 	wreck_share = float(numbers.wreck_share)
 	men = men_full
 	spread = spread_close
@@ -312,6 +319,8 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 		else:
 			_follow(carrier)
 			return
+	elif controls.buttons & DriveInput.GET_ON and _board(world):
+		return
 	_walk(world, dt)
 	_aim_and_fire(dt)
 
@@ -323,6 +332,42 @@ func _follow(carrier: RefCounted) -> void:
 	ground_x = position.x
 	ground_z = position.z
 	speed = carrier.speed
+
+
+## Getting on: the nearest free seat within board_reach of its middle, on a
+## vehicle of its own side going no faster than it could get off. Returns
+## whether it got on.
+func _board(world: RefCounted) -> bool:
+	var best: int = -1
+	var best_seat := Vector3.ZERO
+	var nearest: float = board_reach * board_reach
+	for v in world.vehicles.size():
+		var vehicle: RefCounted = world.vehicles[v]
+		if world.vehicle_sides[v] != side or vehicle.wrecked or vehicle.seats.is_empty() \
+				or absf(vehicle.speed) > get_off_speed:
+			continue
+		var far: float = vehicle.half.length() + board_reach
+		if Vector2(vehicle.position.x - position.x, vehicle.position.z - position.z).length_squared() > far * far:
+			continue
+		for seat in vehicle.seats:
+			var at: Vector3 = vehicle.position + vehicle.orientation() * seat
+			var d: float = Vector2(at.x - position.x, at.z - position.z).length_squared()
+			if d <= nearest and not _taken(world, v, seat):
+				nearest = d
+				best = v
+				best_seat = seat
+	if best < 0:
+		return false
+	ride(world, best, best_seat)
+	return true
+
+
+## Whether another squad rides vehicle v at that seat.
+func _taken(world: RefCounted, v: int, seat: Vector3) -> bool:
+	for other in world.squads:
+		if other != self and other.riding == v and other.seat == seat and not other.wrecked:
+			return true
+	return false
 
 
 ## Off the vehicle onto the ground beside it, on the side it sat, in close
