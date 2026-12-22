@@ -438,10 +438,7 @@ func set_up_in_place() -> void:
 			drivers[i].lane = drivers[i].off_line(vehicle)
 			places[i] = [drivers[i].lane, maxf(line_at - drivers[i].along, 0.0)]
 		elif role == Role.SCOUT and not vehicle.wrecked:
-			# Its route a short way ending where it stands.
-			var here := Vector2(vehicle.ground_x, vehicle.ground_z)
-			var back: Vector2 = here - Vector2(sin(vehicle.heading), -cos(vehicle.heading)) * 10.0
-			drivers[i].follow([[back.x, back.y], [here.x, here.y]], vehicle)
+			drivers[i].follow(_where_it_stands(vehicle), vehicle)
 			drivers[i].lane = 0.0
 			drivers[i].pulled_off = true
 	for pair in pairs:
@@ -893,17 +890,25 @@ func _send(i: int, j: int) -> void:
 	var toward: float = -signf(off) if absf(off) > 1.0 else 1.0
 	var beside: Vector2 = at + right * toward * float(numbers.beside_m)
 	var way: Vector2 = beside - here
-	var points: Array = []
-	if way.length() < 1.0:
-		# There already: a way that ends where it stands.
-		var back: Vector2 = here - Vector2(sin(truck.heading), -cos(truck.heading)) * 10.0
-		points = [[back.x, back.y], [here.x, here.y]]
-	else:
+	var points: Array = _where_it_stands(truck)
+	if way.length() >= 1.0:
 		var end: Vector2 = beside + way.normalized() * truck.half.z
 		points = [[here.x, here.y], [end.x, end.y]]
 	drivers[i].follow(points, truck)
 	drivers[i].lane = 0.0
 	errand[i] = true
+
+
+## A short way for a vehicle to hold on where it stands: from a little behind
+## it to its front, so its driver stops there with the end of its way just
+## ahead of it (a way ending at its middle would have it aim at where it
+## stands, and turn about).
+static func _where_it_stands(vehicle: RefCounted) -> Array:
+	var here := Vector2(vehicle.ground_x, vehicle.ground_z)
+	var ahead := Vector2(sin(vehicle.heading), -cos(vehicle.heading))
+	var back: Vector2 = here - ahead * 10.0
+	var front: Vector2 = here + ahead * vehicle.half.z
+	return [[back.x, back.y], [front.x, front.y]]
 
 
 ## Whether vehicle j of the wave is short of its load and truck i has stock
