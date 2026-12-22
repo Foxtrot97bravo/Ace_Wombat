@@ -1,5 +1,25 @@
 # Front Line piece 13: where it stands (22 December 2026)
 
+## Kish's decision, 22 December (locked into the True Star, rev 88, and the Build plan, rev 139)
+
+- A beaten wave pops smoke and falls back down its own road to the nearest
+  spot the enemy can't see (behind a crest, round a bend), sets up hull-down
+  facing the way the enemy will come and waits. It doesn't go home (that
+  leaves nothing between the enemy and its base); beaten again, it falls back
+  to the next spot. It holds until its side's next wave comes up, then joins
+  it and they go on together, for no tickets.
+- Waves carry smoke grenades: a low screen hides them from the enemy's tanks
+  and crews for about a minute, not from jets overhead. Popped to fall back,
+  and to get hull-down where they stand when both sides are caught in the
+  open.
+- The tanks' guns stay as they are (modern stabilized guns hit on the move);
+  the answer is smoke and the ground. No wide flanking.
+- The gate now measures what a wave keeps (not brings home), still twice.
+
+Next to build (tasks 73-77): smoke grenades in the world; falling back to the
+next spot; smoke to get hull-down under fire in the open; the next wave
+joining where they meet; tests, then the gate.
+
 Bail-outs, pulling back and regrouping. Scratch notes so a reset loses
 nothing; the Build plan gets the results when the piece is done.
 
