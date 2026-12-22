@@ -125,6 +125,9 @@ func _voice_for(event: Dictionary) -> Dictionary:
 			voice["seed"] = int(event.tick) * 31 + int(event.part)
 		Feedback.Kind.BLAST:
 			voice["gain"] = clampf(120.0 / maxf(event.distance, 120.0), 0.02, 1.0)
+		Feedback.Kind.CLOUD:
+			voice["gain"] = clampf(float(event.speed) / 300.0, 0.25, 1.0) * (1.0 if event.into else 0.6)
+			voice["low"] = 0.0
 	return voice
 
 
@@ -291,6 +294,12 @@ func _voices_now() -> float:
 			Feedback.Kind.BLAST:
 				value = exp(-s / 0.35) * sin(TAU * (70.0 - 30.0 * minf(s, 1.0)) * s) + 0.5 * _noise() * exp(-s / 0.5)
 				done = s > 2.0
+			Feedback.Kind.CLOUD:
+				# Punching through cloud: a dull rush of air that swells in and
+				# dies away.
+				voice.low = float(voice.low) + 0.08 * (_noise() - float(voice.low))
+				value = 1.6 * float(voice.low) * (1.0 - exp(-s / 0.03)) * exp(-s / 0.28)
+				done = s > 1.0
 		sum += float(voice.gain) * value
 		voice.age = int(voice.age) + 1
 		if not done:
