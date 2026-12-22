@@ -113,6 +113,9 @@ var heard: Array = []
 ## Own jets' bursts and rounds seen landing on the enemy in front of them
 ## since their unit last took them: {"key", "kind"}.
 var cheered: Array = []
+## Enemy vehicles and squads they saw go up since their unit last took them,
+## by contact key: a wreck they see go up they stop tracking.
+var gone_up: Array = []
 ## Where the enemy vehicles they had spotted and in sight at their last look
 ## stood, by square cells (_cheer_cell() wide): each listed in every cell
 ## within strike_m of it and a metre more, so their own jets' fire landing
@@ -190,7 +193,11 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 				own.append(k)
 		if _own_at < 0 or _own_at >= count or not is_same(vehicles[_own_at], vehicle):
 			_own_at = vehicles.find(vehicle)
+		var before: Array = contacts.keys()
 		friends = view.look(contacts, eyes, side, optics, visibility, _own_at, own, reaction)
+		for key in before:
+			if not contacts.has(key):
+				gone_up.append(key)
 		_look_at_squads(world, vehicle, side, eyes, visibility)
 		return true
 	for k in world.vehicles.size():
@@ -211,6 +218,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		var seen: bool = sees(world, eyes, at, shown(other), visibility)
 		if seen and other.wrecked:
 			contacts.erase(key)
+			gone_up.append(key)
 			continue
 		_update(key, "vehicle", seen, at, other.velocity(), world.tick)
 	for j in world.jets.size():
@@ -471,6 +479,7 @@ func _look_at_squads(world: RefCounted, vehicle: RefCounted, side: int, eyes: Ve
 			continue
 		if seen and squad.wrecked:
 			contacts.erase(key)
+			gone_up.append(key)
 			continue
 		_update(key, "squad", seen, at, squad.velocity(), world.tick)
 
