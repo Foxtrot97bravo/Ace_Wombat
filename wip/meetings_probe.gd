@@ -1,6 +1,5 @@
 ## Scratch (Operation Poseidon's wip/): the waves test's meetings one by one,
-## printing how each went: when it finished, the winner, whether it was spent,
-## what it did and how far it drove.
+## printing each one's outcome.
 ## Run: godot --headless --path . --script res://wip/meetings_probe.gd -- [first] [count]
 extends SceneTree
 
@@ -15,5 +14,5 @@ func _initialize() -> void:
 	for n in range(first, first + count):
 		var t0: int = Time.get_ticks_msec()
 		var m: Dictionary = WavesTest._meeting(n, Column)
-		print("meeting %d (%s): %s, %.0f s wall" % [n, "lopsided" if n % 2 == 1 else "even", str(m), (Time.get_ticks_msec() - t0) / 1000.0])
+		print("meeting %d (%.0f s real): %s" % [n, (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(m)])
 	quit()
