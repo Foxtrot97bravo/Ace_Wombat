@@ -227,7 +227,8 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 
 
 ## Waves fight it out: in 8 meetings of two waves marching at each other
-## on a level road, both with their gunners, every meeting finished: one side
+## on a level road, both with their gunners, their crews that bail out
+## joining them as the bases' do, every meeting finished: one side
 ## pulled back, broke or was wiped out, inside 12 minutes. Then the winner, once none of
 ## its crews had had the enemy close for its 30 s, dug in where it stood if
 ## it was spent (lost a fifth or more, or its hope down to half) and drove on
@@ -325,7 +326,13 @@ static func _meeting(n: int, script: GDScript) -> Dictionary:
 	var decided: int = -1
 	var from_along: float = 0.0
 	var tick: int = 0
+	# Crews that bail out join their waves as the bases' do, and go where
+	# their waves lead them.
+	var squad_at: Array = [[], []]
+	var squads_seen: int = 0
+	var squad_drives: Array = []
 	while tick < LIMIT_S * 120:
+		squads_seen = BaseCommand.take_crews(world, columns, squad_at, squads_seen)
 		for column in columns:
 			column.look(world)
 		var was_contact: Array = [columns[0].contact, columns[1].contact]
@@ -360,7 +367,11 @@ static func _meeting(n: int, script: GDScript) -> Dictionary:
 			elif w.broken or w.pulling_back:
 				m.outcome = "none"
 				decided = tick
-		world.step([], drives)
+		squad_drives.resize(world.squads.size())
+		for c in 2:
+			for k in squad_at[c].size():
+				squad_drives[squad_at[c][k]] = columns[c].squad_drives[k]
+		world.step([], drives, squad_drives)
 		tick += 1
 		if decided >= 0 and tick - decided >= WATCH_S * 120:
 			break
