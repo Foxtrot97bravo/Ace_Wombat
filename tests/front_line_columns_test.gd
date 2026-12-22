@@ -2,9 +2,10 @@
 ## (sim/pilots/road_driver.gd), through the same controls a player uses,
 ## keep to the Front Line roads at their speed, slowing for bends; and a
 ## wave marches as a column (sim/pilots/column.gd): scouts out front,
-## the tanks with their anti-air vehicle in the main body, the convoy behind,
-## the tanks bounding in pairs near contact, and feeling their way once the
-## scouts are lost.
+## the tanks with their anti-air vehicles in the main body, the convoy behind;
+## near contact the main body spreading out into a line across the road as
+## wide as the ground allows, its tanks bounding in pairs, so one wreck's
+## smoke can't hide the wave; and feeling its way once the scouts are lost.
 extends RefCounted
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
@@ -14,7 +15,11 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const UnformedColumn = preload("res://tests/controls/unformed_column.gd")
-const UnboundingColumn = preload("res://tests/controls/unbounding_column.gd")
+const LockstepColumn = preload("res://tests/controls/lockstep_column.gd")
+const RoadboundColumn = preload("res://tests/controls/roadbound_column.gd")
+const SimWorld = preload("res://sim/sim_world.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
 const ScoutBlindColumn = preload("res://tests/controls/scout_blind_column.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
@@ -23,9 +28,12 @@ const TESTS: Array[String] = [
 	"test_columns_march_in_order",
 	"test_tanks_bound_near_contact",
 	"test_without_scouts_the_tanks_feel_their_way",
+	"test_waves_spread_out_near_contact",
+	"test_one_wreck_cannot_hide_a_wave",
 ]
 
 const COLUMNS_FILE: String = "res://data/ground/columns.json"
+const SIGHTS_FILE: String = "res://data/ground/sights.json"
 ## The wave starts bunched on the canyon road, its lead scout this far
 ## from the beach exit and the rest this far apart behind it, and takes this
 ## long to open out into its march.
@@ -37,15 +45,38 @@ const MARCH_SECONDS: int = 300
 ## keeps, and no gap ever under this share of it.
 const GAP_AGREE: float = 0.1
 const GAP_LEAST: float = 0.6
-## Bounding: the contact is reported this far ahead of the lead tank, and the
-## bounding watched this long, from this long after the report.
+## Bounding: the contact is reported this far ahead of the lead tank, and
+## the wave watched this long from the report; feeling its way, this long.
 const CONTACT_AHEAD_M: float = 1400.0
 const BOUND_SECONDS: int = 240
-const SETTLE_SECONDS: int = 15
+const FEEL_SECONDS: int = 300
 ## A tank counts as moving above this speed, m/s; a bound and a closing up
 ## must land within this of theirs, m.
 const MOVING: float = 0.3
 const BOUND_AGREE_M: float = 3.0
+## Open ground: level, this high above the sea, with a straight road running
+## north this far behind and ahead of where the wave starts, its vehicles
+## this far apart; the line's width must come within SPREAD_AGREE_M of its
+## tanks' full spread, and a vehicle this near the road's centre line is on
+## it. The room open ground gives either side, m.
+const OPEN_GROUND_M: float = 10.0
+const ROAD_BACK_M: float = 6000.0
+const ROAD_AHEAD_M: float = 6000.0
+const MARCH_GAP_M: float = 45.0
+const SPREAD_AGREE_M: float = 2.0
+const ON_ROAD_M: float = 10.0
+const OPEN_ROOM_M: float = 10000.0
+## One wreck: the enemy crew watches from this far in front, the wave stands
+## this long before its tank goes up, and the crew is counted this long after,
+## the smoke at full (its fire's catch_s is 10 s), s.
+const WATCH_FROM_M: float = 2000.0
+const SETTLE_S: int = 30
+const SMOKE_FULL_S: int = 20
+## Set up in its line there, its scouts stand this far out either side of the
+## road and its trucks on the road this far behind the line, this far apart.
+const SCOUT_OUT_M: float = 325.0
+const CONVOY_BACK_M: float = 300.0
+const CONVOY_GAP_M: float = 30.0
 
 const KINDS: Array[String] = ["tank", "anti_air_vehicle", "scout_car", "supply_truck"]
 ## Each kind's road speed in these drives, km/h.
@@ -201,6 +232,9 @@ static func _wave(script: GDScript) -> Array:
 		world.add_vehicle(kinds[i], p.x, p.y, line.heading_at(at))
 	var column: RefCounted = script.new()
 	column.form(world.vehicles, points, numbers)
+	# Its crews don't look here, so it's handed the world whose ground it sets
+	# up on.
+	column._world = world
 	return [world, column]
 
 
@@ -300,15 +334,16 @@ func test_columns_march_in_order() -> Dictionary:
 	}
 
 
-## Watches tank pairs bound for a while after `from_tick`: returns
-## {"together": ticks both tanks of a pair moved at once, "bounds": distances
-## of finished bounds, "closes": gaps at finished closings up, "max_speed":
-## the main body's top speed, m/s}. Call `watch` from _march.
-static func _pair_watch(column: RefCounted, from_tick: int) -> Array:
-	var seen: Dictionary = {"together": 0, "bounds": [], "lead_bounds": [], "short_wrong": 0, "closes": [], "max_speed": 0.0,
-		"moving": {}, "started": {}}
+## Watches tank pairs bound once the column has formed its line: returns
+## {"together": ticks both tanks of a pair moved at once, "bounds": how far
+## each finished move of a pair's front tank took it, "closes": how far each
+## rear tank stopped from level with its partner, its place in the line
+## allowed for, "max_speed": the main body's top speed, m/s}. Call `watch`
+## from _march.
+static func _pair_watch(column: RefCounted) -> Array:
+	var seen: Dictionary = {"together": 0, "bounds": [], "closes": [], "max_speed": 0.0, "moving": {}, "started": {}}
 	var watch := func(tick: int) -> void:
-		if tick < from_tick:
+		if not column.deployed:
 			return
 		for p in column.pairs.size():
 			var pair: Dictionary = column.pairs[p]
@@ -328,57 +363,46 @@ static func _pair_watch(column: RefCounted, from_tick: int) -> Array:
 					seen.started[which] = column.drivers[which].along
 				elif was and not moving and seen.started.has(which):
 					if which == pair.front:
-						var moved: float = column.drivers[which].along - seen.started[which]
-						seen.bounds.append(moved)
-						if p == 0:
-							seen.lead_bounds.append(moved)
-						elif absf(moved - float(column.numbers.bound_m)) > BOUND_AGREE_M and not _closed_up(column.drivers[which], front):
-							# A short bound must end closed up behind the vehicle ahead.
-							seen.short_wrong += 1
+						seen.bounds.append(column.drivers[which].along - seen.started[which])
 					else:
-						seen.closes.append(_gap_between(column, which) if which == pair.front + 1 \
-								else column.drivers[pair.front].along - column.drivers[which].along - front.half.z - rear.half.z)
+						seen.closes.append(column.drivers[which].along + column.places[which][1]
+								- column.drivers[pair.front].along - column.places[pair.front][1])
 				seen.moving[which] = moving
 	return [seen, watch]
 
 
-## Whether a driver's vehicle ended closed up behind the vehicle it follows:
-## at its gap, to within BOUND_AGREE_M (a tank creeping behind one closing up
-## slowly stops a little short of the driver's own 1 m).
-static func _closed_up(driver: RefCounted, vehicle: RefCounted) -> bool:
-	if driver.leader == null or driver.leader_driver == null:
-		return false
-	var room: float = driver.leader_driver.along - driver.along - (driver.leader.half.z + vehicle.half.z) - driver.gap
-	return room <= BOUND_AGREE_M
-
-
-## Tanks bound near contact: three minutes after the wave forms up, it's
-## told the enemy is 1,400 m ahead of its lead tank, within the 1,500 m
-## where its tanks start bounding. The scouts pull off the road and stop,
-## and for four minutes the tanks bound in pairs: never both tanks of a pair
-## moving at once; the lead pair's front tank moving up 150 m at a time, the
-## other front tanks 150 m or less, stopping closed up behind the vehicle
-## ahead; each rear tank closing up 40 m behind its partner. The anti-air
-## vehicle stays among them and the convoy keeps back. Control: tanks that
-## never bound are caught.
+## Tanks bound near contact: three minutes after the wave forms up on the
+## canyon road, it's told the enemy is 1,400 m ahead of its lead tank,
+## within the 4 km where it sets up. The scouts pull off the road and stop;
+## the main body forms its line, every tank and anti-air vehicle on its lane
+## and each pair's two tanks side by side; and for four minutes from the
+## report its tanks bound in pairs: never both tanks of a pair moving at once,
+## each front tank moving up 150 m at a time while its partner covers it, and
+## each rear tank then stopping level with it, the line moving up a bound at
+## a time. The anti-air vehicles stay among the tanks and the convoy keeps
+## back. Control: pairs whose two tanks move up together are caught.
 func test_tanks_bound_near_contact() -> Dictionary:
 	var r: Dictionary = _bound_check(Column)
-	var control: Dictionary = _bound_check(UnboundingColumn)
+	var control: Dictionary = _bound_check(LockstepColumn)
 	return {
 		"name": "Tanks bound near contact",
 		"passed": r.ok and not control.ok,
-		"detail": "told of the enemy 1,400 m ahead of its lead tank, the wave's scouts pulled off %.0f and %.0f m from the road and stopped, and for %d s its tanks bounded in pairs: %d ticks with both tanks of a pair moving; the lead pair's %d bounds %.1f to %.1f m (150), the other pair's %d %.1f to %.1f m, ending closed up behind the anti-air vehicle when short; %d closings up to %.1f to %.1f m behind (40); the anti-air vehicle stayed within %.0f m of a tank and the convoy kept at least %.0f m back (300); control: tanks that never bound moved together for %d ticks and were caught" % [
-			r.scout_off[0], r.scout_off[1], BOUND_SECONDS, r.together, r.lead_bounds.size(), r.lead_bounds.min(),
-			r.lead_bounds.max(), r.bounds.size() - r.lead_bounds.size(), _least_other(r), _most_other(r),
-			r.closes.size(), r.closes.min() if not r.closes.is_empty() else 0.0, r.closes.max() if not r.closes.is_empty() else 0.0,
-			r.anti_air_reach, r.convoy_back, control.together],
+		"detail": "told of the enemy 1,400 m ahead of its lead tank on the canyon road, the wave's scouts pulled off %.0f and %.0f m from the road and stopped, and its main body formed its line %.1f s after the report (%d tanks and anti-air vehicles off their lanes, each pair's tanks side by side %.0f to %.0f m apart, the canyon floor taking %d abreast); for the rest of %d s its tanks bounded in pairs: %d ticks with both tanks of a pair moving, %d bounds of %.1f to %.1f m (150), %d rear tanks stopping %.1f to %.1f m from level with their partners, the line moving up %d times; the anti-air vehicles stayed within %.0f m of a tank and the convoy kept at least %.0f m back (300); control: pairs whose tanks moved up together had both moving for %d ticks, caught" % [
+			r.scout_off[0], r.scout_off[1], r.formed_s, r.off_lanes, r.apart_least, r.apart_most, r.abreast, BOUND_SECONDS,
+			r.together, r.bounds.size(), r.bounds.min() if not r.bounds.is_empty() else 0.0,
+			r.bounds.max() if not r.bounds.is_empty() else 0.0, r.closes.size(), r.closes.min() if not r.closes.is_empty() else 0.0,
+			r.closes.max() if not r.closes.is_empty() else 0.0, r.advances, r.anti_air_reach, r.convoy_back, control.together],
 	}
 
 
 ## One bounding run, from a column script. Returns {"together", "bounds",
-## "closes", "scout_off": each scout's distance off the road at the end,
-## "anti_air_reach": the farthest the anti-air vehicle got from a tank,
-## "convoy_back": the nearest the convoy came to the main body, "ok"}.
+## "closes", "formed_s": s from the report to its line formed, or -1,
+## "off_lanes": tanks and anti-air vehicles off their lanes then, "apart_least"
+## and "apart_most": how far apart each pair's tanks stood, "abreast": tanks
+## in the line's front row, "advances": times the line moved up, "scout_off":
+## each scout's distance off the road at the end, "anti_air_reach": the
+## farthest an anti-air vehicle got from a tank, "convoy_back": the nearest
+## the convoy came to the main body, "ok"}.
 static func _bound_check(script: GDScript) -> Dictionary:
 	var made: Array = _wave(script)
 	var world: RefCounted = made[0]
@@ -386,21 +410,45 @@ static func _bound_check(script: GDScript) -> Dictionary:
 	_march(world, column, FORM_SECONDS * 120, func(tick: int) -> void: pass)
 	var lead: int = column._first_alive(Column.Role.TANK)
 	column.report_contact(column.drivers[lead].along + CONTACT_AHEAD_M)
-	var watching: Array = _pair_watch(column, SETTLE_SECONDS * 120)
+	var watching: Array = _pair_watch(column)
 	var seen: Dictionary = watching[0]
-	var anti_air: int = column._first_alive(Column.Role.ANTI_AIR)
 	var first_truck: int = column._first_alive(Column.Role.TRUCK)
-	var extra: Dictionary = {"anti_air_reach": 0.0, "convoy_back": INF}
+	var extra: Dictionary = {"formed_s": -1.0, "off_lanes": 0, "side_by_side": true, "apart_least": INF, "apart_most": 0.0,
+		"abreast": 0, "advances": 0, "line": -INF, "anti_air_reach": 0.0, "convoy_back": INF}
 	var watch := func(tick: int) -> void:
 		watching[1].call(tick)
-		var nearest: float = INF
+		if not column.deployed:
+			return
+		if extra.formed_s < 0.0:
+			extra.formed_s = (tick + 1) / 120.0
+			for i in column.vehicles.size():
+				if column.places[i] != null \
+						and absf(column.drivers[i].off_line(column.vehicles[i]) - column.drivers[i].lane) > Column.ON_LANE_M:
+					extra.off_lanes += 1
+				if column.places[i] != null and column.roles[i] == Column.Role.TANK and column.places[i][1] == 0.0:
+					extra.abreast += 1
+			for p in column.pairs:
+				var apart: float = absf(column.places[p.front][0] - column.places[p.rear][0])
+				extra.apart_least = minf(extra.apart_least, apart)
+				extra.apart_most = maxf(extra.apart_most, apart)
+				if column.places[p.front][1] != column.places[p.rear][1] or apart < Column.MIN_PAIR_ROOM_M:
+					extra.side_by_side = false
+		if column.line_at != extra.line:
+			if extra.line != -INF:
+				extra.advances += 1
+			extra.line = column.line_at
 		var last_body: float = INF
-		for p in column.pairs:
-			for which in [p.front, p.rear]:
-				nearest = minf(nearest, absf(column.drivers[which].along - column.drivers[anti_air].along))
-				last_body = minf(last_body, column.drivers[which].along)
-		last_body = minf(last_body, column.drivers[anti_air].along)
-		extra.anti_air_reach = maxf(extra.anti_air_reach, nearest)
+		for i in column.vehicles.size():
+			if column.places[i] == null:
+				continue
+			last_body = minf(last_body, column.drivers[i].along)
+			if column.roles[i] != Column.Role.ANTI_AIR:
+				continue
+			var nearest: float = INF
+			for p in column.pairs:
+				for which in [p.front, p.rear]:
+					nearest = minf(nearest, absf(column.drivers[which].along - column.drivers[i].along))
+			extra.anti_air_reach = maxf(extra.anti_air_reach, nearest)
 		extra.convoy_back = minf(extra.convoy_back, last_body - column.drivers[first_truck].along)
 	_march(world, column, BOUND_SECONDS * 120, watch)
 	var scout_off: Array = []
@@ -409,19 +457,18 @@ static func _bound_check(script: GDScript) -> Dictionary:
 			var line := RoadDriver.new()
 			line.follow(column.route, column.vehicles[i])
 			scout_off.append(line.point_at(line.along).distance_to(Vector2(column.vehicles[i].ground_x, column.vehicles[i].ground_z)))
-	var out: Dictionary = {"together": seen.together, "bounds": seen.bounds, "lead_bounds": seen.lead_bounds, "closes": seen.closes,
-		"scout_off": scout_off,
-		"anti_air_reach": extra.anti_air_reach, "convoy_back": extra.convoy_back}
+	var out: Dictionary = {"together": seen.together, "bounds": seen.bounds, "closes": seen.closes, "scout_off": scout_off}
+	out.merge(extra)
+	if out.apart_least == INF:
+		out.apart_least = 0.0
 	var bound: float = float(column.numbers.bound_m)
-	var gap: float = float(column.numbers.body_gap_m)
-	var ok: bool = seen.together == 0 and seen.bounds.size() >= 2 * column.pairs.size() and seen.closes.size() >= column.pairs.size()
-	ok = ok and seen.short_wrong == 0 and seen.lead_bounds.size() >= 2
-	for b in seen.lead_bounds:
-		ok = ok and absf(b - bound) <= BOUND_AGREE_M
+	var ok: bool = extra.formed_s >= 0.0 and extra.formed_s <= float(column.numbers.deploy_most_s) and extra.off_lanes == 0 \
+		and extra.side_by_side and seen.together == 0 and seen.bounds.size() >= 2 * column.pairs.size() \
+		and seen.closes.size() >= column.pairs.size() and extra.advances >= 3
 	for b in seen.bounds:
-		ok = ok and b <= bound + BOUND_AGREE_M
+		ok = ok and absf(b - bound) <= BOUND_AGREE_M
 	for c in seen.closes:
-		ok = ok and absf(c - gap) <= BOUND_AGREE_M
+		ok = ok and absf(c) <= BOUND_AGREE_M
 	for off in scout_off:
 		ok = ok and off >= float(column.numbers.pull_off_m) - 2.0
 	ok = ok and extra.anti_air_reach <= 2.0 * bound and extra.convoy_back >= float(column.numbers.convoy_back_m) - 30.0
@@ -430,18 +477,17 @@ static func _bound_check(script: GDScript) -> Dictionary:
 
 
 ## Without scouts the tanks feel their way: three minutes after the wave
-## forms up, both its scouts are knocked out. For four minutes, from ten
-## seconds after, the main body never goes faster than its 15 km/h feeling
-## speed (and the 15% more a vehicle may add to close up on the one ahead),
-## and its tanks bound in pairs as they go. Control: a column that never
-## notices its scouts are gone marches on at full speed and is caught.
+## forms up, both its scouts are knocked out. For five minutes the main body
+## never goes faster than its 15 km/h feeling speed, and it sets up and its
+## tanks bound in pairs as they go. Control: a column that never notices its
+## scouts are gone marches on at full speed and is caught.
 func test_without_scouts_the_tanks_feel_their_way() -> Dictionary:
 	var r: Dictionary = _feel_check(Column)
 	var control: Dictionary = _feel_check(ScoutBlindColumn)
 	return {
 		"name": "Without scouts the tanks feel their way",
 		"passed": r.ok and not control.ok,
-		"detail": "with both scouts knocked out, the main body went no faster than %.1f km/h (feeling its way at %.0f, and up to 15%% more to close up) and its tanks bounded in pairs, %d bounds and %d closings up, %d ticks with both tanks of a pair moving; control: a column that never noticed marched on at up to %.1f km/h and was caught" % [
+		"detail": "with both scouts knocked out, the main body went no faster than %.1f km/h (feeling its way at %.0f) and its tanks bounded in pairs, %d bounds and %d closings up, %d ticks with both tanks of a pair moving; control: a column that never noticed marched on at up to %.1f km/h and was caught" % [
 			r.max_speed * 3.6, 15.0, r.bounds, r.closes, r.together, control.max_speed * 3.6],
 	}
 
@@ -454,28 +500,211 @@ static func _feel_check(script: GDScript) -> Dictionary:
 	for i in column.vehicles.size():
 		if column.roles[i] == Column.Role.SCOUT:
 			column.vehicles[i].take_hit(1.0e9)
-	var watching: Array = _pair_watch(column, 10 * 120)
-	_march(world, column, 240 * 120, watching[1])
+	var watching: Array = _pair_watch(column)
+	var fastest: Array = [0.0]
+	var watch := func(tick: int) -> void:
+		watching[1].call(tick)
+		if tick < 10 * 120:
+			return
+		for i in column.vehicles.size():
+			var role: int = column.roles[i]
+			if role == Column.Role.TANK or role == Column.Role.ANTI_AIR:
+				fastest[0] = maxf(fastest[0], column.vehicles[i].speed)
+	_march(world, column, FEEL_SECONDS * 120, watch)
 	var seen: Dictionary = watching[0]
 	var feeling: float = float(column.numbers.feeling_kmh) / 3.6
-	return {"max_speed": seen.max_speed, "bounds": seen.bounds.size(), "closes": seen.closes.size(), "together": seen.together,
-		"ok": seen.max_speed <= feeling * (1.0 + RoadDriver.CATCH_UP_SHARE) + 0.3 and seen.together == 0
+	return {"max_speed": fastest[0], "bounds": seen.bounds.size(), "closes": seen.closes.size(), "together": seen.together,
+		"ok": fastest[0] <= feeling * (1.0 + RoadDriver.CATCH_UP_SHARE) + 0.3 and seen.together == 0
 				and seen.bounds.size() >= 2 * column.pairs.size()}
 
 
-## The shortest and longest bound of the pairs behind the lead pair.
-static func _least_other(r: Dictionary) -> float:
-	var others: Array = _others(r)
-	return others.min() if not others.is_empty() else 0.0
+## A wave marching up a straight road on level open ground, formed from a
+## script, its vehicles in marching order MARCH_GAP_M apart, the lead at the
+## road's far end less ROAD_AHEAD_M. Returns [world, column].
+static func _open_wave(script: GDScript) -> Array:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(OPEN_GROUND_M)
+	var numbers: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var kinds: Array = numbers.wave
+	for i in kinds.size():
+		world.add_vehicle(kinds[i], 0.0, i * MARCH_GAP_M, 0.0)
+	var column: RefCounted = script.new()
+	column.form(world.vehicles, [[0.0, ROAD_BACK_M], [0.0, -ROAD_AHEAD_M]], numbers)
+	column._world = world
+	return [world, column]
 
 
-static func _most_other(r: Dictionary) -> float:
-	var others: Array = _others(r)
-	return others.max() if not others.is_empty() else 0.0
+## A wave told of the enemy 1,400 m ahead of its lead tank, from [world,
+## column], until it forms its line (or deploy_most_s and ten seconds more).
+## Returns {"formed_s", "width": from its leftmost tank to its rightmost, m,
+## "on_road": tanks and anti-air vehicles within ON_ROAD_M of the road's
+## centre line, "side_by_side": whether each pair's tanks stood side by side,
+## "steep": tanks and anti-air vehicles on ground steeper than steepest,
+## "near_sea": those within sea_room_m of the sea, "abreast": tanks in the
+## front row, "rows"}.
+static func _spread(made: Array) -> Dictionary:
+	var world: RefCounted = made[0]
+	var column: RefCounted = made[1]
+	var lead: int = column._first_alive(Column.Role.TANK)
+	column.report_contact(column.drivers[lead].along + CONTACT_AHEAD_M)
+	var formed: Array = [-1]
+	var watch := func(tick: int) -> void:
+		if column.deployed and formed[0] < 0:
+			formed[0] = tick + 1
+	_march(world, column, roundi((float(column.numbers.deploy_most_s) + 10.0) * 120.0), watch)
+	var out: Dictionary = {"formed_s": formed[0] / 120.0 if formed[0] >= 0 else -1.0, "width": 0.0, "on_road": 0,
+		"side_by_side": true, "steep": 0, "near_sea": 0, "abreast": 0, "rows": 0}
+	if formed[0] < 0:
+		return out
+	var least: float = INF
+	var most: float = -INF
+	var backs: Dictionary = {}
+	var steepest: float = float(column.numbers.steepest)
+	var sea_room: float = float(column.numbers.sea_room_m)
+	for i in column.vehicles.size():
+		if column.places[i] == null:
+			continue
+		var vehicle: RefCounted = column.vehicles[i]
+		var off: float = column.drivers[i].off_line(vehicle)
+		if absf(off) < ON_ROAD_M:
+			out.on_road += 1
+		var up: Vector3 = world.terrain.normal_at(vehicle.ground_x, vehicle.ground_z)
+		if sqrt(maxf(1.0 - up.y * up.y, 0.0)) > steepest * up.y:
+			out.steep += 1
+		for n in 16:
+			var a: float = TAU * n / 16.0
+			if world.structures.surface_at(vehicle.ground_x + sea_room * cos(a), vehicle.ground_z + sea_room * sin(a),
+					world.terrain)[1] == "sea":
+				out.near_sea += 1
+				break
+		if column.roles[i] != Column.Role.TANK:
+			continue
+		least = minf(least, off)
+		most = maxf(most, off)
+		backs[column.places[i][1]] = true
+		if column.places[i][1] == 0.0:
+			out.abreast += 1
+	out.width = most - least
+	out.rows = backs.size()
+	for p in column.pairs:
+		if column.places[p.front][1] != column.places[p.rear][1] \
+				or absf(column.places[p.front][0] - column.places[p.rear][0]) < Column.MIN_PAIR_ROOM_M:
+			out.side_by_side = false
+	return out
 
 
-static func _others(r: Dictionary) -> Array:
-	var others: Array = r.bounds.duplicate()
-	for b in r.lead_bounds:
-		others.erase(b)
-	return others
+## Waves spread out near contact: told of the enemy ahead, a wave on level
+## open ground leaves its road and forms its line across it, its twelve tanks
+## spread over 550 m (50 m apart), each pair side by side and every tank and
+## anti-air vehicle off the road; on the canyon road it spreads as wide as the
+## canyon floor lets it, its pairs in rows, none of them on ground steeper
+## than steepest or near the sea. Control: a wave that stays on its road is
+## caught.
+func test_waves_spread_out_near_contact() -> Dictionary:
+	var numbers: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var tanks: int = numbers.wave.count("tank")
+	var full: float = float(tanks - 1) * float(numbers.spread_m)
+	var open: Dictionary = _spread(_open_wave(Column))
+	var canyon_made: Array = _wave(Column)
+	_march(canyon_made[0], canyon_made[1], FORM_SECONDS * 120, func(tick: int) -> void: pass)
+	var canyon: Dictionary = _spread(canyon_made)
+	var roadbound: Dictionary = _spread(_open_wave(RoadboundColumn))
+	var spread_ok := func(r: Dictionary) -> bool:
+		return r.formed_s >= 0.0 and r.on_road == 0 and r.side_by_side and r.steep == 0 and r.near_sea == 0
+	var passed: bool = spread_ok.call(open) and absf(open.width - full) <= SPREAD_AGREE_M and open.rows == 1 \
+		and spread_ok.call(canyon) and canyon.abreast >= 2 and not spread_ok.call(roadbound)
+	return {
+		"name": "Waves spread out near contact",
+		"passed": passed,
+		"detail": "told of the enemy 1,400 m ahead, a wave on level open ground formed its line %.1f s after, its %d tanks spread over %.1f m (%.0f), %d abreast in %d row, %d tanks or anti-air vehicles on the road, each pair %s; on the canyon road it formed up in %.1f s, %d abreast in %d rows %.1f m wide, %d on the road, %d on ground steeper than %.2f, %d within %.0f m of the sea, each pair %s; control: a wave that stays on its road had %d of them on it, caught" % [
+			open.formed_s, tanks, open.width, full, open.abreast, open.rows, open.on_road,
+			"side by side" if open.side_by_side else "NOT side by side", canyon.formed_s, canyon.abreast, canyon.rows,
+			canyon.width, canyon.on_road, canyon.steep, float(numbers.steepest), canyon.near_sea,
+			float(numbers.sea_room_m), "side by side" if canyon.side_by_side else "NOT side by side", roadbound.on_road],
+	}
+
+
+## One wreck can't hide a wave: a wave set up in its line on level open
+## ground, an enemy tank's crew watching it from WATCH_FROM_M straight ahead
+## of its middle. The tank nearest the middle of its line is wrecked, and once
+## its smoke has thickened the crew still has in sight every vehicle it saw
+## before but at most one. Control: the same wave set up in file on its road,
+## its lead tank wrecked, the smoke hides most of what lies behind it, caught.
+func test_one_wreck_cannot_hide_a_wave() -> Dictionary:
+	var line: Dictionary = _wreck_in(true)
+	var file: Dictionary = _wreck_in(false)
+	var passed: bool = line.before >= 2 and line.before - line.after <= 1 \
+		and file.before >= 2 and file.before - file.after > file.before / 2
+	return {
+		"name": "One wreck can't hide a wave",
+		"passed": passed,
+		"detail": "a wave set up in its line on level open ground, an enemy tank's crew %.0f m in front of its middle: the crew had %d of the wave's other vehicles in sight before the tank nearest the middle of the line went up, and %d of them %.0f s after, its smoke at full; control: the same wave set up in file on its road, its lead tank gone up, %d in sight before and %d after, caught" % [
+			WATCH_FROM_M, line.before, line.after, SMOKE_FULL_S, file.before, file.after],
+	}
+
+
+## A wave set up on level open ground facing north, in its line (or in file
+## on its road, MARCH_GAP_M apart), an enemy tank watching it from
+## WATCH_FROM_M in front: after SETTLE_S, the wave's tank nearest the middle
+## of its line (or its lead) is wrecked. Returns {"before": how many of the
+## wave's other vehicles the enemy crew had in sight on its last look before
+## the wreck, "after": how many of them it has in sight on its last look
+## SMOKE_FULL_S after}.
+static func _wreck_in(in_line: bool) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(OPEN_GROUND_M)
+	var numbers: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var kinds: Array = numbers.wave
+	var places: Array = Column.line_places(kinds, numbers, OPEN_ROOM_M, OPEN_ROOM_M)
+	var trucks: int = 0
+	for i in kinds.size():
+		var role: int = Column.ROLES[kinds[i]]
+		var x: float = 0.0
+		var z: float = i * MARCH_GAP_M
+		if in_line:
+			if places[i] != null:
+				x = places[i][0]
+				z = places[i][1]
+			elif role == Column.Role.SCOUT:
+				x = -SCOUT_OUT_M if i % 2 == 0 else SCOUT_OUT_M
+				z = 0.0
+			else:
+				z = CONVOY_BACK_M + trucks * CONVOY_GAP_M
+				trucks += 1
+		world.add_vehicle(kinds[i], x, z, 0.0, 0)
+	var column: RefCounted = Column.new()
+	column.form(world.vehicles.duplicate(), [[0.0, ROAD_BACK_M], [0.0, 0.0]], numbers)
+	column._world = world
+	column.set_up_in_place()
+	var watcher: int = world.add_vehicle("tank", 0.0, -WATCH_FROM_M, PI, 1)
+	var crew: RefCounted = Sight.new().configure("tank", DataFiles.load_json(SIGHTS_FILE))
+	# The tank to go up: the one nearest the middle of the line, or the lead.
+	var marked: int = -1
+	for i in kinds.size():
+		if Column.ROLES[kinds[i]] != Column.Role.TANK:
+			continue
+		if marked < 0 or (in_line and absf(world.vehicles[i].ground_x) < absf(world.vehicles[marked].ground_x)):
+			marked = i
+	var counted: Array = [0, 0]
+	var wreck_tick: int = SETTLE_S * 120
+	var drives: Array = []
+	drives.resize(world.vehicles.size())
+	for t in wreck_tick + SMOKE_FULL_S * 120:
+		if t == wreck_tick:
+			world.vehicles[marked].take_hit(1.0e9)
+		crew.view = Sight.view_of(world)
+		if crew.look(world, world.vehicles[watcher], 1):
+			var seen: int = 0
+			for i in kinds.size():
+				var key: String = Sight.vehicle_key(i)
+				if i != marked and crew.contacts.has(key) and crew.contacts[key].in_sight:
+					seen += 1
+			counted[0 if t < wreck_tick else 1] = seen
+		var out: Array = column.control()
+		for i in out.size():
+			drives[i] = out[i]
+		drives[watcher] = DriveInput.new()
+		world.step([], drives)
+	return {"before": counted[0], "after": counted[1]}
