@@ -20,7 +20,8 @@
 ## rounds hurt jets. Its numbers are in res://data/ground/hope.json.
 ##
 ## An enemy moving away is running from it only once it has stopped
-## fighting: one its crews saw fire on it within fired_s is pulling back,
+## fighting: one its crews saw fire on it within fired_s, or one within
+## with_firing_m of one in sight that they did, is pulling back with a unit
 ## still in the fight, not broken (Front Line piece 13). It also keeps count
 ## of the enemies its crews have seen go up, for whether it can still win
 ## (column.gd's pulling back). Once its unit pulls back in order, seeing more
@@ -85,8 +86,10 @@ var _now: int = 0
 ## Whether its unit is pulling back in order (column.gd).
 var pulling_back: bool = false
 ## The enemies its crews saw fire on it: contact key -> the tick their fire
-## last landed on it.
+## last landed on it; and where those in sight that did so within fired_s
+## stood, as of its last update.
 var _fired_on_it: Dictionary = {}
+var _firing_at: Array = []
 
 
 ## Gives a unit of these members its hope, from the hope numbers, its break
@@ -143,6 +146,20 @@ func fired_lately(key: String, tick: int) -> bool:
 	return tick - int(_fired_on_it.get(key, LONG_AGO)) <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE)
 
 
+## Whether an enemy its crews see (keyed `key`, at `at`) is still in the
+## fight, as of its last update: they saw it fire on it within fired_s, or
+## it is within with_firing_m of one in sight that they did, its unit still
+## fighting even where it doesn't fire itself.
+func still_fighting(key: String, at: Vector3) -> bool:
+	if fired_lately(key, _now):
+		return true
+	var near: float = float(numbers.get("with_firing_m", 0.0))
+	for p in _firing_at:
+		if Vector3(p).distance_to(at) <= near:
+			return true
+	return false
+
+
 ## Takes in this tick's news from its members and its crews' sights (which
 ## have just listened, and looked if `looked`), at tick `tick` of the unit's
 ## own count. Returns whether it broke this tick.
@@ -164,6 +181,11 @@ func update(tick: int, members: Array, sights: Array, looked: bool) -> bool:
 	for heard in landed.values():
 		if heard.by != "" and seen.has(heard.by):
 			_fired_on_it[heard.by] = tick
+	if looked or not landed.is_empty():
+		_firing_at = []
+		for key in seen:
+			if fired_lately(key, tick):
+				_firing_at.append(seen[key].at)
 	_hear(landed, members, seen)
 	_cheer(members, sights)
 	if looked:
@@ -360,10 +382,9 @@ func _see_runners(members: Array, seen: Dictionary) -> void:
 
 ## Whether an enemy vehicle or squad its crews see (keyed `key`) is running
 ## from it: moving away from the nearest of its living members faster than
-## running_m_s, and not seen firing on it lately (one that is pulls back,
-## still fighting).
+## running_m_s, and not still fighting (one that is pulls back).
 func _running(key: String, contact: Dictionary, members: Array) -> bool:
-	if fired_lately(key, _now):
+	if still_fighting(key, contact.at):
 		return false
 	var fast: float = float(numbers.get("running_m_s", INF))
 	var from := Vector3.ZERO
