@@ -94,10 +94,15 @@ Claude tunes until it's right, so the numbers come out of the feel.
       takeoff fd6e0a23.
       Short runs on the trim change: Stage 3 all passed; Stage 5's three sim
       tests passed (its visual test needs Xvfb, rerun); Stages 2, 4, 6 next.
-- [ ] Re-film after the trim fix (the old video showed 9.5 G in the dive):
-      run wip/feel_moments_probe.gd for all eight (four moments, test build
-      and "today"; DISPLAY=:99, --fixed-fps 60), then
-      bash wip/feel_moments_video.sh. New dive: 9.08 G at most.
+- [x] Re-filmed after the trim fix (the old video showed 9.5 G in the dive):
+      all eight runs of wip/feel_moments_probe.gd (DISPLAY=:99, --fixed-fps
+      60), then bash wip/feel_moments_video.sh (33.5 s). Test build against
+      today's: afterburner 1,469 to 2,166 km/h in 8.5 s, 2,000 at 5.9 s
+      (today 723 to 830); break turn 95% of 9 G after 1.0 s of pull, 95 deg
+      in the 4 s pull, 1,522 to 1,303 km/h (today 7.0 G, 93 deg, 729 to 596);
+      let go from 7.2 G: under 1.2 G in 0.9 s, nose 8.5 deg over the path
+      at release (today 25 deg), settling to 1 deg, no bounce; dive pull-out
+      9.08 G at most (today 8.61, alpha-limited).
 - [ ] Stage 15 rerun on the trim fix (the AI flies through the fly-by-wire).
 - [ ] Morning note sent to Kish
 
