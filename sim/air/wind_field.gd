@@ -16,6 +16,7 @@
 extends RefCounted
 
 const DataFiles = preload("res://sim/data_files.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
 const Turbulence = preload("res://sim/air/turbulence.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
 const CloudBank = preload("res://sim/air/cloud_bank.gd")
@@ -36,6 +37,16 @@ var turbulence: RefCounted = Turbulence.new()
 var smoke: RefCounted = Smoke.new()
 var _altitudes := PackedFloat64Array()
 var _winds := PackedVector3Array()
+## The features split for speed: cloud puffs, which a map can have dozens of,
+## each with where it is at tick 0, its drift, and how near a point must come
+## for it to matter at all (squared, m^2; a ball round its box, so nothing
+## nearer is missed); and every other feature.
+var _others: Array = []
+var _puffs: Array = []
+var _puff_centres := PackedVector3Array()
+var _puff_drifts := PackedVector3Array()
+var _puff_reach := PackedFloat64Array()
+var _puff_sight := PackedFloat64Array()
 
 
 ## Layers: an Array of {"altitude": metres, "wind": [x, y, z] in m/s}.
@@ -64,6 +75,23 @@ func configure_weather(weather: Dictionary, types: Dictionary = {}) -> void:
 		assert(KINDS.has(kind) and kinds.has(kind), "No weather kind '%s'" % kind)
 		var type: Dictionary = kinds[kind]
 		features.append(KINDS[kind].new().configure(data, type, _steering_wind(data, type), features.size()))
+	_others = []
+	_puffs = []
+	_puff_centres = PackedVector3Array()
+	_puff_drifts = PackedVector3Array()
+	_puff_reach = PackedFloat64Array()
+	_puff_sight = PackedFloat64Array()
+	for feature in features:
+		if feature.get_script() == CloudPuff:
+			_puffs.append(feature)
+			_puff_centres.append(feature.centre)
+			_puff_drifts.append(feature.drift)
+			var reach: float = (feature.half + Vector3.ONE * feature.edge).length()
+			_puff_reach.append(reach * reach)
+			var widest: float = maxf(feature.half.x, maxf(feature.half.y, feature.half.z))
+			_puff_sight.append(widest * widest)
+		else:
+			_others.append(feature)
 
 
 func is_calm() -> bool:
@@ -73,8 +101,12 @@ func is_calm() -> bool:
 ## The air's velocity at a point, in m/s: the wind, and any drafts and gusts.
 func wind_at(position: Vector3, tick: int) -> Vector3:
 	var air: Vector3 = layered_wind(position.y)
-	for feature in features:
+	for feature in _others:
 		air += feature.air_at(position, tick, turbulence)
+	var t: float = tick * SimConstants.DT
+	for k in _puffs.size():
+		if (position - _puff_centres[k] - _puff_drifts[k] * t).length_squared() < _puff_reach[k]:
+			air += _puffs[k].air_at(position, tick, turbulence)
 	return air
 
 
@@ -98,18 +130,27 @@ func layered_wind(altitude: float) -> Vector3:
 ## How rough the air is at a point: the gusts' RMS speed, m/s. 0 in smooth air.
 func roughness_at(position: Vector3, tick: int) -> float:
 	var sum: float = 0.0
-	for feature in features:
+	for feature in _others:
 		var r: float = feature.roughness_at(position, tick)
 		sum += r * r
+	var t: float = tick * SimConstants.DT
+	for k in _puffs.size():
+		if (position - _puff_centres[k] - _puff_drifts[k] * t).length_squared() < _puff_reach[k]:
+			var r: float = _puffs[k].roughness_at(position, tick)
+			sum += r * r
 	return sqrt(sum)
 
 
 ## How far you can see from a point, m: the cloud's visibility inside cloud.
 func visibility_at(position: Vector3, tick: int) -> float:
 	var seen: float = clear_visibility
-	for feature in features:
+	for feature in _others:
 		if feature.inside_cloud(position, tick):
 			seen = minf(seen, feature.visibility)
+	var t: float = tick * SimConstants.DT
+	for k in _puffs.size():
+		if (position - _puff_centres[k] - _puff_drifts[k] * t).length_squared() < _puff_sight[k] and _puffs[k].inside_cloud(position, tick):
+			seen = minf(seen, _puffs[k].visibility)
 	return seen
 
 
@@ -123,8 +164,18 @@ func sight(from: Vector3, to: Vector3, tick: int) -> float:
 ## How much of a sight line gets through the cloud on it alone.
 func cloud_sight(from: Vector3, to: Vector3, tick: int) -> float:
 	var depth: float = 0.0
-	for feature in features:
+	for feature in _others:
 		depth += feature.optical_depth(from, to, tick)
+	if not _puffs.is_empty():
+		var t: float = tick * SimConstants.DT
+		var line: Vector3 = to - from
+		var length_squared: float = maxf(line.length_squared(), 1e-9)
+		for k in _puffs.size():
+			# Only a puff the line comes within its widest half of.
+			var c: Vector3 = _puff_centres[k] + _puff_drifts[k] * t
+			var along: float = clampf((c - from).dot(line) / length_squared, 0.0, 1.0)
+			if (from + line * along - c).length_squared() < _puff_sight[k]:
+				depth += _puffs[k].optical_depth(from, to, tick)
 	return exp(-depth)
 
 
