@@ -2,8 +2,9 @@
 ## column's fight in sim/pilots/column.gd; the True Star's Front Line): each
 ## base sends its troops out in waves, wave after wave, and each
 ## side's troops get better as the war goes. Waves that meet set up and fight
-## it out with their gunners, and things finish: a winning wave drives into
-## the gap if it's fresh, or digs in on the ground it took if it's spent.
+## it out with their gunners, and things finish: a wave that sees the other
+## side break gets a lift and pursues it, and then drives into the gap if
+## it's fresh, or digs in on the ground it took if it's spent.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -16,11 +17,16 @@ const RoadDriver = preload("res://sim/pilots/road_driver.gd")
 const LevellessCommand = preload("res://tests/controls/levelless_command.gd")
 const EndlessFightColumn = preload("res://tests/controls/endless_fight_column.gd")
 const AlwaysSpentColumn = preload("res://tests/controls/always_spent_column.gd")
+const Hope = preload("res://sim/pilots/hope.gd")
+const HopeTest = preload("res://tests/front_line_hope_test.gd")
+const RunnerBlindHope = preload("res://tests/controls/runner_blind_hope.gd")
+const UnpursuingColumn = preload("res://tests/controls/unpursuing_column.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_bases_send_waves",
 	"test_waves_fight_it_out",
+	"test_winners_pursue",
 ]
 
 const WAVES_FILE: String = "res://data/ground/waves.json"
@@ -54,6 +60,17 @@ const WATCH_S: int = 30
 ## Driving on, the winner's lead must have gone at least this far along its
 ## road in the watch, m.
 const DRIVE_ON_M: float = 50.0
+## The pursuit: two waves set up this far apart, line to line, m; the first's
+## hope set this low; the other broken this long in, s, and the first watched
+## this long after. Pursuing, its foremost vehicle must have gone at least
+## PURSUE_LEAST_M on in the watch, and every living tank of it moved faster
+## than CHASING_M_S at once.
+const PURSUE_APART_M: float = 1200.0
+const PURSUE_HOPE: float = 0.1
+const BREAK_S: int = 20
+const PURSUE_WATCH_S: int = 60
+const PURSUE_LEAST_M: float = 450.0
+const CHASING_M_S: float = 8.0
 
 
 ## Bases send waves: both bases' commands on the Front Line map, the war
@@ -359,3 +376,81 @@ static func _lead_along(column: RefCounted) -> float:
 		if not column.vehicles[i].wrecked and not column.drivers[i].pulled_off:
 			best = maxf(best, column.drivers[i].along)
 	return best
+
+
+## Winners pursue (Kish, December 2026): two waves set up in their lines on
+## level ground 1.2 km apart, the first's hope down to 0.1 and its road
+## running on past the other's. 20 s in, the other breaks and runs. The
+## first's hope rises by rout_rise for each enemy vehicle its crews saw
+## running from it, and it pursues: within a minute of the break its whole
+## line chases at once, every living tank of it faster than 8 m/s together,
+## and its foremost vehicle at least 450 m on from where it stood. Controls: a
+## hope blind to the other side breaking, and a wave that never pursues, are
+## both caught.
+func test_winners_pursue() -> Dictionary:
+	var r: Dictionary = _pursuit(Hope, Column)
+	var blind: Dictionary = _pursuit(RunnerBlindHope, Column)
+	var stays: Dictionary = _pursuit(Hope, UnpursuingColumn)
+	var lifted := func(p: Dictionary) -> bool:
+		return p.runners >= 10 and absf(p.hope_after - p.hope_before - p.rise * p.runners) < 1e-9
+	var chased := func(p: Dictionary) -> bool:
+		return p.chased >= PURSUE_LEAST_M and p.all_chasing > 0
+	return {
+		"name": "Winners pursue",
+		"passed": lifted.call(r) and chased.call(r) and not lifted.call(blind) and not chased.call(stays),
+		"detail": "two waves set up 1.2 km apart, the second broken 20 s in: the first's crews saw %d of its vehicles running, and its hope rose from %.2f to %.2f (%.2f each); in %d s it chased %.0f m, every living tank of it faster than %.0f m/s at once for %.1f s; controls: a hope blind to the other side breaking stayed at %.2f, and a wave that never pursues went %.0f m bounding, never all moving at once, both caught" % [
+			r.runners, r.hope_before, r.hope_after, r.rise, PURSUE_WATCH_S, r.chased, CHASING_M_S, r.all_chasing / 120.0,
+			blind.hope_after, stays.chased],
+	}
+
+
+## One pursuit, from a hope script and a column script for the first wave.
+## Returns {"hope_before", "hope_after", "rise": rout_rise, "runners": enemy
+## vehicles its crews saw running, "chased": how far its foremost vehicle went
+## on from the break, m, "all_chasing": ticks every living tank of it moved
+## faster than CHASING_M_S}.
+static func _pursuit(hope_script: GDScript, column_script: GDScript) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(10.0)
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var sight_numbers: Dictionary = DataFiles.load_json(SIGHTS_FILE)
+	var hope_numbers: Dictionary = DataFiles.load_json(HOPE_FILE)
+	var held: Array = HopeTest._held_places(march)
+	var back: float = HopeTest.ROAD_BACK_M
+	var first: RefCounted = HopeTest._unit(world, march, sight_numbers, [[0.0, back], [0.0, -ROAD_M]], back, held[1], 0,
+			0, column_script, held[0])
+	var other: RefCounted = HopeTest._unit(world, march, sight_numbers,
+			[[0.0, -PURSUE_APART_M - back], [0.0, -PURSUE_APART_M]], back, held[1], 1, 0, Column, held[0])
+	first.column.give_hope(hope_numbers, 1, hope_script)
+	first.column.hope.hope = PURSUE_HOPE
+	other.column.give_hope(hope_numbers, 2)
+	var drives: Array = []
+	drives.resize(world.vehicles.size())
+	var out: Dictionary = {"hope_before": 0.0, "hope_after": 0.0, "rise": float(hope_numbers.rout_rise), "runners": 0,
+		"chased": 0.0, "all_chasing": 0}
+	var from: float = 0.0
+	for tick in (BREAK_S + PURSUE_WATCH_S) * 120:
+		for unit in [first, other]:
+			unit.column.look(world)
+		if tick == BREAK_S * 120:
+			other.column._run_home()
+			out.hope_before = first.column.hope.hope
+			from = first.column._foremost_in_line()
+		for unit in [first, other]:
+			var controls: Array = unit.column.control()
+			for i in controls.size():
+				drives[unit.indices[i]] = controls[i]
+		world.step([], drives)
+		if tick > BREAK_S * 120:
+			var all: bool = true
+			for i in first.column.vehicles.size():
+				var vehicle: RefCounted = first.column.vehicles[i]
+				if first.column.roles[i] == Column.Role.TANK and not vehicle.wrecked and vehicle.speed <= CHASING_M_S:
+					all = false
+			if all:
+				out.all_chasing += 1
+	out.hope_after = first.column.hope.hope
+	out.runners = first.column.hope._seen_running.size()
+	out.chased = first.column._foremost_in_line() - from
+	return out
