@@ -20,6 +20,7 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var n: int = int(args[0]) if args.size() > 0 else 6
 	var watch_one: int = int(args[1]) if args.size() > 1 else -1
+	var verbose: bool = args.size() > 2 and args[2] == "verbose"
 	var lopsided: bool = n % 2 == 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4241 + 7919 * n
@@ -82,21 +83,23 @@ func _initialize() -> void:
 		if finish >= 0 and (tick - finish) % (30 * 120) == 0 and tick > finish:
 			var w: RefCounted = columns[winner]
 			var l: RefCounted = columns[1 - winner]
-			print("%.0f s after: winner dug in %s, broken %s, bounding %s, contact %.0f, %.1f s since engaged" % [
-				(tick - finish) / 120.0, w.dug_in, w.broken, w.bounding, w.contact, (w.ticks - w._last_engaged) / 120.0])
-			for i in w.vehicles.size():
+			print("%.0f s after: winner dug in %s, broken %s, bounding %s, pursuing %s (chased %.0f m), contact %.0f, %.1f s since engaged, %.1f s since a runner; loser has lost %d" % [
+				(tick - finish) / 120.0, w.dug_in, w.broken, w.bounding, w.pursuing,
+				w._foremost_in_line() - w._pursue_from if w.pursuing else 0.0, w.contact, (w.ticks - w._last_engaged) / 120.0,
+				(w.ticks - w._last_runner) / 120.0, l.vehicles.size() - WavesTest._alive(l)])
+			for i in (w.vehicles.size() if verbose else 0):
 				if w.vehicles[i].wrecked:
 					continue
 				for seen in w.sights[i].spotted():
 					if seen.kind == "vehicle" and seen.in_sight and w._fights_on(w.vehicles[i], seen):
 						print("   %s %d engaged by one at %s heading %s, %.0f m off" % [w.vehicles[i].id, i, str(seen.at),
 							str(seen.heading), w.vehicles[i].position.distance_to(seen.at)])
-			for i in l.vehicles.size():
+			for i in (l.vehicles.size() if verbose else 0):
 				var v: RefCounted = l.vehicles[i]
 				if not v.wrecked:
 					print("   loser's %s %d at (%.0f, %.0f) speed %.1f along %.0f pulled off %s" % [v.id, i, v.ground_x,
 						v.ground_z, v.speed, l.drivers[i].along, l.drivers[i].pulled_off])
-			if w.dug_in or w.broken or (tick - finish) > 300 * 120:
+			if w.dug_in or w.broken or not w.bounding or (tick - finish) > 400 * 120:
 				break
 		world.step([], drives)
 	quit()
