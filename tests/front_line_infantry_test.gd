@@ -60,6 +60,14 @@
 ## ground. Controls: a wave whose squads never get off, one whose squads run
 ## up two at a time and one whose line moves up without waiting for them are
 ## each caught.
+##
+## The hope counts men (hope.gd): in a wave of 20 vehicles and four squads of
+## ten, losing a squad's ten men drops its hope as much as losing a vehicle
+## (each man man_share of one); with its losses dropping no hope, it breaks on
+## its losses with its men counted (with 30 men gone, at the vehicle that
+## takes its losses past its break share of 20 vehicles and 40 men); and an
+## enemy squad its men see running lifts its hope by rout_rise, once.
+## Control: a hope blind to infantry (infantry_blind_hope.gd) is caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -78,6 +86,8 @@ const SquadLeader = preload("res://sim/pilots/squad_leader.gd")
 const RidingOnColumn = preload("res://tests/controls/riding_on_column.gd")
 const LockstepSquadsColumn = preload("res://tests/controls/lockstep_squads_column.gd")
 const ImpatientLineColumn = preload("res://tests/controls/impatient_line_column.gd")
+const Hope = preload("res://sim/pilots/hope.gd")
+const InfantryBlindHope = preload("res://tests/controls/infantry_blind_hope.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -86,6 +96,7 @@ const TESTS: Array[String] = [
 	"test_crews_see_men_only_close_in",
 	"test_anti_tank_weapons_hit_as_laid",
 	"test_squads_fight_on_foot",
+	"test_hope_counts_men",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -135,6 +146,10 @@ const ENEMY_AHEAD_M: float = 2500.0
 const BUNCHED_M: float = 25.0
 const MOVING_M_S: float = 0.3
 const AT_PLACE_M: float = SquadLeader.THERE_M + 0.5
+## The hope counts men: the hope numbers, and how many of its men a wave
+## loses before it loses vehicles one by one.
+const HOPE_FILE: String = "res://data/ground/hope.json"
+const MEN_FIRST: int = 30
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -677,6 +692,101 @@ func test_squads_fight_on_foot() -> Dictionary:
 			r.advances, r.advanced_early, r.both_moving, r.still_uncovered, stay.got_off, lockstep.both_moving,
 			impatient.advanced_early, "caught" if caught else "NOT CAUGHT"],
 	}
+
+
+## A wave with its platoon (platoon_wave) given a hope from a script, its
+## losses dropping its hope or not. Returns [the column, its hope numbers].
+static func _hoping_wave(script: GDScript, losses_drop: bool) -> Array:
+	var made: Array = platoon_wave(Column)
+	var column: RefCounted = made[1]
+	var numbers: Dictionary = DataFiles.load_json(HOPE_FILE)
+	if not losses_drop:
+		numbers.loss_drop = 0.0
+		numbers.fast_drop = 0.0
+	column.give_hope(numbers, 7, script)
+	return [column, numbers]
+
+
+static func _update(column: RefCounted, tick: int, looked: bool = false) -> bool:
+	return column.hope.update(tick, column._unit(), column.sights + column.squad_sights, looked)
+
+
+## What a hope from a script makes of the infantry: the drop from a squad's
+## ten men lost; how many vehicles lost, after MEN_FIRST men, broke it (its
+## losses dropping no hope); and the lift from an enemy squad seen running.
+static func _counts_men(script: GDScript) -> Dictionary:
+	var out: Dictionary = {}
+	# A squad wiped out, its ten men lost at once.
+	var made: Array = _hoping_wave(script, true)
+	var column: RefCounted = made[0]
+	out.loss_drop = float(made[1].loss_drop)
+	out.man_share = float(made[1].get("man_share", 0.0))
+	_update(column, 0)
+	var before: float = column.hope.hope
+	column.squads[0].lose(10.0)
+	_update(column, 1)
+	out.squad_drop = before - column.hope.hope
+	# Breaking on losses, men counted.
+	made = _hoping_wave(script, false)
+	column = made[0]
+	var hope: RefCounted = column.hope
+	out.break_share = hope.break_share
+	var left: int = MEN_FIRST
+	for squad in column.squads:
+		var gone: int = mini(left, squad.men)
+		squad.lose(float(gone))
+		left -= gone
+	var tick: int = 0
+	_update(column, tick)
+	out.broke_at = -1
+	for i in column.vehicles.size():
+		if hope.broken:
+			break
+		tick += 1
+		column.vehicles[i].take_hit(column.vehicles[i].structure + 1.0)
+		if _update(column, tick):
+			out.broke_at = i + 1
+	out.weight = float(column.vehicles.size()) + float(made[1].get("man_share", 0.0)) * 40.0
+	# An enemy squad seen running, looked at twice, its hope down to a half
+	# first (a full hope can't rise).
+	made = _hoping_wave(script, true)
+	column = made[0]
+	column.hope.hope = 0.5
+	_update(column, 0, true)
+	var calm: float = column.hope.hope
+	var eyes: RefCounted = column.squad_sights[0]
+	var from: Vector3 = column.squads[0].position
+	eyes.contacts = {"squad 99": {"kind": "squad", "in_sight": true, "spotted": true, "tick": 1,
+		"at": from + Vector3(0.0, 0.0, -300.0), "heading": Vector3(0.0, 0.0, -3.0)}}
+	_update(column, 24, true)
+	_update(column, 48, true)
+	out.lift = column.hope.hope - calm
+	out.rout_rise = float(made[1].rout_rise)
+	return out
+
+
+func test_hope_counts_men() -> Dictionary:
+	var r: Dictionary = _counts_men(Hope)
+	var c: Dictionary = _counts_men(InfantryBlindHope)
+	var should_break: int = ceili(r.break_share * r.weight - r.man_share * MEN_FIRST - 1e-6)
+	var blind_break: int = ceili(r.break_share * 20.0 - 1e-6)
+	var passed: bool = absf(r.squad_drop - r.loss_drop) < 1e-9 and r.broke_at == should_break \
+			and absf(r.lift - r.rout_rise) < 1e-9
+	var caught: bool = c.squad_drop < 1e-9 and c.broke_at != should_break and absf(c.lift) < 1e-9
+	return {
+		"name": "The hope counts men",
+		"passed": passed and caught,
+		"detail": "a wave of 20 vehicles and 40 men lost a squad's ten men and its hope dropped %.3f (a vehicle's %.3f); with %d men gone it broke on its losses at its %d%s vehicle lost (its break share %.3f of %.1f, so the %d%s; men uncounted, the %d%s); an enemy squad seen running lifted it %.3f, once (rout_rise %.3f); control: a hope blind to infantry dropped %.3f for the squad, broke at its %d%s vehicle and was lifted %.3f, %s" % [
+			r.squad_drop, r.loss_drop, MEN_FIRST, r.broke_at, _th(r.broke_at), r.break_share, r.weight, should_break,
+			_th(should_break), blind_break, _th(blind_break), r.lift, r.rout_rise, c.squad_drop, c.broke_at,
+			_th(c.broke_at), c.lift, "caught" if caught else "NOT CAUGHT"],
+	}
+
+
+static func _th(n: int) -> String:
+	if n % 100 >= 11 and n % 100 <= 13:
+		return "th"
+	return ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][n % 10]
 
 
 func test_squads_walk_and_ride_as_men_do() -> Dictionary:
