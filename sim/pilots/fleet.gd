@@ -478,9 +478,9 @@ func at_sea(road: int) -> int:
 
 ## Moves its landings on a tick, and hands back the waves that have come
 ## ashore since: each {"road", "level", "kinds": the vehicles that got
-## ashore, in marching order, "ashore": the line along the sand where they
-## come ashore, [x, z] points from the last to the lead}. Call once a tick,
-## before its controls.
+## ashore, in marching order, "wave_at": where in the wave each of them
+## marched, "ashore": the line along the sand where they come ashore, [x, z]
+## points from the last to the lead}. Call once a tick, before its controls.
 func come_ashore(world: RefCounted) -> Array:
 	var ashore: Array = []
 	for number in landings.size():
@@ -518,7 +518,7 @@ func come_ashore(world: RefCounted) -> Array:
 			craft_landing[c] = -1
 		if not kinds.is_empty() and not lanes.is_empty():
 			ashore.append({"road": landing.road, "level": landing.level, "kinds": kinds,
-				"ashore": ashore_line(lanes[lanes.size() - 1], lanes[0])})
+				"wave_at": _wave_at_ashore(landing), "ashore": ashore_line(lanes[lanes.size() - 1], lanes[0])})
 	for c in craft.size():
 		var ship: RefCounted = craft_ships[c]
 		if ship.wrecked:
@@ -539,6 +539,20 @@ func come_ashore(world: RefCounted) -> Array:
 				and Vector2(ship.ground_x, ship.ground_z).distance_to(berth) <= Helmsman.HOLD_M:
 			craft_doing[c] = Craft.WAITING
 	return ashore
+
+
+## Where in its wave each vehicle of a landing that got ashore marched, in
+## the order _loads_ashore gives them.
+func _wave_at_ashore(landing: Dictionary) -> Array:
+	var at: Array = []
+	var start: int = 0
+	for j in landing.craft.size():
+		var count: int = landing.loads[j].size()
+		if landing.beached[j]:
+			for n in count:
+				at.append(start + n)
+		start += count
+	return at
 
 
 ## The vehicles of a landing that got ashore: the loads of its craft that
