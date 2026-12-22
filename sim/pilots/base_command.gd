@@ -348,29 +348,44 @@ func _gather_home(r: int) -> Array:
 	return [vehicles_home, squads_home]
 
 
-## A wave holding a spot it fell back to (column.gd's holding_spot) joins its
-## side's next wave down the same road once that wave, on the march, comes
-## within join_m (columns.json) of its line: from there the two are one wave,
-## for no tickets, the arriving wave's vehicles first in each part of the
-## marching order (scouts, the main body, the convoy) and then the held
-## wave's, with every squad of both. The new wave goes on at the arriving
-## wave's level, once its squads on foot are aboard.
+## A wave holding a spot it fell back to (column.gd's holding_spot), or still
+## pulling back to it or home in order, joins its side's next wave down the
+## same road once that wave, on the march, comes within join_m (columns.json)
+## of its line (pulling back, of its rearmost living vehicle): from there the
+## two are one wave, for no tickets, the arriving wave's vehicles first in
+## each part of the marching order (scouts, the main body, the convoy) and
+## then the other's, with every squad of both. The new wave goes on at the
+## arriving wave's level, once its squads on foot are aboard.
 func _join_where_they_meet(world: RefCounted) -> void:
 	var join: float = float(march.get("join_m", -1.0))
 	if join < 0.0:
 		return
 	for h in columns.size():
 		var held: RefCounted = columns[h]
-		if not held.holding_spot or held.broken or held.pulling_back:
+		if held.broken or not (held.holding_spot or held.pulling_back):
+			continue
+		var meet: float = held.line_at if held.holding_spot else _rearmost(held)
+		if meet == INF:
 			continue
 		for c in range(h + 1, columns.size()):
 			var next: RefCounted = columns[c]
 			if route_of[c] != route_of[h] or next.broken or next.pulling_back or next.holding_spot \
 					or next.bounding or next.dug_in:
 				continue
-			if _foremost(next) >= held.line_at - join:
+			if _foremost(next) >= meet - join:
 				_merge(world, h, c)
 				return
+
+
+## How far along its route the rearmost living vehicle of a wave is, wherever
+## it's heading, m; INF with none.
+static func _rearmost(column: RefCounted) -> float:
+	var rear: float = INF
+	for i in column.vehicles.size():
+		var vehicle: RefCounted = column.vehicles[i]
+		if not vehicle.wrecked and not column.handed.has(vehicle):
+			rear = minf(rear, column._line.nearest_along(Vector2(vehicle.ground_x, vehicle.ground_z)))
+	return rear
 
 
 ## How far along its route the foremost living vehicle of a wave on its route
