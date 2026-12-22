@@ -202,6 +202,24 @@ var chase_fov_deg: float = 55.0
 ## size and in the place on screen it had with the 75° lens 22 m back.
 var chase_offset := Vector3(0.0, 5.9, 32.4)
 var chase_look_down_deg: float = 4.9
+## The camera answers speed. The lens widens as the jet goes faster, from
+## chase_fov_deg at speed_fov_from_kmh to speed_fov_deg more at
+## speed_fov_top_kmh, easing in over about half a second. Lighting the
+## afterburner kicks the camera back burner_push_m and widens the lens a
+## few degrees more for a moment, with a shake; and near top speed the view
+## buzzes faintly.
+var speed_fov_from_kmh: float = 700.0
+var speed_fov_top_kmh: float = 2400.0
+var speed_fov_deg: float = 14.0
+var burner_push_m: float = 5.0
+var burner_push_s: float = 1.2
+var burner_widen_deg: float = 4.0
+var burner_shake_deg: float = 0.6
+var speed_shake_deg: float = 0.12
+var _speed_fov: float = 0.0
+var _burner_kick: float = 0.0
+var _was_burning: bool = false
+var _shake_time: float = 0.0
 ## How quickly the chase camera follows the jet's turns, s: it closes about
 ## two-thirds of the gap in this time, so the jet visibly rolls and pitches on
 ## screen before the camera swings round after it. Roll follows faster than
@@ -1398,6 +1416,7 @@ func _update_pilot() -> void:
 ## pose is already interpolated between ticks, so it moves smoothly.
 func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: float) -> void:
 	var target: Quaternion = _chase_target(rotation_now)
+	var snapping: bool = _chase_snap
 	if _chase_snap:
 		_chase_rotation = target
 		_chase_snap = false
@@ -1414,10 +1433,28 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: floa
 		var step := Vector3(turn.x * follow, turn.y * follow, turn.z * (1.0 - exp(-delta / chase_roll_lag_s)))
 		if step.length_squared() > 1e-12:
 			_chase_rotation = (_chase_rotation * Quaternion(step.normalized(), step.length())).normalized()
-	_camera.fov = chase_fov_deg
-	_camera.position = position_now + _chase_rotation * chase_offset
+	var jet: RefCounted = world.jets[0]
+	var kmh: float = jet.velocity.length() * 3.6
+	var wanted_fov: float = speed_fov_deg * smoothstep(speed_fov_from_kmh, speed_fov_top_kmh, kmh)
+	_speed_fov = wanted_fov if snapping else lerpf(_speed_fov, wanted_fov, 1.0 - exp(-delta / 0.5))
+	var burning: bool = jet.afterburner > 0.05 and not (jet.crashed or jet.killed)
+	if burning and not _was_burning:
+		_burner_kick = 1.0
+	_was_burning = burning
+	_burner_kick = maxf(_burner_kick - delta / burner_push_s, 0.0)
+	var kick: float = _burner_kick * _burner_kick
+	_camera.fov = chase_fov_deg + _speed_fov + burner_widen_deg * kick
+	_camera.position = position_now + _chase_rotation * (chase_offset + Vector3(0.0, 0.0, burner_push_m * kick))
 	var down: float = deg_to_rad(chase_look_down_deg)
 	_camera.look_at(_camera.position + _chase_rotation * Vector3(0.0, -sin(down), -cos(down)), _chase_rotation * Vector3.UP)
+	# The shake: smooth wobbles, a burst as the burner lights and a faint
+	# steady buzz near top speed.
+	_shake_time += delta
+	var shake: float = deg_to_rad(burner_shake_deg * kick + speed_shake_deg * smoothstep(1500.0, speed_fov_top_kmh, kmh))
+	if shake > 0.0:
+		var t: float = _shake_time
+		_camera.rotate_object_local(Vector3.RIGHT, shake * (0.6 * sin(t * 37.0) + 0.4 * sin(t * 23.0 + 1.3)))
+		_camera.rotate_object_local(Vector3.UP, shake * (0.6 * sin(t * 31.0 + 0.7) + 0.4 * sin(t * 19.0 + 2.1)))
 
 
 ## Specks in the air rushing past the camera at the jet's airspeed, while
