@@ -228,7 +228,7 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 
 ## Waves fight it out: in 8 meetings of two waves marching at each other
 ## on a level road, both with their gunners, every meeting finished: one side
-## broke or was wiped out, inside 12 minutes. Then the winner, once none of
+## pulled back, broke or was wiped out, inside 12 minutes. Then the winner, once none of
 ## its crews had had the enemy close for its 30 s, dug in where it stood if
 ## it was spent (lost a fifth or more, or its hope down to half) and drove on
 ## into the gap along its road if not, both happening. Controls: a wave whose
@@ -341,22 +341,23 @@ static func _meeting(n: int, script: GDScript) -> Dictionary:
 				set_at[c] = tick
 		if m.finish_s < 0.0:
 			for c in 2:
-				if columns[c].broken or _alive(columns[c]) == 0:
+				if columns[c].broken or columns[c].pulling_back or _alive(columns[c]) == 0:
 					m.finish_s = tick / 120.0
 					var other: int = 1 - c
-					if not columns[other].broken and _alive(columns[other]) > 0:
+					if not columns[other].broken and not columns[other].pulling_back and _alive(columns[other]) > 0:
 						m.winner = other
 					break
 		elif m.winner >= 0 and decided < 0:
 			var w: RefCounted = columns[m.winner]
 			var dug: bool = w.dug_in and not was_dug[m.winner]
-			var drove: bool = was_contact[m.winner] < INF and w.contact == INF and not w.dug_in and not w.broken
+			var drove: bool = was_contact[m.winner] < INF and w.contact == INF and not w.dug_in and not w.broken \
+					and not w.pulling_back
 			if dug or drove:
 				m.spent = _spent(w)
 				m.outcome = "dug in" if dug else "drove on"
 				decided = tick
 				from_along = _lead_along(w)
-			elif w.broken:
+			elif w.broken or w.pulling_back:
 				m.outcome = "none"
 				decided = tick
 		world.step([], drives)
