@@ -6,10 +6,14 @@
 ##
 ## The fights are scripted, as the gate says; everything else in them is the
 ## sim. A wave (columns.json) holds the end of its road on open ground,
-## facing north. In an even fight another wave holds the end of its own
-## road 1.8 to 2.4 km away, facing it. In an overwhelming fight two
-## waves come on at it along two roads from 3 km out, marching as
-## columns do and bounding near contact, and a battery of six guns off the
+## facing north, set up as a real unit holds ground (column.gd): its tanks in
+## their line across the road in pairs side by side, its anti-air vehicles
+## behind them, its scouts out on its flanks and its convoy on the road
+## behind, every one of them taking cover where it stands. In an even fight
+## another wave holds the end of its own road 1.8 to 2.4 km away, facing it,
+## set up the same. In an overwhelming fight two waves come on at it along
+## two roads either side of its own from 3 km out, marching as columns do and
+## setting up in their lines near contact, and a battery of six guns off the
 ## map (its shells carry no shooter) shells it wherever their crews see it.
 ## Every wave is a column with its hope. Each tank whose column is still
 ## fighting fires at the nearest live enemy vehicle its own crew has spotted
@@ -27,9 +31,9 @@
 ## any, more after their breaks than before, and in most of them, more after
 ## its own break than before it. Controls: a unit that breaks on its losses
 ## alone, deaf and blind (overwhelming fire then breaks it no sooner than an
-## even fight), and one without the 30 to 40 percent break (it fights on past
-## 40 percent, and breaking that late, loses most of its losses before it
-## breaks) are both caught.
+## even fight, and breaking that late it loses most of its losses before it
+## breaks), and a wave whose hope never runs out, without the 30 to 40
+## percent break (it fights on past 40 percent), are both caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -38,7 +42,7 @@ const DataFiles = preload("res://sim/data_files.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const LossesOnlyHope = preload("res://tests/controls/losses_only_hope.gd")
-const CaplessHope = preload("res://tests/controls/capless_hope.gd")
+const EndlessHope = preload("res://tests/controls/endless_hope.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -58,9 +62,10 @@ const CONTROL_FIGHTS: int = 20
 const APART_LEAST_M: float = 1800.0
 const APART_MOST_M: float = 2400.0
 ## Overwhelming: the two waves coming on march along roads this far to
-## each side of the holder's, their leads starting this far out, their roads
-## ending this far short of it.
-const COMING_OFF_M: float = 250.0
+## each side of the holder's (far enough apart that their lines don't
+## overlap), their leads starting this far out, their roads ending this far
+## short of it.
+const COMING_OFF_M: float = 450.0
 const COMING_FROM_M: float = 3000.0
 const COMING_SHORT_M: float = 300.0
 ## The battery: its guns, their reload, s, and their spread, m, one standard
@@ -70,11 +75,12 @@ const BATTERY_RELOAD_S: float = 8.0
 const BATTERY_SPREAD_M: float = 30.0
 ## A tank's spread, one standard deviation each way, as a share of the range.
 const SPREAD_SHARE: float = 0.001
-## A holding wave's places, m back from the end of its road, in marching
-## order: its fighting vehicles HOLD_GAP_M apart, and its convoy from
-## HOLD_CONVOY_M behind the last of them, its trucks HOLD_TRUCK_GAP_M apart.
-## A marching wave keeps its march gaps (_march_back).
-const HOLD_GAP_M: float = 25.0
+## A holding wave's places: its main body in its line (Column.line_places)
+## on open ground with HOLD_ROOM_M either side, its scouts on its flanks a
+## tank's spread beyond its outermost tanks, and its convoy on the road from
+## HOLD_CONVOY_M behind the line, its trucks HOLD_TRUCK_GAP_M apart. A
+## marching wave keeps its march gaps (_march_back).
+const HOLD_ROOM_M: float = 10000.0
 const HOLD_CONVOY_M: float = 150.0
 const HOLD_TRUCK_GAP_M: float = 30.0
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
@@ -124,18 +130,19 @@ class _Gun:
 func test_units_break_on_hope() -> Dictionary:
 	var r: Dictionary = _fights(FIGHTS, Hope, Column)
 	var deaf: Dictionary = _fights(CONTROL_FIGHTS, LossesOnlyHope, Column)
-	var capless: Dictionary = _fights(CONTROL_FIGHTS, CaplessHope, Column)
-	var passed: bool = _holds(r) and not _breaks_sooner(deaf) and capless.fought_on > 0 and not _dies_after(capless)
+	var endless: Dictionary = _fights(CONTROL_FIGHTS, EndlessHope, Column)
+	var passed: bool = _holds(r) and not _breaks_sooner(deaf) and not _dies_after(deaf) and endless.fought_on > 0
 	return {
 		"name": "Breaking on hope",
 		"passed": passed,
 		"detail": ("%d scripted fights (%.0f s of fighting): facing overwhelming fire, %d of %d units broke, at %.1f percent losses on average (as few as %.0f); holding an even fight, %d units broke in %d of %d fights, at %.1f percent (%.0f to %.0f): %.2f of it, under %.2f; "
 				+ "%d units fought on past 40 percent lost (most lost at a break %.0f percent); of the %d broken units that lost any, %d lost more after their break than before, and %d of their %d losses came after; "
-				+ "controls: breaking on losses alone, %d of %d units facing overwhelming fire broke, at %.2f of an even fight's losses; without the 30 to 40 percent break, %d units fought on past 40 percent, and of its %d broken units that lost any, %d lost more after than before and %d of %d losses came after; both caught") % [
+				+ "controls: breaking on losses alone, %d of %d units facing overwhelming fire broke, at %.2f of an even fight's losses, and of its %d broken units that lost any, %d lost more after than before and %d of %d losses came after; a wave whose hope never runs out, without the 30 to 40 percent break, %d units fought on past 40 percent; %s") % [
 			r.fights, r.seconds, r.over_broke, r.over_units, 100.0 * r.over_share, 100.0 * r.over_least,
 			r.even_broke, r.even_broke_fights, r.even_fights, 100.0 * r.even_share, 100.0 * r.even_least, 100.0 * r.even_most,
 			r.ratio, UNDER_SHARE, r.fought_on, 100.0 * r.most_at_break, r.after_units, r.after_more, r.after_losses, r.losses,
-			deaf.over_broke, deaf.over_units, deaf.ratio, capless.fought_on, capless.after_units, capless.after_more, capless.after_losses, capless.losses],
+			deaf.over_broke, deaf.over_units, deaf.ratio, deaf.after_units, deaf.after_more, deaf.after_losses, deaf.losses,
+			endless.fought_on, "both caught" if not _breaks_sooner(deaf) and not _dies_after(deaf) and endless.fought_on > 0 else "NOT both caught"],
 	}
 
 
@@ -230,13 +237,13 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	var sight_numbers: Dictionary = DataFiles.load_json(SIGHTS_FILE)
 	var hope_numbers: Dictionary = DataFiles.load_json(HOPE_FILE)
 	var units: Array = []
-	var hold_back: Array = _hold_back(march)
-	units.append(_unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M, hold_back, 0,
-			Role.HOLDS, column_script))
+	var held: Array = _held_places(march)
+	units.append(_unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M, held[1], 0,
+			Role.HOLDS, column_script, held[0]))
 	if even:
 		var apart: float = rng.randf_range(APART_LEAST_M, APART_MOST_M)
 		units.append(_unit(world, march, sight_numbers, [[0.0, -apart - ROAD_BACK_M], [0.0, -apart]], ROAD_BACK_M,
-				hold_back, 1, Role.HOLDS_EVEN, column_script))
+				held[1], 1, Role.HOLDS_EVEN, column_script, held[0]))
 	else:
 		for x in [-COMING_OFF_M, COMING_OFF_M]:
 			units.append(_unit(world, march, sight_numbers, [[x, -COMING_FROM_M - ROAD_BACK_M], [x, -COMING_SHORT_M]],
@@ -301,20 +308,33 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	return {"seconds": tick / 120.0, "units": out_units}
 
 
-## A holding wave's places, m back from the end of its road, in marching
-## order.
-static func _hold_back(march: Dictionary) -> Array:
-	var out: Array = []
-	var last_body: float = 0.0
+## A holding wave's places, in marching order: [how far right of its road
+## each vehicle stands (left if less than zero), how far back of the end of
+## its road], its main body in its line, its scouts on its flanks and its
+## convoy on the road behind.
+static func _held_places(march: Dictionary) -> Array:
+	var places: Array = Column.line_places(march.wave, march, HOLD_ROOM_M, HOLD_ROOM_M)
+	var widest: float = 0.0
+	for place in places:
+		if place != null:
+			widest = maxf(widest, absf(place[0]))
+	var lanes: Array = []
+	var backs: Array = []
 	var trucks: int = 0
+	var scouts: int = 0
 	for i in march.wave.size():
-		if march.wave[i] == "supply_truck":
-			out.append(last_body + HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks)
-			trucks += 1
+		if places[i] != null:
+			lanes.append(places[i][0])
+			backs.append(places[i][1])
+		elif Column.ROLES[march.wave[i]] == Column.Role.SCOUT:
+			lanes.append((widest + float(march.spread_m)) * (1.0 if scouts % 2 == 0 else -1.0))
+			backs.append(0.0)
+			scouts += 1
 		else:
-			last_body = HOLD_GAP_M * i
-			out.append(last_body)
-	return out
+			lanes.append(0.0)
+			backs.append(HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks)
+			trucks += 1
+	return [lanes, backs]
 
 
 ## A marching wave's places, m back from its lead, in marching order: the
@@ -335,24 +355,31 @@ static func _march_back(march: Dictionary) -> Array:
 
 ## A wave on a straight road from points[0] to points[1], on a side, its
 ## lead `lead_at` m along it and the rest `back` m behind it in marching
-## order, formed into a column (from a script) with its crews' sights.
+## order, formed into a column (from a script) with its crews' sights. Given
+## each one's place to the right of the road (`lanes`, left if less than
+## zero), it stands there set up for its fight (Column.set_up_in_place).
 static func _unit(world: RefCounted, march: Dictionary, sight_numbers: Dictionary, points: Array, lead_at: float,
-		back: Array, side: int, role: int, column_script: GDScript) -> _Unit:
+		back: Array, side: int, role: int, column_script: GDScript, lanes: Array = []) -> _Unit:
 	var start := Vector2(float(points[0][0]), float(points[0][1]))
 	var end := Vector2(float(points[1][0]), float(points[1][1]))
 	var way: Vector2 = (end - start).normalized()
 	var heading: float = atan2(way.x, -way.y)
+	var right := Vector2(cos(heading), sin(heading))
 	var lead: Vector2 = start + way * minf(lead_at, start.distance_to(end))
 	var unit := _Unit.new()
 	unit.role = role
 	var members: Array = []
 	for i in march.wave.size():
 		var at: Vector2 = lead - way * float(back[i])
+		if not lanes.is_empty():
+			at += right * float(lanes[i])
 		var k: int = world.add_vehicle(march.wave[i], at.x, at.y, heading, side)
 		unit.indices.append(k)
 		members.append(world.vehicles[k])
 	unit.column = column_script.new()
 	unit.column.form(members, points, march, sight_numbers, side)
+	if not lanes.is_empty():
+		unit.column.set_up_in_place()
 	return unit
 
 
