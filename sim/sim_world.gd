@@ -38,6 +38,11 @@ const SHIPS_FILE: String = "res://data/naval/ships.json"
 const Ship = preload("res://sim/bodies/ship.gd")
 const SITES_FILE: String = "res://data/ground/sites.json"
 const Site = preload("res://sim/bodies/site.gd")
+const SQUADS_FILE: String = "res://data/ground/squads.json"
+const Squad = preload("res://sim/bodies/squad.gd")
+## A squad's shells carry a launcher number at or below this (squad_launcher),
+## clear of every vehicle's.
+const SQUAD_LAUNCHERS: int = -1000002
 ## Shells' spread is drawn from their id with this added, so no shell spreads
 ## like the round or rocket with the same id.
 const SHELL_SPREAD_SALT: int = 1 << 29
@@ -86,6 +91,10 @@ var vehicles: Array = []
 ## each jet's, set by the mission. Sights tell friend from foe by these.
 var vehicle_sides := PackedInt32Array()
 var jet_sides := PackedInt32Array()
+## Infantry squads (squad.gd), in the order they were added, each on its own
+## DriveInput, packed after every vehicle's; and each one's side.
+var squads: Array = []
+var squad_sides := PackedInt32Array()
 ## Solid ground: flat at sea level until a map's terrain is loaded.
 var terrain: RefCounted
 ## Runways and the carrier: none until a map's structures are loaded.
@@ -102,6 +111,7 @@ var _bomb_blast_catalog: Dictionary = {}
 var _rocket_catalog: Dictionary = {}
 var _truck_catalog: Dictionary = {}
 var _vehicle_catalog: Dictionary = {}
+var _squad_catalog: Dictionary = {}
 var _gunnery_catalog: Dictionary = {}
 var _cover_numbers: Dictionary = {}
 var _resupply_numbers: Dictionary = {}
@@ -241,6 +251,33 @@ func add_vehicle(kind: String, x: float, z: float, heading: float, side: int = -
 	return vehicles.size() - 1
 
 
+## Adds an infantry squad of a kind (res://data/ground/squads.json) on foot
+## at a point, facing a heading, on a side. A kind with an anti-tank weapon
+## (gunnery.json) carries it, as a vehicle carries its gun. Returns its place
+## in squads.
+func add_squad(kind: String, x: float, z: float, heading: float, side: int = -1) -> int:
+	if _squad_catalog.is_empty():
+		_squad_catalog = DataFiles.load_json(SQUADS_FILE)
+	assert(_squad_catalog.has(kind), "No squad '%s' in %s" % [kind, SQUADS_FILE])
+	var squad: RefCounted = Squad.new().configure(kind, _squad_catalog[kind], _squad_catalog)
+	squad.place(self, x, z, heading)
+	if _gunnery_catalog.is_empty():
+		_gunnery_catalog = DataFiles.load_json(GUNNERY_FILE)
+	if _gunnery_catalog.has(kind):
+		var gun: Dictionary = _gunnery_catalog[kind]
+		squad.arm(gun, shell_type_index(gun.shell))
+	squads.append(squad)
+	squad_sides.append(side)
+	_flat_inputs.resize(input_width())
+	return squads.size() - 1
+
+
+## Puts squad k on a vehicle (its place in vehicles), at a seat in the
+## vehicle's own axes from its base: it rides there until it gets off.
+func squad_ride(k: int, vehicle_index: int, seat: Vector3) -> void:
+	squads[k].ride(self, vehicle_index, seat)
+
+
 ## Adds a ship of a kind (res://data/naval/ships.json) on the water at a point,
 ## facing a heading, on a side. A ship is a vehicle that sails (ship.gd): it's
 ## in vehicles, takes its controls as they do, and is struck, seen and hit as
@@ -309,6 +346,12 @@ func vehicle_gun_type_index(kind: String, numbers: Dictionary) -> int:
 ## Where a vehicle's DriveInput starts in the packed inputs.
 func vehicle_input_offset(index: int) -> int:
 	return jets.size() * SimInput.FIELDS + index * DriveInput.FIELDS
+
+
+## Where a squad's DriveInput starts in the packed inputs: after every
+## vehicle's.
+func squad_input_offset(index: int) -> int:
+	return jets.size() * SimInput.FIELDS + (vehicles.size() + index) * DriveInput.FIELDS
 
 
 ## Lets a bomb fall. Jets drop theirs through the store button; this is where
@@ -384,14 +427,14 @@ func drop_chaff(from_jet: int) -> void:
 
 
 func input_width() -> int:
-	return jets.size() * SimInput.FIELDS + vehicles.size() * DriveInput.FIELDS
+	return jets.size() * SimInput.FIELDS + (vehicles.size() + squads.size()) * DriveInput.FIELDS
 
 
-## Steps one tick from live inputs: an Array with one SimInput per jet, and
-## one DriveInput per vehicle. Inputs are packed to 32-bit floats first, so a
-## live flight and its replay match exactly. Returns the packed inputs that
-## were applied.
-func step(inputs: Array, drives: Array = []) -> PackedFloat32Array:
+## Steps one tick from live inputs: an Array with one SimInput per jet, one
+## DriveInput per vehicle, and one per squad. Inputs are packed to 32-bit
+## floats first, so a live flight and its replay match exactly. Returns the
+## packed inputs that were applied.
+func step(inputs: Array, drives: Array = [], squad_drives: Array = []) -> PackedFloat32Array:
 	for i in jets.size():
 		var offset: int = i * SimInput.FIELDS
 		if i < inputs.size() and inputs[i] != null:
@@ -403,6 +446,13 @@ func step(inputs: Array, drives: Array = []) -> PackedFloat32Array:
 		var offset: int = vehicle_input_offset(k)
 		if k < drives.size() and drives[k] != null:
 			drives[k].write_to(_flat_inputs, offset)
+		else:
+			for f in DriveInput.FIELDS:
+				_flat_inputs[offset + f] = 0.0
+	for k in squads.size():
+		var offset: int = squad_input_offset(k)
+		if k < squad_drives.size() and squad_drives[k] != null:
+			squad_drives[k].write_to(_flat_inputs, offset)
 		else:
 			for f in DriveInput.FIELDS:
 				_flat_inputs[offset + f] = 0.0
@@ -464,6 +514,10 @@ func step_flat(flat: PackedFloat32Array) -> void:
 			jet.crash(from.lerp(jet.position, hit), from_orientation.slerp(jet.orientation, hit))
 	for k in vehicles.size():
 		vehicles[k].drive(flat, vehicle_input_offset(k), SimConstants.DT, self)
+	# Squads after the vehicles, so their riders sit where the vehicles ended
+	# the tick.
+	for k in squads.size():
+		squads[k].drive(flat, squad_input_offset(k), SimConstants.DT, self)
 	_step_missiles()
 	# Missiles fired this tick leave the rail where their jets ended the tick,
 	# and fly from the next.
@@ -507,6 +561,11 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		if vehicle.shells_to_fire > 0 and not vehicle.wrecked:
 			_fire_shell(k, vehicle)
 		vehicle.shells_to_fire = 0
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		if squad.shells_to_fire > 0 and not squad.wrecked:
+			_fire_shell(-1, squad, squad_launcher(k))
+		squad.shells_to_fire = 0
 	# Stores let go this tick leave their pylons where their jets ended the
 	# tick, and fall from the next.
 	for i in jets.size():
@@ -536,12 +595,20 @@ static func vehicle_launcher(index: int) -> int:
 	return -2 - index
 
 
-## A shell out of a vehicle's gun: from its muzzle, along the gun line turned
-## by the gun's spread, at its muzzle velocity plus the vehicle's.
-func _fire_shell(index: int, vehicle: RefCounted) -> void:
+## The launcher number a squad's shells carry: at or below SQUAD_LAUNCHERS,
+## so no jet's or vehicle's matches it.
+static func squad_launcher(index: int) -> int:
+	return SQUAD_LAUNCHERS - index
+
+
+## A shell out of a vehicle's gun, or a squad's weapon (`launcher` given):
+## from its muzzle, along the gun line turned by the gun's spread, at its
+## muzzle velocity plus the vehicle's or the squad's own.
+func _fire_shell(index: int, vehicle: RefCounted, launcher: int = 0) -> void:
 	var off: Vector2 = GunType.spread(next_bomb_id + SHELL_SPREAD_SALT, float(vehicle.gun.dispersion_mrad) * 0.001)
 	var line: Vector3 = _turned(vehicle.gun_line(), off)
-	drop_bomb(vehicle.shell_type, vehicle_launcher(index), vehicle.muzzle(), vehicle.velocity() + line * float(vehicle.gun.muzzle_m_s))
+	drop_bomb(vehicle.shell_type, vehicle_launcher(index) if launcher == 0 else launcher, vehicle.muzzle(),
+			vehicle.velocity() + line * float(vehicle.gun.muzzle_m_s))
 
 
 ## A round out of a vehicle's gun: from its muzzle, a barrel's width to the
@@ -844,10 +911,34 @@ func _resupply() -> void:
 
 
 ## A bomb burst's damage (bomb_blast.gd): {"trucks": {index: damage},
-## "vehicles": {index: damage}, "jets": {index: damage per part}}. Tests swap
-## in controls here.
+## "vehicles": {index: damage}, "jets": {index: damage per part}, "squads":
+## {index: men killed}}. Tests swap in controls here.
 func _bomb_blast(bomb: RefCounted, end: Dictionary) -> Dictionary:
-	return BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
+	var damage: Dictionary = BombBlast.burst(self, bomb, end, _jet_from, _jet_from_orientation)
+	damage["squads"] = _squad_casualties(bomb, end.at)
+	return damage
+
+
+## The men a burst kills: each squad (but the one that fired it) loses the
+## share of its men within the blast's reach against men (squad.gd).
+## Returns {index: men killed}.
+func _squad_casualties(bomb: RefCounted, at: Vector3) -> Dictionary:
+	var killed: Dictionary = {}
+	var reach: float = bomb.type.men_reach
+	if reach <= 0.0:
+		return killed
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		if squad.wrecked or bomb.launcher == squad_launcher(k):
+			continue
+		# Quick check: is the burst anywhere near its men?
+		var near: float = reach + squad.spread
+		if at.distance_squared_to(squad.position) > near * near:
+			continue
+		var gone: int = squad.lose(squad.casualties(at, reach))
+		if gone > 0:
+			killed[k] = gone
+	return killed
 
 
 ## How much light a line from a to b keeps through what's on it: the
@@ -868,7 +959,7 @@ func _first_hit(p0: Vector3, p1: Vector3, clearance: float) -> float:
 ## The whole world's state as one array: the tick, every jet in order, every
 ## missile in flight, the rounds, the flares and chaff, every bomb falling,
 ## every rocket flying, then every truck, then every vehicle, then the craters,
-## then the burning wrecks' smoke.
+## then the burning wrecks' smoke, then every squad.
 func snapshot() -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.append(float(tick))
@@ -915,6 +1006,8 @@ func snapshot() -> PackedFloat64Array:
 		vehicle.write_state(out)
 	structures.craters.write_state(out)
 	wind.smoke.write_state(out)
+	for squad in squads:
+		squad.write_state(out)
 	return out
 
 
@@ -989,6 +1082,8 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = vehicle.read_state(state, offset)
 	offset = structures.craters.read_state(state, offset)
 	offset = wind.smoke.read_state(state, offset)
+	for squad in squads:
+		offset = squad.read_state(state, offset)
 	structures.wrecks.gather(vehicles)
 
 
