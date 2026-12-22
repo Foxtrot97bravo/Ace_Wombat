@@ -27,8 +27,8 @@ const MachCones = preload("res://game/feedback/mach_cones.gd")
 
 const FEEDBACK_FILE: String = "res://data/feedback/feedback.json"
 
-enum Kind { SNAP, BOOM, CLANG, RATTLE, BLAST }
-const KIND_NAMES: Array[String] = ["snap", "boom", "clang", "rattle", "blast"]
+enum Kind { SNAP, BOOM, CLANG, RATTLE, BLAST, CLOUD }
+const KIND_NAMES: Array[String] = ["snap", "boom", "clang", "rattle", "blast", "cloud"]
 
 ## A missile's blast is heard this far away, m.
 const HEAR_BLASTS_M: float = 20000.0
@@ -67,6 +67,7 @@ var _last_round := PackedInt32Array()
 var _g := PackedFloat64Array()
 var _breath := PackedFloat64Array()
 var _hiss := PackedFloat64Array()
+var _in_cloud := PackedByteArray()  # per jet, 1 while it's inside cloud
 
 
 func configure(data: Dictionary = {}) -> RefCounted:
@@ -110,6 +111,7 @@ func observe(world: RefCounted) -> void:
 		_structure[j] = jet.structure.duplicate()
 		_rounds_fired[j] = jet.rounds_fired
 		_g[j] = jet.load_factor
+		_in_cloud[j] = 1 if _inside_cloud(world, jet) else 0
 	_cockpits(world, false)
 
 
@@ -134,7 +136,25 @@ func step(world: RefCounted) -> void:
 		events.append(heard)
 	_hits(world)
 	_blasts(world)
+	_clouds(world)
 	_cockpits(world, true)
+
+
+## A jet going into or out of cloud: the rush of punching through, heard by
+## its own pilot, louder the faster it goes (the speed the jet feels).
+func _clouds(world: RefCounted) -> void:
+	for j in world.jets.size():
+		var jet: RefCounted = world.jets[j]
+		var inside: int = 1 if _inside_cloud(world, jet) else 0
+		if inside != _in_cloud[j]:
+			_in_cloud[j] = inside
+			if not (jet.crashed or jet.killed):
+				events.append({"kind": Kind.CLOUD, "tick": world.tick, "arrives": world.tick, "jet": j,
+					"into": inside == 1, "speed": jet.airspeed / jet.speed_ratio})
+
+
+static func _inside_cloud(world: RefCounted, jet: RefCounted) -> bool:
+	return world.wind.visibility_at(jet.position, world.tick) < world.wind.clear_visibility
 
 
 ## Ticks for sound to cross a distance, at the speed of sound at a height.
@@ -291,6 +311,7 @@ func _fit(world: RefCounted) -> void:
 	_g.resize(count)
 	_breath.resize(count)
 	_hiss.resize(count)
+	_in_cloud.resize(count)
 	for j in range(was, count):
 		var jet: RefCounted = world.jets[j]
 		cockpits[j] = {}
@@ -300,3 +321,4 @@ func _fit(world: RefCounted) -> void:
 		_g[j] = jet.load_factor
 		_breath[j] = 0.0
 		_hiss[j] = 0.0
+		_in_cloud[j] = 1 if _inside_cloud(world, jet) else 0
