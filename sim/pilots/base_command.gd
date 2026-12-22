@@ -159,7 +159,17 @@ func update(world: RefCounted) -> void:
 ## waves' vehicles: each joins the wave it bailed out of as one of its squads
 ## (column.gd's take_crew), its controls going out with the rest.
 func _take_crews(world: RefCounted) -> void:
-	for k in range(_squads_seen, world.squads.size()):
+	_squads_seen = take_crews(world, columns, squad_indices, _squads_seen)
+
+
+## Crews that bailed out (sim_world.gd) among the world's squads from `seen`
+## on, out of these columns' vehicles: each joins the column whose vehicle
+## it bailed out of (one it hasn't handed on), as one of its squads
+## (column.gd's take_crew), its place in the world's squads added to that
+## column's in `squad_indices`. Returns how many of the world's squads have
+## now been looked through. For anything leading columns, tests too.
+static func take_crews(world: RefCounted, columns: Array, squad_indices: Array, seen: int) -> int:
+	for k in range(seen, world.squads.size()):
 		var crew: RefCounted = world.squads[k]
 		if crew.crew_of == null:
 			continue
@@ -168,7 +178,7 @@ func _take_crews(world: RefCounted) -> void:
 				columns[c].take_crew(crew)
 				squad_indices[c].append(k)
 				break
-	_squads_seen = world.squads.size()
+	return world.squads.size()
 
 
 ## What a wave costs: one ticket per vehicle and one per squad of its
