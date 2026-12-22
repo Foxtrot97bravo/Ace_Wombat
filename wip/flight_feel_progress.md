@@ -164,7 +164,10 @@ prototype at 60 frames a second and 100% sim speed, so step 6 needs nothing):
       grids are gone (9db0bf6). Woods, hedge trees, rocks and farm buildings
       in 1 km chunks built off the main thread from the same noise
       (game/test_range/ground_clutter.gd, d7c2ce8); scenery only, nothing
-      collides with them yet. Not done: roads, moving trucks.
+      collides with them yet. Cliffs and the towers streaked (noise laid
+      from above runs down a vertical face): the noise is laid from the
+      side a slope faces too now (31d0d84); flat ground looks the same.
+      Not done: roads, moving trucks.
 - [x] Step 2, clouds: the cloud puff weather kind (d9f4b5a, ff0de76), 46
       puffs in data/weather/test_range_cloud_field.json (e5e2b00, made by
       wip/make_cloud_field.py; test_range_weather.json untouched, tests load
