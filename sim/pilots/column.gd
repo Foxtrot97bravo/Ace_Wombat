@@ -587,9 +587,7 @@ func _start_bounding() -> void:
 		lead = _line.along
 	line_at = minf(lead + float(numbers.deploy_ahead_m), _line_end())
 	_take_places(line_at)
-	for pair in pairs + squad_pairs:
-		pair.phase = Phase.FRONT_MOVES
-		pair.since = ticks
+	_new_bound()
 
 
 ## Sets the wave up where it stands, ready for its fight, as a scenario or a
@@ -624,9 +622,7 @@ func set_up_in_place() -> void:
 	for k in squads.size():
 		if squads[k].riding < 0 and not squads[k].wrecked:
 			squad_places[k] = [_squad_off_road(k), maxf(line_at - _squad_along(k), 0.0)]
-	for pair in pairs + squad_pairs:
-		pair.phase = Phase.FRONT_MOVES
-		pair.since = ticks
+	_new_bound()
 
 
 ## Reads the ground beside the road from `at` on and gives every tank and
@@ -934,15 +930,26 @@ func _bound() -> void:
 	if all_up and squads_up and next > line_at + PLACE_AGREE_M:
 		line_at = next
 		_take_places(line_at)
-		for pair in pairs + squad_pairs:
-			pair.phase = Phase.FRONT_MOVES
-			pair.since = ticks
+		_new_bound()
+
+
+## A new bound: every pair, tanks and squads, starts again with its first
+## move, and each pair of squads picks again which of them moves first.
+func _new_bound() -> void:
+	for pair in pairs + squad_pairs:
+		pair.phase = Phase.FRONT_MOVES
+		pair.since = ticks
+	for pair in squad_pairs:
+		pair.first = -1
 
 
 ## Its squads bounding to the next line, as the tank pairs do: in each pair
-## of squads on foot, the first runs up to its place there while the other
-## holds where it is, then the other runs up while the first holds. Returns
-## whether every pair is up, or has been at its move for `stall` ticks.
+## of squads on foot, one runs up to its place there while the other holds
+## where it is, then the other runs up while the first holds. The one that
+## moves first in a bound is the one farther back as the bound begins, so a
+## squad still catching up keeps moving. A squad is up once it stands still
+## at its place. Returns whether every pair is up, or has been at its move
+## for `stall` ticks.
 func _bound_squads(next: float, stall: int) -> bool:
 	var all_up: bool = true
 	for pair in squad_pairs:
@@ -950,19 +957,27 @@ func _bound_squads(next: float, stall: int) -> bool:
 		var rear_on: bool = pair.rear >= 0 and _in_the_line(pair.rear)
 		if not front_on and not rear_on:
 			continue
-		var mover: int = pair.front if front_on else pair.rear
-		var partner: int = pair.rear if front_on and rear_on else -1
+		if int(pair.get("first", -1)) < 0 or not _in_the_line(int(pair.first)):
+			pair.first = pair.front if front_on else pair.rear
+			if front_on and rear_on and _squad_along(pair.rear) < _squad_along(pair.front):
+				pair.first = pair.rear
+		var mover: int = int(pair.first)
+		var other: int = pair.rear if mover == pair.front else pair.front
+		var partner: int = other if other >= 0 and _in_the_line(other) else -1
 		if pair.phase == Phase.FRONT_MOVES:
 			_squad_to(mover, next)
 			if partner >= 0:
 				leaders[partner].stay()
-			if leaders[mover].there():
+			if _squad_up(mover):
 				pair.phase = Phase.REAR_CLOSES if partner >= 0 else Phase.UP
 				pair.since = ticks
 		elif pair.phase == Phase.REAR_CLOSES and partner >= 0:
-			leaders[mover].stay()
+			_squad_to(mover, next)
 			_squad_to(partner, next)
-			if leaders[partner].there():
+			if not _squad_up(mover):
+				# Still settling at its place: the other waits for it.
+				leaders[partner].stay()
+			if _squad_up(partner):
 				pair.phase = Phase.UP
 				pair.since = ticks
 		else:
@@ -973,6 +988,11 @@ func _bound_squads(next: float, stall: int) -> bool:
 		if pair.phase != Phase.UP and ticks - pair.since < stall:
 			all_up = false
 	return all_up
+
+
+## Whether squad k stands still at its place.
+func _squad_up(k: int) -> bool:
+	return leaders[k].there() and absf(squads[k].speed) <= squads[k].STILL_M_S
 
 
 ## Whether squad k fights in the line: alive, on foot, with a place in it.
@@ -1053,9 +1073,7 @@ func _set_up_again() -> void:
 	_deploying = 0
 	line_at = minf(_foremost_in_line(), _line_end())
 	_take_places(line_at)
-	for pair in pairs + squad_pairs:
-		pair.phase = Phase.FRONT_MOVES
-		pair.since = ticks
+	_new_bound()
 
 
 ## How far along the route the foremost living vehicle of its line is, m.
