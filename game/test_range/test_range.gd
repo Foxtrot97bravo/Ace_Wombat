@@ -52,6 +52,8 @@ const Killcam = preload("res://game/killcam.gd")
 const OrdnanceView = preload("res://game/test_range/ordnance_view.gd")
 const AirSpecks = preload("res://game/test_range/air_specks.gd")
 const GroundClutter = preload("res://game/test_range/ground_clutter.gd")
+const CloudView = preload("res://game/test_range/cloud_view.gd")
+const CloudPuff = preload("res://sim/air/cloud_puff.gd")
 const Telemetry = preload("res://sim/telemetry.gd")
 ## After you go down, the sim runs on this long before the killcam plays.
 const KILLCAM_DELAY_TICKS: int = 60
@@ -66,6 +68,8 @@ const TRACER_STREAK: int = 4
 const TERRAIN_FILE: String = "res://data/terrain/test_range.terrain"
 const MAP_FILE: String = "res://data/maps/test_range.json"
 const WEATHER_FILE: String = "res://data/weather/test_range_weather.json"
+## Cloud puffs at fight height, added to the weather above.
+const CLOUD_FIELD_FILE: String = "res://data/weather/test_range_cloud_field.json"
 ## Cloud as drawn: storm cells dark, cloud banks pale.
 const STORM_COLOR := Color(0.24, 0.26, 0.31, 0.9)
 const BANK_COLOR := Color(0.86, 0.88, 0.92, 0.7)
@@ -258,6 +262,11 @@ var _drone_prev: Array[Transform3D] = []
 var _drone_cur: Array[Transform3D] = []
 var _vignette: ColorRect
 var _vignette_layer: CanvasLayer
+## A grey flash over the view as the camera punches into cloud, and a smaller
+## one coming out.
+var _cloud_flash: ColorRect
+var _camera_in_cloud: bool = false
+var _flash: float = 0.0
 ## Missiles as drawn: each one's position at the last two ticks (by id), the
 ## smoke trail its motor leaves, and a brief mark where each one ended.
 var _missile_prev: Dictionary = {}
@@ -325,7 +334,9 @@ func _ready() -> void:
 	if terrain.load_file(TERRAIN_FILE):
 		world.terrain = terrain
 	world.structures.configure(DataFiles.load_json(MAP_FILE))
-	world.wind.configure_weather(DataFiles.load_json(WEATHER_FILE))
+	var weather: Dictionary = DataFiles.load_json(WEATHER_FILE)
+	weather["features"] = weather.get("features", []) + DataFiles.load_json(CLOUD_FIELD_FILE).get("features", [])
+	world.wind.configure_weather(weather)
 	world.flight_feel = _flight_feel()
 	_park_trucks(world)
 	var jet: RefCounted = JetFactory.create()
@@ -1126,12 +1137,19 @@ func _build_environment() -> void:
 	add_child(sun)
 
 
-## The weather's clouds: a translucent tower for each storm cell and a
-## translucent block for each cloud bank, the same size and place as the
-## cloud the sim flies through and sees through.
+## The weather's clouds: a translucent tower for each storm cell, a
+## translucent block for each cloud bank and a heap for each cloud puff, the
+## same size and place as the cloud the sim flies through and sees through.
 func _build_clouds() -> void:
 	for feature in world.wind.features:
 		var mesh_instance := MeshInstance3D.new()
+		if feature.get_script() == CloudPuff:
+			mesh_instance.mesh = CloudView.shape(_cloud_visuals.size())
+			mesh_instance.material_override = CloudView.material()
+			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mesh_instance)
+			_cloud_visuals.append(mesh_instance)
+			continue
 		var material := StandardMaterial3D.new()
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1166,6 +1184,8 @@ func _update_clouds() -> void:
 		if feature.get_script() == StormCell:
 			var c: Vector2 = feature.centre_at(world.tick)
 			_cloud_visuals[i].position = Vector3(c.x, 0.5 * (feature.base + feature.top), c.y)
+		elif feature.get_script() == CloudPuff:
+			_cloud_visuals[i].transform = Transform3D(Basis.from_scale(feature.half), feature.centre_at(world.tick))
 		else:
 			_cloud_visuals[i].transform = Transform3D(Basis(Vector3.UP, -feature.heading), feature.centre_at(world.tick))
 
@@ -1183,6 +1203,11 @@ func _update_weather(delta: float) -> void:
 		if feature.inside_cloud(at, world.tick):
 			color = STORM_FOG_COLOR if feature.get_script() == StormCell else CLOUD_FOG_COLOR
 			break
+	if in_cloud != _camera_in_cloud:
+		_flash = maxf(_flash, 1.0 if in_cloud else 0.6)
+		_camera_in_cloud = in_cloud
+	_flash = maxf(_flash - delta / 0.35, 0.0)
+	_cloud_flash.color.a = 0.5 * _flash * _flash
 	var blend: float = 1.0 - exp(-FOG_RATE * delta)
 	_environment.fog_density = lerpf(_environment.fog_density, 3.912 / seen if in_cloud else HAZE_DENSITY, blend)
 	_environment.fog_light_color = _environment.fog_light_color.lerp(color, blend)
@@ -1366,6 +1391,11 @@ func _build_vignette() -> void:
 	_vignette_layer = CanvasLayer.new()
 	_vignette_layer.layer = 1
 	add_child(_vignette_layer)
+	_cloud_flash = ColorRect.new()
+	_cloud_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_cloud_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cloud_flash.color = Color(0.93, 0.94, 0.96, 0.0)
+	_vignette_layer.add_child(_cloud_flash)
 	_vignette = ColorRect.new()
 	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
