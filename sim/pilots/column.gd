@@ -66,8 +66,9 @@
 ##
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
-## no way to win as its crews see it, the enemy wearing it down faster than it
-## wears the enemy down (_cant_win). Until then
+## no way to win as its crews see it: at the rate the fight has gone, still
+## outnumbered by the time it has lost all it can before breaking
+## (_cant_win). Until then
 ## it attacks, and a unit that's winning never pulls back; one told to hold
 ## (holds) never does, holding until it breaks. Pulling back, it
 ## turns for home as a broken unit runs, each vehicle keeping the way it stood
@@ -75,7 +76,8 @@
 ## what follows, and its squads on foot getting on the nearest free seats,
 ## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
 ## with none runs home on foot. Its hope still counts, and if it goes it
-## breaks and runs. Whatever of it gets home its base hands to the next wave
+## breaks and runs, though the enemy's numbers and the enemy coming on no
+## longer drop it (hope.gd). Whatever of it gets home its base hands to the next wave
 ## down its road (hand_over), and that wave, at its road's start, waits for
 ## the squads on foot among them to get on before it sets off.
 ##
@@ -1209,19 +1211,25 @@ func _beaten() -> bool:
 
 
 ## Whether it can't win the fight in front of it, as its crews see it: at
-## the rate the fight has gone, the enemy wears it down before it wears the
-## enemy down. That is when what it has lost (hope.gd, a man counting
-## man_share of a vehicle), times the enemies its crews see still fighting,
-## is more than the enemies they have seen go up, times its friends (its own
-## living members and the friends they see): Lanchester's square law, where
-## each side's losses come at a rate set by the other's numbers.
+## the rate the fight has gone, the enemies its crews have seen go up for
+## each one it has lost, the enemies they see still fighting would still
+## outnumber its friends (its own living members and the friends they see)
+## by the time it has lost all it can lose before it breaks (its break share
+## of its strength, hope.gd; a man counts man_share of a vehicle). With
+## nothing lost yet, it has no reason to think so.
 func _cant_win() -> bool:
-	return hope.weight_lost() * hope.seen_enemies > float(hope.killed) * hope.seen_friends
+	var lost: float = hope.weight_lost()
+	if lost <= 0.0:
+		return false
+	var can_lose: float = maxf(hope.break_share * hope.weight() - lost, 0.0)
+	var trade: float = float(hope.killed) / lost
+	return hope.seen_enemies - can_lose * trade > hope.seen_friends - can_lose
 
 
 ## Pulls back from a lost fight: turns for home, in order (see above).
 func _pull_back() -> void:
 	pulling_back = true
+	hope.pulling_back = true
 	pursuing = false
 	dug_in = false
 	_pull_back_from = ticks
