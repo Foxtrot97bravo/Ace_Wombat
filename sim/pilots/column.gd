@@ -73,7 +73,7 @@
 ## place in the line. Each takes a place in the line midway between the two
 ## tanks of a pair, running there; then they bound as the tanks do, in pairs
 ## of squads, one running up to the next line while the other holds, and the
-## line moves up only once they're up too (or have been at it stall_s).
+## line moves up only once they're up too (or stuck, no nearer for stall_s).
 ## Wherever they stop they go to ground, spread out. Pursuing, the tanks
 ## chase at once, and those on foot get on the convoy's trucks, each truck
 ## with a seat free waiting for the squad nearest it, which then follow the
@@ -207,7 +207,9 @@ var squad_places: Array = []
 ## This tick, which of its vehicles carry a squad (their places in vehicles).
 var _carrying: Dictionary = {}
 ## The squads two by two, bounding as the tank pairs do: {"front", "rear"
-## (-1 for one alone), "phase", "since"}.
+## (-1 for one alone), "phase", "since", "closing": closing up at their places
+## before the bound, "near": how far its squads on the move had left to go at
+## their nearest, m, and "gained": when that last shrank by a metre}.
 var squad_pairs: Array = []
 ## Each squad's controls this tick, worked out with its vehicles' (control).
 var squad_drives: Array = []
@@ -289,7 +291,7 @@ func take_platoon(members: Array, rides: Array, sight_numbers: Dictionary = {}) 
 	squad_pairs = []
 	for k in range(0, squads.size(), 2):
 		squad_pairs.append({"front": k, "rear": k + 1 if k + 1 < squads.size() else -1, "phase": Phase.FRONT_MOVES,
-			"since": 0})
+			"since": 0, "closing": true, "near": INF, "gained": 0})
 
 
 ## Everyone in the wave, its vehicles and its squads: its crews know of
@@ -837,9 +839,7 @@ func _form_line() -> void:
 			_go_to(i, line_at - places[i][1])
 	if _in_places() or _deploying >= roundi(float(numbers.deploy_most_s) * SimConstants.TICK_RATE):
 		deployed = true
-		for pair in pairs:
-			pair.phase = Phase.FRONT_MOVES
-			pair.since = ticks
+		_new_bound()
 
 
 ## Whether every living tank and anti-air vehicle has stopped up at its place
@@ -934,22 +934,23 @@ func _bound() -> void:
 
 
 ## A new bound: every pair, tanks and squads, starts again with its first
-## move, and each pair of squads picks again which of them moves first.
+## move, each pair of squads closing up at its places in the line first.
 func _new_bound() -> void:
 	for pair in pairs + squad_pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.since = ticks
 	for pair in squad_pairs:
-		pair.first = -1
+		pair.closing = true
+		_progress_from(pair)
 
 
-## Its squads bounding to the next line, as the tank pairs do: in each pair
-## of squads on foot, one runs up to its place there while the other holds
-## where it is, then the other runs up while the first holds. The one that
-## moves first in a bound is the one farther back as the bound begins, so a
-## squad still catching up keeps moving. A squad is up once it stands still
-## at its place. Returns whether every pair is up, or has been at its move
-## for `stall` ticks.
+## Its squads bounding to the next line, as the tank pairs do. Each pair of
+## squads on foot first closes up, each squad at its place in the line (one
+## still catching up runs there); then one runs up to its place at the next
+## line while the other holds where it is, then the other runs up while the
+## first holds. A squad is up once it stands still at its place. Returns
+## whether every pair is up, or stuck: none of its squads on the move has got
+## a metre nearer its place for `stall` ticks.
 func _bound_squads(next: float, stall: int) -> bool:
 	var all_up: bool = true
 	for pair in squad_pairs:
@@ -957,26 +958,26 @@ func _bound_squads(next: float, stall: int) -> bool:
 		var rear_on: bool = pair.rear >= 0 and _in_the_line(pair.rear)
 		if not front_on and not rear_on:
 			continue
-		if int(pair.get("first", -1)) < 0 or not _in_the_line(int(pair.first)):
-			pair.first = pair.front if front_on else pair.rear
-			if front_on and rear_on and _squad_along(pair.rear) < _squad_along(pair.front):
-				pair.first = pair.rear
-		var mover: int = int(pair.first)
-		var other: int = pair.rear if mover == pair.front else pair.front
-		var partner: int = other if other >= 0 and _in_the_line(other) else -1
-		if pair.phase == Phase.FRONT_MOVES:
+		var mover: int = pair.front if front_on else pair.rear
+		var partner: int = pair.rear if front_on and rear_on else -1
+		if pair.get("closing", false):
+			_squad_to(mover, line_at)
+			if partner >= 0:
+				_squad_to(partner, line_at)
+			if _squad_up(mover) and (partner < 0 or _squad_up(partner)):
+				pair.closing = false
+				_progress_from(pair)
+		elif pair.phase == Phase.FRONT_MOVES:
 			_squad_to(mover, next)
 			if partner >= 0:
 				leaders[partner].stay()
 			if _squad_up(mover):
 				pair.phase = Phase.REAR_CLOSES if partner >= 0 else Phase.UP
 				pair.since = ticks
+				_progress_from(pair)
 		elif pair.phase == Phase.REAR_CLOSES and partner >= 0:
-			_squad_to(mover, next)
+			leaders[mover].stay()
 			_squad_to(partner, next)
-			if not _squad_up(mover):
-				# Still settling at its place: the other waits for it.
-				leaders[partner].stay()
 			if _squad_up(partner):
 				pair.phase = Phase.UP
 				pair.since = ticks
@@ -985,9 +986,20 @@ func _bound_squads(next: float, stall: int) -> bool:
 			leaders[mover].stay()
 			if partner >= 0:
 				leaders[partner].stay()
-		if pair.phase != Phase.UP and ticks - pair.since < stall:
-			all_up = false
+		if pair.closing or pair.phase != Phase.UP:
+			var left: float = leaders[mover].distance_left() + (leaders[partner].distance_left() if partner >= 0 else 0.0)
+			if left < float(pair.near) - 1.0:
+				pair.near = left
+				pair.gained = ticks
+			if ticks - int(pair.gained) < stall:
+				all_up = false
 	return all_up
+
+
+## A pair of squads starts measuring its progress afresh.
+func _progress_from(pair: Dictionary) -> void:
+	pair.near = INF
+	pair.gained = ticks
 
 
 ## Whether squad k stands still at its place.
