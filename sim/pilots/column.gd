@@ -1319,8 +1319,10 @@ func _pull_back() -> void:
 ## of sight of its route ahead instead, every fall_back_eyes_m from its
 ## foremost living vehicle out to the contact distance or the route's end
 ## (ENEMY_EYES_M above the ground). It looks every fall_back_step_m back from
-## fall_back_least_m behind its rearmost living vehicle to fall_back_most_m
-## behind it, or the road's start; -INF if there's none, and it goes home.
+## fall_back_least_m behind the rearmost living vehicle of its main body (its
+## tanks and anti-air vehicles; its convoy keeps back behind wherever its
+## line stands) to fall_back_most_m behind it, or the road's start; -INF if
+## there's none, and it goes home.
 func _fall_back_spot() -> float:
 	if _world == null or not numbers.has("fall_back_most_m"):
 		return -INF
@@ -1334,12 +1336,17 @@ func _fall_back_spot() -> float:
 			known[key] = true
 			eyes.append(Vector3(seen.at) + Vector3(0.0, ENEMY_EYES_M, 0.0))
 	var rear: float = INF
+	var rear_any: float = INF
 	var front: float = -INF
 	for i in vehicles.size():
 		if not vehicles[i].wrecked and not handed.has(vehicles[i]):
 			var along: float = _line.nearest_along(Vector2(vehicles[i].ground_x, vehicles[i].ground_z))
-			rear = minf(rear, along)
+			rear_any = minf(rear_any, along)
 			front = maxf(front, along)
+			if roles[i] == Role.TANK or roles[i] == Role.ANTI_AIR:
+				rear = minf(rear, along)
+	if rear == INF:
+		rear = rear_any
 	if rear == INF:
 		return -INF
 	if eyes.is_empty() and numbers.has("fall_back_eyes_m"):
