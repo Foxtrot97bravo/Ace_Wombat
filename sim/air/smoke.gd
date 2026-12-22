@@ -1,5 +1,6 @@
-## Smoke from burning wrecks. Every vehicle, ship or site that's wrecked and
-## every jet that crashes burns where it died, and its smoke rises over it in
+## Smoke from burning wrecks. Every vehicle, ship or site that's wrecked
+## (but not one its crew abandoned, which stands where it stopped unburnt)
+## and every jet that crashes burns where it died, and its smoke rises over it in
 ## a column as wide as the wreck and as tall as its fire drives it, leaning
 ## downwind with the wind at its middle. Thick smoke hides what's behind it
 ## from everyone alike: a sight line through a column keeps e^-depth of its
@@ -49,8 +50,9 @@ const VIEW_FIELDS: int = 8
 var _columns := PackedFloat64Array()
 ## The wrecks' numbers (WRECKS_FILE), loaded with the first fire.
 var _numbers: Dictionary = {}
-## Whether each vehicle and each jet was burning (wrecked, crashed) after the
-## last tick, so each catches fire the tick it's wrecked or crashes.
+## Whether each vehicle was wrecked (burning, or abandoned) and each jet
+## crashed after the last tick, so each catches fire the tick it's wrecked or
+## crashes.
 var _vehicles_burning := PackedByteArray()
 var _jets_burning := PackedByteArray()
 ## columns_at's last answer, and the tick it's for.
@@ -83,8 +85,8 @@ func add(foot: Vector3, radius: float, top: float, lean_x: float, lean_z: float,
 	_view_tick = -1
 
 
-## Sets fire to every vehicle wrecked and every jet crashed since the last
-## tick, and lets go of the columns burnt out. A vehicle's column is as wide
+## Sets fire to every vehicle wrecked (not abandoned) and every jet crashed
+## since the last tick, and lets go of the columns burnt out. A vehicle's column is as wide
 ## as the wreck, a jet's as its numbers say; both lean with the wind at their
 ## middle. Returns whether any vehicle was wrecked (or set back up) since.
 func catch_fires(world: RefCounted) -> bool:
@@ -98,7 +100,7 @@ func catch_fires(world: RefCounted) -> bool:
 		if wrecked != (_vehicles_burning[k] != 0):
 			changed = true
 			_vehicles_burning[k] = 1 if wrecked else 0
-			if wrecked:
+			if wrecked and not vehicles[k].get("abandoned"):
 				var v: RefCounted = vehicles[k]
 				_set_fire(world, v.position, 2.0 * maxf(v.half.x, v.half.z), tick)
 	var jets: Array = world.jets
