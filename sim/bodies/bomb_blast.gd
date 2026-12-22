@@ -14,6 +14,9 @@
 ## was flying the blast reaches back_share as far as ahead. Damage goes
 ## through take_hit, like a round's. The jet that dropped the bomb or fired
 ## the rocket, and the vehicle that fired the shell, are never hurt by it.
+## Some rounds (an infantry anti-tank weapon's) a tank's front armour turns:
+## struck on its front, it takes only that round's front share of the direct
+## hit (direct_share).
 extends RefCounted
 
 
@@ -112,6 +115,21 @@ static func burst(world: RefCounted, bomb: RefCounted, end: Dictionary, from_pos
 	return {"trucks": trucks, "vehicles": vehicles, "jets": jets}
 
 
+## The share of a round's direct hit a box takes: the round's front share for
+## its kind, struck on its front (coming at it, along the ground, from within
+## the round's front arc of its nose), and all of it otherwise.
+static func direct_share(type: RefCounted, box: RefCounted, way: Vector3) -> float:
+	var front: Variant = type.front_shares.get(box.id)
+	if front == null:
+		return 1.0
+	var nose: Vector3 = box.orientation() * Vector3.FORWARD
+	var from := Vector2(-way.x, -way.z)
+	var facing := Vector2(nose.x, nose.z)
+	if from.length_squared() <= 0.0 or facing.length_squared() <= 0.0:
+		return 1.0
+	return float(front) if from.normalized().dot(facing.normalized()) >= cos(type.front_arc) else 1.0
+
+
 ## Hands each box (a truck's or a vehicle's) its damage from a burst at `at`,
 ## `share` of the way through the tick, with each box where it stood then:
 ## the direct hit for the one struck, its distance's share for the rest. The
@@ -124,7 +142,9 @@ static func _boxes(boxes: Array, struck: int, type: RefCounted, at: Vector3, way
 			continue
 		var box: RefCounted = boxes[k]
 		var amount: float = type.direct_hit
-		if k != struck:
+		if k == struck:
+			amount *= direct_share(type, box, way)
+		else:
 			# Quick check: the blast's measure is never shorter than the plain
 			# distance (over up_share, upward, where that is above 1), so a box
 			# standing farther than the blast's edge, its size and how far it
