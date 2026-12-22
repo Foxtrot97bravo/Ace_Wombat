@@ -89,8 +89,8 @@ const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 ## The Air start: low over the farmland south-east of the airfield, heading
 ## north at 450 m (about 330 m above the fields), under the cloud field, with
 ## the woods, farms and the 700 m tower going past. The ridge 9 km ahead
-## (about 1,100 m) comes up in about 22 s at the start's speed: climb over it
-## into the clouds or turn away.
+## (about 1,200 m) comes up in under half a minute: climb over it into the
+## clouds or turn away.
 const AIR_START := Vector3(2000.0, 450.0, 5000.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 ## Nose up by the angle of attack that holds 1 G at the spawn speed.
