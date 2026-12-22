@@ -61,6 +61,12 @@ var _known_friends: Dictionary = {}
 var _looked: bool = false
 ## The enemy vehicles its crews have seen running from it, once each.
 var _seen_running: Dictionary = {}
+## At its last look: the enemies its crews had in sight still fighting (not
+## running from it), and its friends, its own living members and the friends
+## they saw, a jet counting jet_weight. Whether it can still win (column.gd's
+## pulling back) is whether those enemies are no more than its friends.
+var seen_enemies: float = 0.0
+var seen_friends: float = 0.0
 
 
 ## Gives a unit of these members its hope, from the hope numbers, its break
@@ -273,6 +279,11 @@ func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
 				hope += float(numbers.friend_rise) * weight
 	_looked = true
 	_see_runners(members, seen)
+	seen_friends = friends
+	seen_enemies = 0.0
+	for contact in seen.values():
+		if contact.kind == "jet" or not _running(contact, members):
+			seen_enemies += jet_weight if contact.kind == "jet" else 1.0
 	if friends > 0.0 and enemies > friends:
 		hope -= float(numbers.outnumbered_per_s) * minf(enemies / friends - 1.0, float(numbers.outnumbered_most)) * dt
 	if tick - _last_shot <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE):
@@ -283,29 +294,36 @@ func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
 ## running from it, moving away from the nearest of its living members faster
 ## than running_m_s, lifts its hope by rout_rise, once.
 func _see_runners(members: Array, seen: Dictionary) -> void:
-	var fast: float = float(numbers.get("running_m_s", INF))
 	for key in seen:
 		var contact: Dictionary = seen[key]
 		if (contact.kind != "vehicle" and contact.kind != "squad") or _seen_running.has(key):
 			continue
-		var from := Vector3.ZERO
-		var best: float = INF
-		for member in members:
-			if member.wrecked:
-				continue
-			var d: float = member.position.distance_to(contact.at)
-			if d < best:
-				best = d
-				from = member.position
-		if best == INF:
-			return
-		var away: Vector3 = contact.at - from
-		away.y = 0.0
-		if away.length() < 1.0:
-			continue
-		if Vector3(contact.heading).dot(away.normalized()) > fast:
+		if _running(contact, members):
 			_seen_running[key] = true
 			hope += float(numbers.rout_rise)
+
+
+## Whether an enemy vehicle or squad its crews see is running from it:
+## moving away from the nearest of its living members faster than
+## running_m_s.
+func _running(contact: Dictionary, members: Array) -> bool:
+	var fast: float = float(numbers.get("running_m_s", INF))
+	var from := Vector3.ZERO
+	var best: float = INF
+	for member in members:
+		if member.wrecked:
+			continue
+		var d: float = member.position.distance_to(contact.at)
+		if d < best:
+			best = d
+			from = member.position
+	if best == INF:
+		return false
+	var away: Vector3 = contact.at - from
+	away.y = 0.0
+	if away.length() < 1.0:
+		return false
+	return Vector3(contact.heading).dot(away.normalized()) > fast
 
 
 ## The nearest enemy vehicle or squad it sees, coming on while it fires back.
