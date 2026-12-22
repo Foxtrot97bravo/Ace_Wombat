@@ -23,7 +23,10 @@
 ## fighting: one its crews saw fire on it within fired_s is pulling back,
 ## still in the fight, not broken (Front Line piece 13). It also keeps count
 ## of the enemies its crews have seen go up, for whether it can still win
-## (column.gd's pulling back).
+## (column.gd's pulling back). Once its unit pulls back in order, seeing more
+## enemies than friends and the enemy coming on no longer drop its hope: it
+## is already leaving them. Its losses and fire it can't answer still do,
+## and if its hope goes it breaks.
 ##
 ## Its infantry count too (Front Line piece 12): a squad is one of its members
 ## as a vehicle is, its men looking and listening as a crew does, and each
@@ -79,6 +82,8 @@ var killed: int = 0
 var _seen_go_up: Dictionary = {}
 ## The tick of its update now (the unit's own count).
 var _now: int = 0
+## Whether its unit is pulling back in order (column.gd).
+var pulling_back: bool = false
 ## The enemies its crews saw fire on it: contact key -> the tick their fire
 ## last landed on it.
 var _fired_on_it: Dictionary = {}
@@ -122,9 +127,14 @@ func _weight_lost() -> float:
 	return float(lost) + man_share * float(men_lost)
 
 
-## What it has lost, in vehicles, a man counting man_share of one.
+## What it has lost, and its strength, in vehicles, a man counting man_share
+## of one.
 func weight_lost() -> float:
 	return _weight_lost()
+
+
+func weight() -> float:
+	return _weight()
 
 
 ## Whether its crews saw the enemy keyed `key` fire on it within fired_s
@@ -327,6 +337,8 @@ func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
 		var contact: Dictionary = seen[key]
 		if contact.kind == "jet" or not _running(key, contact, members):
 			seen_enemies += jet_weight if contact.kind == "jet" else 1.0
+	if pulling_back:
+		return
 	if friends > 0.0 and enemies > friends:
 		hope -= float(numbers.outnumbered_per_s) * minf(enemies / friends - 1.0, float(numbers.outnumbered_most)) * dt
 	if tick - _last_shot <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE):
