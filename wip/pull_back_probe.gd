@@ -117,6 +117,8 @@ func _fight(n: int, holds: bool) -> Dictionary:
 			r.at_break = _state(column)
 		for c in comers.columns:
 			comer_least = minf(comer_least, c.hope.hope)
+		if OS.get_environment("TIMELINE") != "" and tick % (240 if tick < 120 * 120 else 1200) == 0:
+			print(_timeline(tick, column, comers))
 		if (column.pulling_back or column.broken) and _all_home(holder, column):
 			break
 		if _alive(column) == 0:
@@ -184,6 +186,34 @@ func _tick(world: RefCounted, bases: Array, drives: Array, squad_drives: Array) 
 	for base in bases:
 		base.control(drives, squad_drives)
 	world.step([], drives, squad_drives)
+
+
+## One line of the fight: the holder's hope, what it sees, its losses and
+## the comers' losses, how near the nearest comer is, and what each is doing.
+static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> String:
+	var lost: int = 0
+	for vehicle in column.vehicles:
+		lost += int(vehicle.wrecked)
+	var killed: int = 0
+	var nearest: float = INF
+	var doing: Array = []
+	for c in comers.columns:
+		for vehicle in c.vehicles:
+			if vehicle.wrecked:
+				killed += 1
+				continue
+			for mine in column.vehicles:
+				if not mine.wrecked:
+					nearest = minf(nearest, mine.position.distance_to(vehicle.position))
+		doing.append("%s %.2f" % ["broken" if c.broken else "pulling back" if c.pulling_back else "pursuing" if c.pursuing \
+				else "bounding" if c.bounding else "marching", c.hope.hope])
+	var mine_doing: String = "broken" if column.broken else "pulling back" if column.pulling_back else "holding"
+	var lead: float = INF
+	for i in column.vehicles.size():
+		if not column.vehicles[i].wrecked:
+			lead = minf(lead, column.vehicles[i].position.z)
+	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %d, killed %d, nearest %.0f m, its nearest to the enemy at z %.0f; comers %s" % [
+		tick / 120.0, mine_doing, column.hope.hope, column.hope.seen_enemies, column.hope.seen_friends, lost, killed, nearest, lead, doing]
 
 
 static func _state(column: RefCounted) -> Dictionary:
