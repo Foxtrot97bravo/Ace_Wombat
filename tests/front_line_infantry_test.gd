@@ -25,6 +25,15 @@
 ## its blast kills whom it reaches. Control: a squad whose men die as if in
 ## the open whatever they do and who stay bunched (exposed_squad.gd) is
 ## caught.
+##
+## Crews see men only close in: a tank's crew on level ground sees an enemy
+## squad standing in the open at 950 m but not at 1050 (men show about a
+## fifth of a fighter's size, so the True Star's 5 km for a fighter is about
+## 1 km for them), and gone to ground at 280 m but not at 330; a squad riding
+## an enemy tank 500 m off it sees only as the tank; and a squad's men see an
+## enemy tank as far as a tank's crew does (3.9 km, not 4.0). Control: a squad
+## that shows as much as a tank (showy_squad.gd) is seen past both and
+## caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -35,11 +44,14 @@ const SimConstants = preload("res://sim/sim_constants.gd")
 const Squad = preload("res://sim/bodies/squad.gd")
 const CarelessSquad = preload("res://tests/controls/careless_squad.gd")
 const ExposedSquad = preload("res://tests/controls/exposed_squad.gd")
+const ShowySquad = preload("res://tests/controls/showy_squad.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_squads_walk_and_ride_as_men_do",
 	"test_caught_in_the_open",
+	"test_crews_see_men_only_close_in",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -64,6 +76,13 @@ const STRIKES: int = 100
 const STRIKE_M: float = 60.0
 const SETTLE_S: float = 15.0
 const OPEN_TIMES: float = 3.0
+## Crews see men only close in: the ranges tried, m, each side of where
+## eyes reach for men standing, men gone to ground and a tank.
+const SIGHTS_FILE: String = "res://data/ground/sights.json"
+const STANDING_M: Array = [950.0, 1050.0]
+const DOWN_M: Array = [280.0, 330.0]
+const TANK_M: Array = [3900.0, 4000.0]
+const RIDING_M: float = 500.0
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -308,6 +327,69 @@ func test_caught_in_the_open() -> Dictionary:
 		"detail": "in %d strikes of a heavy bomb spread over %.0f m around a squad's middle, a squad running bunched in the open (%.1f m spread) lost %d men and the same squad spread out in cover (%.1f m spread, %.2f gone to ground) %d: %.2f times as many (at least %.0f); control: a squad that dies as if in the open and stays bunched lost %d and %d, %.2f times as many, %s" % [
 			STRIKES, STRIKE_M, open[1], open[0], cover[1], cover[2], cover[0], times, OPEN_TIMES,
 			c_open[0], c_cover[0], c_times, "caught" if caught else "NOT CAUGHT"],
+	}
+
+
+## Whether a tank's crew at the origin, looking north for LOOK_S, has an enemy
+## squad from a script `distance` m away spotted and in sight: standing, or
+## gone to ground first.
+static func _crew_sees_squad(script: GDScript, distance: float, gone_to_ground: bool) -> bool:
+	var world: RefCounted = world_on(ramp(0.0))
+	var v: int = world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)
+	var k: int = squad(world, "rifle_squad", 0.0, -distance, PI, 1, script)
+	var drive: RefCounted = walking(0.0, DriveInput.COVER if gone_to_ground else 0)
+	for t in 5 * SimConstants.TICK_RATE:
+		world.step([], [], [drive])
+	var sight: RefCounted = Sight.new().configure("tank", DataFiles.load_json(SIGHTS_FILE))
+	for t in 3 * SimConstants.TICK_RATE:
+		sight.look(world, world.vehicles[v], 0)
+		world.step([], [], [drive])
+	var seen: Variant = sight.contacts.get(Sight.squad_key(k))
+	return seen != null and seen.in_sight and seen.get("spotted", false)
+
+
+## What a sight sees looking north for 3 s at an enemy tank `distance` m
+## away, a squad riding it: [the tank spotted and in sight, its riders a
+## contact of their own], from a tank's crew or (`from_squad`) a squad's men.
+static func _sees_tank(distance: float, from_squad: bool) -> Array:
+	var world: RefCounted = world_on(ramp(0.0))
+	var t: int = world.add_vehicle("tank", 0.0, -distance, PI, 1)
+	var riders: int = squad(world, "rifle_squad", 0.0, -distance, PI, 1)
+	world.squad_ride(riders, t, world.vehicles[t].seats[0])
+	var body: RefCounted
+	if from_squad:
+		body = world.squads[squad(world, "rifle_squad", 0.0, 0.0, 0.0, 0)]
+	else:
+		body = world.vehicles[world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)]
+	var sight: RefCounted = Sight.new().configure(body.id, DataFiles.load_json(SIGHTS_FILE))
+	for n in 3 * SimConstants.TICK_RATE:
+		sight.look(world, body, 0)
+		world.step([], [], [])
+	var seen: Variant = sight.contacts.get(Sight.vehicle_key(t))
+	return [seen != null and seen.in_sight and seen.get("spotted", false), sight.contacts.has(Sight.squad_key(riders))]
+
+
+func test_crews_see_men_only_close_in() -> Dictionary:
+	var standing: Array = [_crew_sees_squad(Squad, STANDING_M[0], false), _crew_sees_squad(Squad, STANDING_M[1], false)]
+	var down: Array = [_crew_sees_squad(Squad, DOWN_M[0], true), _crew_sees_squad(Squad, DOWN_M[1], true)]
+	var riding: Array = _sees_tank(RIDING_M, false)
+	var men: Array = [_sees_tank(TANK_M[0], true)[0], _sees_tank(TANK_M[1], true)[0]]
+	var crew: Array = [_sees_tank(TANK_M[0], false)[0], _sees_tank(TANK_M[1], false)[0]]
+	var c_standing: bool = _crew_sees_squad(ShowySquad, STANDING_M[1], false)
+	var c_down: bool = _crew_sees_squad(ShowySquad, DOWN_M[1], true)
+	var passed: bool = standing[0] and not standing[1] and down[0] and not down[1] and riding[0] and not riding[1] \
+			and men[0] and not men[1] and crew[0] and not crew[1]
+	var caught: bool = c_standing and c_down
+	var say: Callable = func(seen: bool) -> String: return "seen" if seen else "not seen"
+	return {
+		"name": "Crews see men only close in",
+		"passed": passed and caught,
+		"detail": "a tank's crew saw a squad standing in the open at %.0f m %s and at %.0f m %s; gone to ground at %.0f m %s and at %.0f m %s; a squad riding an enemy tank %.0f m off: the tank %s, its riders %s as a squad of their own; a squad's men saw an enemy tank at %.0f m %s and at %.0f m %s (a tank's crew: %s, %s); control: a squad that shows as much as a tank was %s standing at %.0f m and %s gone to ground at %.0f m, %s" % [
+			STANDING_M[0], say.call(standing[0]), STANDING_M[1], say.call(standing[1]),
+			DOWN_M[0], say.call(down[0]), DOWN_M[1], say.call(down[1]),
+			RIDING_M, say.call(riding[0]), "never seen" if not riding[1] else "SEEN",
+			TANK_M[0], say.call(men[0]), TANK_M[1], say.call(men[1]), say.call(crew[0]), say.call(crew[1]),
+			say.call(c_standing), STANDING_M[1], say.call(c_down), DOWN_M[1], "caught" if caught else "NOT CAUGHT"],
 	}
 
 
