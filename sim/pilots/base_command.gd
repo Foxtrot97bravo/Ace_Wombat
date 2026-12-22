@@ -22,7 +22,9 @@
 ## regrouping): its vehicles join that wave's marching order among its own
 ## by kind, its squads join its platoon, and that wave waits at the road's
 ## start for those on foot to get on. A wave once all of it alive has been
-## handed on is no longer the command's to lead.
+## handed on is no longer the command's to lead. A wave that fell back to a
+## spot short of home and holds it (column.gd) joins the next wave down its
+## road where they meet instead (_join_where_they_meet).
 ##
 ## The command puts its waves into the world and gathers their crews' looks
 ## and their controls each tick, their squads' too; it never moves a vehicle
@@ -126,6 +128,7 @@ func update(world: RefCounted) -> void:
 	if airfield != null:
 		airfield.update(world)
 	_take_crews(world)
+	_join_where_they_meet(world)
 	if world.tick >= next_tick:
 		var level: int = level_at(world.tick)
 		for r in routes.size():
@@ -343,6 +346,91 @@ func _gather_home(r: int) -> Array:
 			squads_home.append([squad, squad_indices[c][k]])
 			column.hand_over(squad)
 	return [vehicles_home, squads_home]
+
+
+## A wave holding a spot it fell back to (column.gd's holding_spot) joins its
+## side's next wave down the same road once that wave, on the march, comes
+## within join_m (columns.json) of its line: from there the two are one wave,
+## for no tickets, the arriving wave's vehicles first in each part of the
+## marching order (scouts, the main body, the convoy) and then the held
+## wave's, with every squad of both. The new wave goes on at the arriving
+## wave's level, once its squads on foot are aboard.
+func _join_where_they_meet(world: RefCounted) -> void:
+	var join: float = float(march.get("join_m", -1.0))
+	if join < 0.0:
+		return
+	for h in columns.size():
+		var held: RefCounted = columns[h]
+		if not held.holding_spot or held.broken or held.pulling_back:
+			continue
+		for c in range(h + 1, columns.size()):
+			var next: RefCounted = columns[c]
+			if route_of[c] != route_of[h] or next.broken or next.pulling_back or next.holding_spot \
+					or next.bounding or next.dug_in:
+				continue
+			if _foremost(next) >= held.line_at - join:
+				_merge(world, h, c)
+				return
+
+
+## How far along its route the foremost living vehicle of a wave on its route
+## is (its scouts off the road left out), m.
+static func _foremost(column: RefCounted) -> float:
+	var front: float = -INF
+	for i in column.vehicles.size():
+		if not column.vehicles[i].wrecked and not column.drivers[i].pulled_off:
+			front = maxf(front, column.drivers[i].along)
+	return front
+
+
+## Wave h, holding its spot, and wave c, come up to it, become one wave in
+## c's place (_join_where_they_meet).
+func _merge(world: RefCounted, h: int, c: int) -> void:
+	var held: RefCounted = columns[h]
+	var next: RefCounted = columns[c]
+	var parts: Array = [[next, indices[c], squad_indices[c]], [held, indices[h], squad_indices[h]]]
+	var members: Array = []
+	var places: Array = []
+	for group in [["scout_car"], ["tank", "anti_air_vehicle"], ["supply_truck"], []]:
+		for part in parts:
+			var column: RefCounted = part[0]
+			for i in column.vehicles.size():
+				var vehicle: RefCounted = column.vehicles[i]
+				if vehicle.wrecked or column.handed.has(vehicle) or members.has(vehicle):
+					continue
+				if group.is_empty() or vehicle.id in group:
+					members.append(vehicle)
+					places.append(part[1][i])
+	var bodies: Array = []
+	var squad_places: Array = []
+	var rides: Array = []
+	for part in parts:
+		var column: RefCounted = part[0]
+		for k in column.squads.size():
+			var squad: RefCounted = column.squads[k]
+			if squad.wrecked or column.handed.has(squad):
+				continue
+			bodies.append(squad)
+			squad_places.append(part[2][k])
+			rides.append(members.find(squad.carrier) if squad.carrier != null else -1)
+	var joined: RefCounted = column_script.new()
+	joined.look_offset = next.look_offset
+	joined.form(members, next.route, march, sight_numbers, side)
+	joined.take_platoon(bodies, rides, sight_numbers)
+	var crews: Dictionary = numbers.levels[level_of[c]]
+	for sight in joined.sights + joined.squad_sights:
+		sight.reaction = float(crews.reaction_s)
+		sight.optics *= float(crews.optics)
+	joined.give_hope(hope_numbers, 100003 * (side + 1) + 101 * waves_sent + 53 * h + c)
+	joined.man_guns(world.bomb_types, world.gun_types, 7919 * (side + 1) + 97 * waves_sent + 31 * h + c)
+	columns[c] = joined
+	indices[c] = places
+	squad_indices[c] = squad_places
+	columns.remove_at(h)
+	indices.remove_at(h)
+	squad_indices.remove_at(h)
+	route_of.remove_at(h)
+	level_of.remove_at(h)
 
 
 ## Lets go of every wave all of whose living members have been handed on to
