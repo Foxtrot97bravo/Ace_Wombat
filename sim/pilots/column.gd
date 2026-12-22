@@ -497,7 +497,8 @@ func look(world: RefCounted) -> void:
 		_pull_back()
 	if not broken and pulling_back and fall_back_to > -INF and _at_spot():
 		_hold_spot()
-	# Still pulling back as its screen thins, it throws its next salvo.
+	# Still pulling back smoke_again_s after its last salvo, out of that
+	# screen's shadow by then, it throws its next.
 	if not broken and pulling_back \
 			and ticks - _smoke_at >= roundi(float(numbers.get("smoke_again_s", INF)) * SimConstants.TICK_RATE):
 		_smoke_at = ticks
