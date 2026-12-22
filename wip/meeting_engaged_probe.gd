@@ -3,7 +3,9 @@
 ## keeps the winner's fight from being over: every enemy its crews have in
 ## sight within the contact distance that isn't running from it, and the
 ## loser's living vehicles' speed and place.
-## Run: godot --headless --path . --script res://wip/meeting_engaged_probe.gd -- <meeting>
+## Given a vehicle of the loser's, it prints its driver's every second for
+## 20 s after the break.
+## Run: godot --headless --path . --script res://wip/meeting_engaged_probe.gd -- <meeting> [vehicle]
 extends SceneTree
 
 const WavesTest = preload("res://tests/front_line_waves_test.gd")
@@ -16,6 +18,7 @@ const Column = preload("res://sim/pilots/column.gd")
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var n: int = int(args[0]) if args.size() > 0 else 6
+	var watch_one: int = int(args[1]) if args.size() > 1 else -1
 	var lopsided: bool = n % 2 == 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4241 + 7919 * n
@@ -66,7 +69,15 @@ func _initialize() -> void:
 					print("side %d broke at %.1f s; winner %d, lost %d, hope %.2f, spent %s" % [c, tick / 120.0, winner,
 						columns[winner].vehicles.size() - WavesTest._alive(columns[winner]), columns[winner].hope.hope,
 						WavesTest._spent(columns[winner])])
-		elif (tick - finish) % (30 * 120) == 0:
+		elif watch_one >= 0 and (tick - finish) % 120 == 0 and tick - finish <= 20 * 120:
+			var l: RefCounted = columns[1 - winner]
+			var d: RefCounted = l.drivers[watch_one]
+			var v: RefCounted = l.vehicles[watch_one]
+			var room: float = d.leader_driver.along - d.along - (d.leader.half.z + v.half.z) - d.gap if d.leader != null else INF
+			print("  %.0f s: %s %d speed %.2f heading %.2f throttle %.2f brake %.2f steer %.2f along %.1f lane %.1f off %.1f leader %s room %.1f stop_at %s route %d pts" % [
+				(tick - finish) / 120.0, v.id, watch_one, v.speed, v.heading, d.drive.throttle, d.drive.brake, d.drive.steer,
+				d.along, d.lane, d.off_line(v), d.leader.id if d.leader != null else "none", room, str(d.stop_at), d.route.size()])
+		if finish >= 0 and (tick - finish) % (30 * 120) == 0 and tick > finish:
 			var w: RefCounted = columns[winner]
 			var l: RefCounted = columns[1 - winner]
 			print("%.0f s after: winner dug in %s, broken %s, bounding %s, contact %.0f, %.1f s since engaged" % [
