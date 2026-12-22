@@ -20,7 +20,8 @@
 ## each caught.
 ##
 ## What gets home rides out again: on level ground a base sends a wave up its
-## road with its platoon riding; a minute out, eight of its tanks are hit
+## road with its platoon riding; OUT_S out (its main body a kilometre or so
+## up the road, as far behind its scouts as it keeps), eight of its tanks are hit
 ## (four worn down, their crews bailing out, and four wrecked outright), and
 ## it breaks and runs home, its crews on foot. Once all of it alive is home
 ## (within home_m of its road's start, columns.json), the base sends its
@@ -85,11 +86,13 @@ const WAVES_FILE: String = "res://data/ground/waves.json"
 ## and of those wrecked outright, how long its troops have to get home, and
 ## how far up the road the next wave takes them within how long.
 const BASE_ROAD: Array = [[0.0, 2000.0], [0.0, -4000.0]]
-const OUT_S: float = 60.0
+const OUT_S: float = 150.0
 const WORN_DOWN: Array = [2, 3, 9, 10]
 const WRECKED: Array = [7, 8, 12, 13]
 const HOME_MOST_S: float = 400.0
-const RIDE_OUT_M: float = 300.0
+## (A long column's convoy is the last of it to get going: each vehicle
+## waits for its gap behind the one ahead.)
+const RIDE_OUT_M: float = 200.0
 const RIDE_OUT_S: float = 300.0
 
 
@@ -133,11 +136,13 @@ func test_home_rides_out_again() -> Dictionary:
 	return {
 		"name": "What gets home rides out again",
 		"passed": ok and caught_forgetful and caught_charging,
-		"detail": ("a wave hit a minute up its road, 4 of its tanks worn down (%d crews out) and 4 wrecked, broke %s and ran home: %d vehicles and %d squads (%d men) of it alive, all home %s; its base's next wave took %d of the %d along, its side's tickets falling %d (a wave costs %d), and the beaten wave was let go %s; "
-				+ "the new wave set off %s with %d of the %d squads aboard and took %d of the %d at least %.0f m up its road within %.0f s; controls: a base that leaves them behind took %d of %d, and one that pays for them again spent %d, %s") % [
-			r.crews_out, "yes" if r.broke else "NO", r.home_vehicles, r.home_squads, r.home_men, "yes" if r.all_home else "NO",
+		"detail": ("a wave hit %.0f s up its road, 4 of its tanks worn down (%d crews out) and 4 wrecked, broke %s and ran home: %d vehicles and %d squads (%d men) of it alive, all home %s%s; its base's next wave took %d of the %d along, its side's tickets falling %d (a wave costs %d), and the beaten wave was let go %s; "
+				+ "the new wave set off %s with %d of the %d squads aboard and took %d of the %d at least %.0f m up its road within %.0f s%s; controls: a base that leaves them behind took %d of %d, and one that pays for them again spent %d, %s") % [
+			OUT_S, r.crews_out, "yes" if r.broke else "NO", r.home_vehicles, r.home_squads, r.home_men, "yes" if r.all_home else "NO",
+			"" if r.out.is_empty() else " (still out: %s)" % ", ".join(r.out),
 			r.took, everyone, r.cost, r.wave_cost, "yes" if r.let_go else "NO",
 			"yes" if r.set_off else "NO", r.aboard, r.home_squads, r.rode_out, everyone, RIDE_OUT_M, RIDE_OUT_S,
+			"" if r.behind.is_empty() else " (behind: %s)" % ", ".join(r.behind),
 			forgetful.took, forgetful.home_vehicles + forgetful.home_squads, charging.cost,
 			"both caught" if caught_forgetful and caught_charging else "NOT both caught"],
 	}
@@ -161,7 +166,7 @@ static func _regroup(script: GDScript) -> Dictionary:
 			DataFiles.load_json(SIGHTS_FILE), DataFiles.load_json(HOPE_FILE))
 	var drives: Array = []
 	var squad_drives: Array = []
-	var r: Dictionary = {"broke": false, "all_home": false, "crews_out": 0, "home_vehicles": 0, "home_squads": 0,
+	var r: Dictionary = {"broke": false, "all_home": false, "out": [], "behind": [], "crews_out": 0, "home_vehicles": 0, "home_squads": 0,
 		"home_men": 0, "took": 0, "cost": 0, "wave_cost": base.wave_cost(), "let_go": false, "set_off": false,
 		"aboard": 0, "rode_out": 0}
 	var tick: int = 0
@@ -179,6 +184,11 @@ static func _regroup(script: GDScript) -> Dictionary:
 		tick += 1
 	r.broke = first.broken
 	r.all_home = _all_home(base, first)
+	r.out = []
+	var road_start := Vector2(float(BASE_ROAD[0][0]), float(BASE_ROAD[0][1]))
+	for body in first.vehicles + first.squads:
+		if not body.wrecked and not base._home(first, body):
+			r.out.append("%s %.0f m out" % [body.id, Vector2(body.position.x, body.position.z).distance_to(road_start)])
 	var home: Array = []
 	for body in first.vehicles + first.squads:
 		if body.wrecked or not base._home(first, body):
@@ -209,9 +219,13 @@ static func _regroup(script: GDScript) -> Dictionary:
 			for body in home:
 				if "men" in body and body.riding >= 0:
 					r.aboard += 1
+	r.behind = []
 	for body in home:
 		if not body.wrecked and starts[body].y - body.position.z >= RIDE_OUT_M:
 			r.rode_out += 1
+		else:
+			r.behind.append("%s %s %.0f m on%s" % [body.id, "riding" if "men" in body and body.riding >= 0 else "",
+				starts[body].y - body.position.z, " (lost)" if body.wrecked else ""])
 	return r
 
 
