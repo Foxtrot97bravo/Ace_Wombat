@@ -86,6 +86,11 @@ const SPREAD_SHARE: float = 0.001
 const HOLD_ROOM_M: float = 10000.0
 const HOLD_CONVOY_M: float = 150.0
 const HOLD_TRUCK_GAP_M: float = 30.0
+## Each stands this much farther back again, half a tank's length, so its
+## front row's fronts are on its road's end, as a wave that drove up to it
+## stands (a driver whose vehicle stood with its middle on the end would aim
+## at where it stands, and turn about).
+const FRONT_SHORT_M: float = 4.0
 ## Every road runs back this far behind where its wave starts, m.
 const ROAD_BACK_M: float = 6000.0
 ## A fight ends this long after its first break, once no gun has fired for
@@ -327,14 +332,14 @@ static func _held_places(march: Dictionary) -> Array:
 	for i in march.wave.size():
 		if places[i] != null:
 			lanes.append(places[i][0])
-			backs.append(places[i][1])
+			backs.append(places[i][1] + FRONT_SHORT_M)
 		elif Column.ROLES[march.wave[i]] == Column.Role.SCOUT:
 			lanes.append((widest + float(march.spread_m)) * (1.0 if scouts % 2 == 0 else -1.0))
-			backs.append(0.0)
+			backs.append(FRONT_SHORT_M)
 			scouts += 1
 		else:
 			lanes.append(0.0)
-			backs.append(HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks)
+			backs.append(HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks + FRONT_SHORT_M)
 			trucks += 1
 	return [lanes, backs]
 
