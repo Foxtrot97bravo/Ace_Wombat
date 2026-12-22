@@ -163,7 +163,7 @@ func _take_crews(world: RefCounted) -> void:
 		if crew.crew_of == null:
 			continue
 		for c in columns.size():
-			if columns[c].vehicles.has(crew.crew_of):
+			if columns[c].vehicles.has(crew.crew_of) and not columns[c].handed.has(crew.crew_of):
 				columns[c].take_crew(crew)
 				squad_indices[c].append(k)
 				break
@@ -308,6 +308,7 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 func _gather_home(r: int) -> Array:
 	var vehicles_home: Array = []
 	var squads_home: Array = []
+	var gathered: Dictionary = {}
 	for c in columns.size():
 		var column: RefCounted = columns[c]
 		if route_of[c] != r or not (column.broken or column.pulling_back):
@@ -316,12 +317,17 @@ func _gather_home(r: int) -> Array:
 			var vehicle: RefCounted = column.vehicles[i]
 			if not vehicle.wrecked and not column.handed.has(vehicle) and _home(column, vehicle):
 				vehicles_home.append([vehicle, indices[c][i]])
+				gathered[vehicle] = true
 				column.hand_over(vehicle)
+	for c in columns.size():
+		var column: RefCounted = columns[c]
+		if route_of[c] != r or not (column.broken or column.pulling_back):
+			continue
 		for k in column.squads.size():
 			var squad: RefCounted = column.squads[k]
 			if squad.wrecked or column.handed.has(squad) or not _home(column, squad):
 				continue
-			if squad.carrier != null and not column.handed.has(squad.carrier):
+			if squad.carrier != null and not gathered.has(squad.carrier):
 				continue
 			squads_home.append([squad, squad_indices[c][k]])
 			column.hand_over(squad)
@@ -409,7 +415,8 @@ func show_targets(world: RefCounted) -> void:
 		if crews.is_empty():
 			for column in columns:
 				for i in column.vehicles.size():
-					crews[column.vehicles[i]] = column.sights[i]
+					if not column.handed.has(column.vehicles[i]):
+						crews[column.vehicles[i]] = column.sights[i]
 		var k: int = int(String(landing[3]).get_slice(" ", 1))
 		var crew: Variant = crews.get(world.vehicles[k]) if k >= 0 and k < world.vehicles.size() else null
 		if crew == null:
@@ -426,8 +433,10 @@ func show_targets(world: RefCounted) -> void:
 func _troops_see(key: String) -> Dictionary:
 	var best: Dictionary = {}
 	for column in columns:
-		for sight in column.sights:
-			var seen: Variant = sight.contacts.get(key)
+		for i in column.sights.size():
+			if column.handed.has(column.vehicles[i]):
+				continue
+			var seen: Variant = column.sights[i].contacts.get(key)
 			if seen != null and _sees(seen) and (best.is_empty() or int(seen.tick) > int(best.tick)):
 				best = seen
 	return best
@@ -443,14 +452,17 @@ static func _sees(seen: Dictionary) -> bool:
 ## squads; left empty, the squads get no controls).
 func control(drives: Array, squad_drives: Array = []) -> void:
 	for c in columns.size():
-		var out: Array = columns[c].control()
+		var column: RefCounted = columns[c]
+		var out: Array = column.control()
 		var places: Array = indices[c]
 		for i in out.size():
-			drives[places[i]] = out[i]
+			if not column.handed.has(column.vehicles[i]):
+				drives[places[i]] = out[i]
 		if not squad_drives.is_empty():
 			var mine: Array = squad_indices[c]
 			for k in mine.size():
-				squad_drives[mine[k]] = columns[c].squad_drives[k]
+				if not column.handed.has(column.squads[k]):
+					squad_drives[mine[k]] = column.squad_drives[k]
 	if defenses != null:
 		defenses.control(drives)
 
