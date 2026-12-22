@@ -45,6 +45,21 @@
 ## it takes only the rocket's front share. Neither fires at a target beyond
 ## its reach (600 m and 300 m off), nor on the run. Control: rounds a tank's
 ## front doesn't turn wreck the tank facing the recoilless rifle, caught.
+##
+## Squads fight on foot from cover to cover (column.gd): a wave marching on
+## level ground with its platoon riding as the base command puts it on (two
+## squads on tanks, two in trucks), told of the enemy ahead, sets up and
+## bounds on for FIGHT_ON_FOOT_S. Every squad gets off, each only once its
+## vehicle has stopped within drop_m of its place in the line, and gets to
+## its place, midway between the two tanks of its pair; the squads bound in
+## their pairs, never both of a pair on the move for the next line at once
+## (closing up at their places first, a squad catching up may run while the
+## other does); the line moves up only once every pair of squads is up at its
+## places (or stuck, none of it getting nearer for stall_s); and a squad that
+## has stood still longer than it takes to go to ground has always gone to
+## ground. Controls: a wave whose squads never get off, one whose squads run
+## up two at a time and one whose line moves up without waiting for them are
+## each caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -58,6 +73,11 @@ const ExposedSquad = preload("res://tests/controls/exposed_squad.gd")
 const ShowySquad = preload("res://tests/controls/showy_squad.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
 const Gunner = preload("res://sim/pilots/gunner.gd")
+const Column = preload("res://sim/pilots/column.gd")
+const SquadLeader = preload("res://sim/pilots/squad_leader.gd")
+const RidingOnColumn = preload("res://tests/controls/riding_on_column.gd")
+const LockstepSquadsColumn = preload("res://tests/controls/lockstep_squads_column.gd")
+const ImpatientLineColumn = preload("res://tests/controls/impatient_line_column.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -65,6 +85,7 @@ const TESTS: Array[String] = [
 	"test_caught_in_the_open",
 	"test_crews_see_men_only_close_in",
 	"test_anti_tank_weapons_hit_as_laid",
+	"test_squads_fight_on_foot",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -104,6 +125,16 @@ const BEYOND_RECOILLESS_M: float = 600.0
 const BEYOND_LAUNCHER_M: float = 300.0
 const CROSSING_M_S: float = 8.0
 const DUEL_S: int = 80
+## Squads fight on foot: the march numbers, how long the wave is watched, s,
+## how far ahead of its lead the enemy is reported, m, and how far back of
+## its lead each vehicle starts, one after another, m. A squad moving faster
+## than this is on the move, m/s; one this near its place is at it, m.
+const COLUMNS_FILE: String = "res://data/ground/columns.json"
+const FIGHT_ON_FOOT_S: int = 600
+const ENEMY_AHEAD_M: float = 2500.0
+const BUNCHED_M: float = 25.0
+const MOVING_M_S: float = 0.3
+const AT_PLACE_M: float = SquadLeader.THERE_M + 0.5
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -497,6 +528,154 @@ func test_anti_tank_weapons_hit_as_laid() -> Dictionary:
 			says.call(lighter.anti_air_vehicle), says.call(side_on), LAUNCHER_M, says.call(rocket), says.call(front),
 			says.call(rocket_front), direct * share, BEYOND_RECOILLESS_M, BEYOND_LAUNCHER_M, beyond[0], beyond[1],
 			on_the_run, says.call(c_front), "caught" if caught else "NOT CAUGHT"],
+	}
+
+
+## A wave of the march's kinds on level ground, bunched in marching order at
+## the start of a road running north (its last vehicle at the road's start),
+## from a column script, its platoon riding the vehicles the march gives it.
+## Returns [the world, the column, each vehicle's place in the world, each
+## squad's].
+static func platoon_wave(script: GDScript) -> Array:
+	var world: RefCounted = world_on(ramp(0.0))
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var members: Array = []
+	var places: Array = []
+	var count: int = march.wave.size()
+	for i in count:
+		var k: int = world.add_vehicle(march.wave[i], 0.0, -BUNCHED_M * (count - 1 - i), 0.0, 0)
+		places.append(k)
+		members.append(world.vehicles[k])
+	var column: RefCounted = script.new()
+	column.form(members, [[0.0, 0.0], [0.0, -20000.0]], march, DataFiles.load_json(SIGHTS_FILE), 0)
+	var bodies: Array = []
+	var rides: Array = []
+	var squad_places: Array = []
+	for entry in march.platoon:
+		var i: int = int(entry.rides)
+		var k: int = world.add_squad(entry.kind, members[i].position.x, members[i].position.z, 0.0, 0)
+		world.squad_ride(k, places[i], members[i].seats[0])
+		bodies.append(world.squads[k])
+		rides.append(i)
+		squad_places.append(k)
+	column.take_platoon(bodies, rides, DataFiles.load_json(SIGHTS_FILE))
+	return [world, column, places, squad_places]
+
+
+## The wave from a column script, told of the enemy ahead, watched setting up
+## and bounding on with its squads for FIGHT_ON_FOOT_S.
+static func _fight_on_foot(script: GDScript) -> Dictionary:
+	var made: Array = platoon_wave(script)
+	var world: RefCounted = made[0]
+	var column: RefCounted = made[1]
+	var places: Array = made[2]
+	var squad_at: Array = made[3]
+	var numbers: Dictionary = DataFiles.load_json(SQUADS_FILE).rifle_squad
+	var stall: int = roundi(float(column.numbers.stall_s) * SimConstants.TICK_RATE)
+	var drop_m: float = float(column.numbers.drop_m)
+	var still_long: int = roundi((float(numbers.cover_s) + 0.5) * SimConstants.TICK_RATE)
+	var drives: Array = []
+	drives.resize(world.vehicles.size())
+	var squad_drives: Array = []
+	squad_drives.resize(world.squads.size())
+	var count: int = column.squads.size()
+	var out: Dictionary = {"got_off": 0, "off_moving": 0, "off_far": 0, "placed": 0, "midway": true,
+		"both_moving": 0, "advances": 0, "advanced_early": 0, "still_uncovered": 0}
+	var placed: Array = []
+	var still: Array = []
+	for k in count:
+		placed.append(false)
+		still.append(0)
+	column.report_contact(BUNCHED_M * (column.vehicles.size() - 1) + ENEMY_AHEAD_M)
+	for tick in FIGHT_ON_FOOT_S * SimConstants.TICK_RATE:
+		column.look(world)
+		var riding: Array = []
+		for body in column.squads:
+			riding.append(body.riding)
+		var line_was: float = column.line_at
+		var stuck: Array = []
+		for pair in column.squad_pairs:
+			stuck.append(column.ticks - int(pair.get("gained", column.ticks)) >= stall)
+		var out_drives: Array = column.control()
+		for i in out_drives.size():
+			drives[places[i]] = out_drives[i]
+		for k in count:
+			squad_drives[squad_at[k]] = column.squad_drives[k]
+		# The line moved up: every pair of squads up at its places, or stuck.
+		if column.deployed and column.line_at != line_was:
+			out.advances += 1
+			for p in column.squad_pairs.size():
+				var pair: Dictionary = column.squad_pairs[p]
+				if stuck[p]:
+					continue
+				for k in [pair.front, pair.rear]:
+					if k >= 0 and column._in_the_line(k):
+						var place: Vector2 = column._route_point(column.line_at - float(column.squad_places[k][1]),
+							float(column.squad_places[k][0]))
+						var body: RefCounted = column.squads[k]
+						if place.distance_to(Vector2(body.position.x, body.position.z)) > AT_PLACE_M:
+							out.advanced_early += 1
+		world.step([], drives, squad_drives)
+		var forming: bool = column.bounding and not column.deployed
+		for k in count:
+			var body: RefCounted = column.squads[k]
+			if riding[k] >= 0 and body.riding < 0:
+				out.got_off += 1
+				var carrier: RefCounted = world.vehicles[riding[k]]
+				if absf(carrier.speed) >= SquadLeader.STOPPED_M_S:
+					out.off_moving += 1
+				if column.squad_places[k] != null:
+					var place: Vector2 = column._route_point(column.line_at - float(column.squad_places[k][1]),
+						float(column.squad_places[k][0]))
+					if place.distance_to(Vector2(body.position.x, body.position.z)) > drop_m:
+						out.off_far += 1
+			if body.riding >= 0 or body.wrecked:
+				still[k] = 0
+				continue
+			if column.leaders[k].goal != null and column.leaders[k].there():
+				placed[k] = true
+			if absf(body.speed) < 0.01:
+				still[k] += 1
+				if still[k] > still_long and column.bounding and body.covered < 1.0:
+					out.still_uncovered += 1
+			else:
+				still[k] = 0
+		# Both squads of a pair on the move for the next line at once, while it
+		# bounds (not while it closes up).
+		if column.deployed and not forming:
+			for pair in column.squad_pairs:
+				if pair.rear >= 0 and not pair.get("closing", false) and column._in_the_line(pair.front) \
+						and column._in_the_line(pair.rear) \
+						and absf(column.squads[pair.front].speed) > MOVING_M_S \
+						and absf(column.squads[pair.rear].speed) > MOVING_M_S:
+					out.both_moving += 1
+	for k in count:
+		if placed[k]:
+			out.placed += 1
+		var pair: Dictionary = column.pairs[k % column.pairs.size()]
+		var a: Array = column.places[pair.front]
+		var b: Array = column.places[pair.rear]
+		if absf(float(column.squad_places[k][0]) - 0.5 * (float(a[0]) + float(b[0]))) > 0.01:
+			out.midway = false
+	out.squads = count
+	return out
+
+
+func test_squads_fight_on_foot() -> Dictionary:
+	var r: Dictionary = _fight_on_foot(Column)
+	var stay: Dictionary = _fight_on_foot(RidingOnColumn)
+	var lockstep: Dictionary = _fight_on_foot(LockstepSquadsColumn)
+	var impatient: Dictionary = _fight_on_foot(ImpatientLineColumn)
+	var passed: bool = r.got_off == r.squads and r.off_moving == 0 and r.off_far == 0 and r.placed == r.squads \
+			and r.midway and r.both_moving == 0 and r.advances >= 2 and r.advanced_early == 0 and r.still_uncovered == 0
+	var caught: bool = stay.got_off == 0 and lockstep.both_moving > 0 and impatient.advanced_early > 0
+	return {
+		"name": "Squads fight on foot from cover to cover",
+		"passed": passed and caught,
+		"detail": "a wave told of the enemy ahead set up and bounded on for %d s: %d of its %d squads got off, %d while their vehicle moved and %d farther than drop_m from their places; %d got to their places, %s midway between their pairs' tanks; the line moved up %d times, %d times with a squad short of its place and its pair not stuck; %d ticks with both squads of a pair on the move for the next line; %d ticks a squad stood still past going to ground and hadn't; controls: a wave whose squads never get off had %d get off, one whose squads run up two at a time had %d ticks with both of a pair on the move, and one whose line won't wait had it move up %d times with a squad short of its place, %s" % [
+			FIGHT_ON_FOOT_S, r.got_off, r.squads, r.off_moving, r.off_far, r.placed, "each" if r.midway else "NOT ALL",
+			r.advances, r.advanced_early, r.both_moving, r.still_uncovered, stay.got_off, lockstep.both_moving,
+			impatient.advanced_early, "caught" if caught else "NOT CAUGHT"],
 	}
 
 
