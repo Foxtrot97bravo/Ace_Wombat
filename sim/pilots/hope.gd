@@ -143,6 +143,11 @@ func weight() -> float:
 	return _weight()
 
 
+## Whether its crews have seen the enemy keyed `key` running from it.
+func ran(key: String) -> bool:
+	return _seen_running.has(key)
+
+
 ## Whether its crews saw the enemy keyed `key` fire on it within fired_s
 ## of tick `tick`.
 func fired_lately(key: String, tick: int) -> bool:
