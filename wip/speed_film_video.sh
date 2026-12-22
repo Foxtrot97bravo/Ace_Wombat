@@ -19,6 +19,12 @@ declare -A TITLE=(
 	[cloud]="Through a cloud"
 	[break]="Hard break turn over the fields"
 )
+# How long each clip runs (s): the break turn stops at 6.5 s, as the roll-out
+# leaves the nose low and the jet heading for the ground in the last half
+# second, which reads as a crash about to happen rather than a turn.
+declare -A SECONDS_OF=(
+	[deck]=6 [canyon]=5 [afterburner]=7 [cloud]=7.5 [break]=6.5
+)
 : > "$DIR/clips.txt"
 for m in deck canyon afterburner cloud break; do
 	for pass in before new; do
@@ -33,7 +39,7 @@ drawtext=fontfile=$FONT:text='This morning':fontcolor=0xF8F8F8:fontsize=28:x=480
 drawtext=fontfile=$FONT:text='New build':fontcolor=0xA4DCBC:fontsize=28:x=1440-text_w/2:y=600,\
 drawtext=fontfile=$FONT:text='$WHICH':fontcolor=0xC8C8C8:fontsize=20:x=(w-text_w)/2:y=606[v];\
 [2:a]volume=-4dB,aresample=48000[s]" \
-			-map "[v]" -map "[s]" -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest \
+			-map "[v]" -map "[s]" -t ${SECONDS_OF[$m]} -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest \
 			"$DIR/clip_${m}_$pass.mp4"
 		echo "file 'clip_${m}_$pass.mp4'" >> "$DIR/clips.txt"
 	done
