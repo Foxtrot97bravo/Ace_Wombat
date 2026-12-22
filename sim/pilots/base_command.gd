@@ -16,6 +16,14 @@
 ## side's troops get better as the war goes: every so often the waves it
 ## sends come a level up, their crews spotting sooner and seeing farther.
 ##
+## Whatever of a beaten wave (pulled back or broken) gets home, within
+## home_m of its road's start (columns.json), rides out with the next wave
+## down that road, making it bigger, for no tickets (the True Star's
+## regrouping): its vehicles join that wave's marching order among its own
+## by kind, its squads join its platoon, and that wave waits at the road's
+## start for those on foot to get on. A wave once all of it alive has been
+## handed on is no longer the command's to lead.
+##
 ## The command puts its waves into the world and gathers their crews' looks
 ## and their controls each tick, their squads' too; it never moves a vehicle
 ## or a squad any other way. A
@@ -62,6 +70,8 @@ var squad_indices: Array = []
 var _squads_seen: int = 0
 var route_of: Array = []
 var level_of: Array = []
+## How many waves it has sent.
+var waves_sent: int = 0
 ## How many times its waves have been due, and when they next are (a world
 ## tick).
 var times_due: int = 0
@@ -181,21 +191,28 @@ func can_respawn() -> bool:
 	return tickets < 0 or tickets >= int(numbers.get("respawn_tickets", 0))
 
 
-## How many of its waves on route r still have anyone alive, in a vehicle or
-## on foot, those at sea bound for it included.
+## How many of its waves on route r still have anyone alive out on it, in a
+## vehicle or on foot, those at sea bound for it included: a beaten wave's
+## troops home again aren't on the road.
 func on_road(r: int) -> int:
 	var count: int = fleet.at_sea(r) if fleet != null else 0
 	for c in columns.size():
 		if route_of[c] != r:
 			continue
-		var alive: bool = false
-		for body in columns[c].vehicles + columns[c].squads:
-			if not body.wrecked:
-				alive = true
+		var column: RefCounted = columns[c]
+		var beaten: bool = column.broken or column.pulling_back
+		for body in column.vehicles + column.squads:
+			if not body.wrecked and not column.handed.has(body) and not (beaten and _home(column, body)):
+				count += 1
 				break
-		if alive:
-			count += 1
 	return count
+
+
+## Whether one of a wave's vehicles or squads is home: within home_m of its
+## road's start.
+func _home(column: RefCounted, body: RefCounted) -> bool:
+	var start := Vector2(float(column.route[0][0]), float(column.route[0][1]))
+	return Vector2(body.position.x, body.position.z).distance_to(start) <= float(march.get("home_m", -1.0))
 
 
 ## A wave down route r at a level: its vehicles bunched at the road's
@@ -212,16 +229,34 @@ func _send(world: RefCounted, r: int, level: int) -> void:
 ## marched, for a wave only part of which got there (by sea); empty for all.
 func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Array, wave_at: Array = []) -> void:
 	var bunched: float = float(numbers.bunched_m)
-	var members: Array = []
-	var places: Array = []
+	var fresh: Array = []
+	var fresh_places: Array = []
 	for i in kinds.size():
 		var along: float = bunched * (kinds.size() - 1 - i)
 		var at: Array = _point_along(points, along)
 		var k: int = world.add_vehicle(kinds[i], at[0], at[1], at[2], side)
-		places.append(k)
-		members.append(world.vehicles[k])
+		fresh_places.append(k)
+		fresh.append(world.vehicles[k])
+	# Whatever of its beaten waves down this road got home rides out with
+	# this one: their vehicles in its marching order among its own, by kind
+	# (scouts, then the main body, then the convoy).
+	var home: Array = _gather_home(r)
+	var members: Array = []
+	var places: Array = []
+	var at_fresh: Array = []
+	at_fresh.resize(fresh.size())
+	for group in [["scout_car"], ["tank", "anti_air_vehicle"], ["supply_truck"], []]:
+		for i in fresh.size():
+			if fresh[i].id in group or (group.is_empty() and at_fresh[i] == null):
+				at_fresh[i] = members.size()
+				members.append(fresh[i])
+				places.append(fresh_places[i])
+		for h in home[0]:
+			if (h[0].id in group) or (group.is_empty() and not members.has(h[0])):
+				members.append(h[0])
+				places.append(h[1])
 	var column: RefCounted = column_script.new()
-	column.look_offset = (7 * columns.size() + 3 * side) % 24
+	column.look_offset = (7 * waves_sent + 3 * side) % 24
 	column.form(members, points, march, sight_numbers, side)
 	# Its platoon, each squad on the vehicle it rides; one whose vehicle never
 	# got there never came.
@@ -232,23 +267,29 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 		var i: int = int(entry.rides) if wave_at.is_empty() else wave_at.find(int(entry.rides))
 		if i < 0 or i >= members.size() or members[i].seats.is_empty():
 			continue
-		var carrier: RefCounted = members[i]
+		var carrier: RefCounted = fresh[i]
 		var k: int = world.add_squad(String(entry.kind), carrier.position.x, carrier.position.z, carrier.heading, side)
-		world.squad_ride(k, places[i], carrier.seats[0])
+		world.squad_ride(k, fresh_places[i], carrier.seats[0])
 		squad_places.append(k)
 		bodies.append(world.squads[k])
-		rides.append(i)
+		rides.append(at_fresh[i])
 	# Every few waves one squad also carries a shoulder-fired anti-air missile.
 	var missile: Dictionary = march.get("anti_air_missile", {})
-	if not missile.is_empty() and (columns.size() + 1) % maxi(int(missile.every), 1) == 0 \
+	if not missile.is_empty() and (waves_sent + 1) % maxi(int(missile.every), 1) == 0 \
 			and int(missile.squad) < bodies.size():
 		bodies[int(missile.squad)].anti_air_missile = String(missile.missile)
+	# The squads home with it, riding the vehicles home with it or on foot.
+	for h in home[1]:
+		bodies.append(h[0])
+		squad_places.append(h[1])
+		rides.append(members.find(h[0].carrier) if h[0].carrier != null else -1)
 	column.take_platoon(bodies, rides, sight_numbers)
 	var crews: Dictionary = numbers.levels[level]
 	for sight in column.sights + column.squad_sights:
 		sight.reaction = float(crews.reaction_s)
 		sight.optics *= float(crews.optics)
-	var number: int = columns.size()
+	var number: int = waves_sent
+	waves_sent += 1
 	column.give_hope(hope_numbers, 100003 * (side + 1) + 101 * number)
 	column.man_guns(world.bomb_types, world.gun_types, 7919 * (side + 1) + 97 * number)
 	columns.append(column)
@@ -256,6 +297,50 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 	squad_indices.append(squad_places)
 	route_of.append(r)
 	level_of.append(level)
+	_let_go_of_handed()
+
+
+## Everything of its beaten waves (pulled back or broken) down route r that
+## is alive and home, not yet handed on, each handed over now: [vehicles as
+## [body, its place in the world's vehicles], squads as [body, its place in
+## the world's squads]]. A squad home riding a vehicle that isn't comes
+## with neither.
+func _gather_home(r: int) -> Array:
+	var vehicles_home: Array = []
+	var squads_home: Array = []
+	for c in columns.size():
+		var column: RefCounted = columns[c]
+		if route_of[c] != r or not (column.broken or column.pulling_back):
+			continue
+		for i in column.vehicles.size():
+			var vehicle: RefCounted = column.vehicles[i]
+			if not vehicle.wrecked and not column.handed.has(vehicle) and _home(column, vehicle):
+				vehicles_home.append([vehicle, indices[c][i]])
+				column.hand_over(vehicle)
+		for k in column.squads.size():
+			var squad: RefCounted = column.squads[k]
+			if squad.wrecked or column.handed.has(squad) or not _home(column, squad):
+				continue
+			if squad.carrier != null and not column.handed.has(squad.carrier):
+				continue
+			squads_home.append([squad, squad_indices[c][k]])
+			column.hand_over(squad)
+	return [vehicles_home, squads_home]
+
+
+## Lets go of every wave all of whose living members have been handed on to
+## later waves: it's no longer the command's to lead.
+func _let_go_of_handed() -> void:
+	var c: int = 0
+	while c < columns.size():
+		if not columns[c].handed.is_empty() and columns[c].all_handed():
+			columns.remove_at(c)
+			indices.remove_at(c)
+			squad_indices.remove_at(c)
+			route_of.remove_at(c)
+			level_of.remove_at(c)
+		else:
+			c += 1
 
 
 ## The point `along` m along a route of [x, z] points, and the way the route
