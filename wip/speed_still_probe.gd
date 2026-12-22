@@ -28,6 +28,17 @@ func _init() -> void:
 	root.add_child(scene)
 	await process_frame
 	var jet: RefCounted = scene.world.jets[0]
+	if a[1] == "start":
+		# The test range's own start, as it opens.
+		var keep_throttle: float = throttle
+		scene.input_override = func(s: Node) -> void:
+			s.player.pitch = pitch
+			s.player.roll = roll
+			s.player.yaw = 0.0
+			s.player.throttle = keep_throttle
+		await _capture(scene, jet, name, frames)
+		quit()
+		return
 	var forward := Vector3(sin(heading), 0.0, -cos(heading))
 	var attitude: Quaternion = Quaternion(Vector3.UP, -heading) * scene._spawn_attitude(jet)
 	jet.place(spot, forward * speed, attitude)
@@ -44,6 +55,11 @@ func _init() -> void:
 		s.player.roll = roll
 		s.player.yaw = 0.0
 		s.player.throttle = throttle
+	await _capture(scene, jet, name, frames)
+	quit()
+
+
+func _capture(scene: Node, jet: RefCounted, name: String, frames: Array) -> void:
 	var last: int = frames.max()
 	for f in last + 1:
 		await process_frame
@@ -63,4 +79,3 @@ func _init() -> void:
 		print("clutter chunks %d; instances by triangles per mesh, all: %s, within reach: %s" % [scene._clutter.built, total, near])
 	print("%s: %.0f km/h, %.0f m up, %.0f m above the ground, fov %.1f" % [name, jet.velocity.length() * 3.6, jet.position.y,
 		jet.position.y - scene.world.terrain.height_at(jet.position.x, jet.position.z), scene._camera.fov])
-	quit()
