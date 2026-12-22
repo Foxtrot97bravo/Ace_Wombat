@@ -2,8 +2,10 @@
 ## in waves, wave after wave, one down each of its routes every so often
 ## while it has fewer than a few there (res://data/ground/waves.json). Each
 ## wave is formed at the start of its road in marching order and becomes a
-## column (column.gd) with its crews' sights, its hope and its gunners. Waves
-## due together leave one a tick, in route order.
+## column (column.gd) with its crews' sights, its hope and its gunners, and
+## its platoon of infantry (the march's platoon, columns.json), each squad
+## riding the vehicle of the wave it's given, with its leader, its men's
+## sight and its gunner. Waves due together leave one a tick, in route order.
 ##
 ## Its side's tickets are one pile (waves.json): a wave costs one per vehicle
 ## as it leaves, and a pilot's respawn costs respawn_tickets (spend). Without
@@ -13,7 +15,8 @@
 ## sends come a level up, their crews spotting sooner and seeing farther.
 ##
 ## The command puts its waves into the world and gathers their crews' looks
-## and their controls each tick; it never moves a vehicle any other way. A
+## and their controls each tick, their squads' too; it never moves a vehicle
+## or a squad any other way. A
 ## wave it sent stays its own to the end, broken, dug in or gone.
 ##
 ## A base with a fleet (the carrier's) sends its waves by sea: each embarks
@@ -51,6 +54,8 @@ var hope_numbers: Dictionary = {}
 ## the world, the route it took and its level.
 var columns: Array = []
 var indices: Array = []
+## Each wave's squads' places in the world's squads.
+var squad_indices: Array = []
 var route_of: Array = []
 var level_of: Array = []
 ## How many times its waves have been due, and when they next are (a world
@@ -130,7 +135,7 @@ func update(world: RefCounted) -> void:
 		for landed in fleet.come_ashore(world):
 			var points: Array = landed.ashore.duplicate()
 			points.append_array(routes[landed.road])
-			_send_wave(world, landed.road, landed.level, landed.kinds, points)
+			_send_wave(world, landed.road, landed.level, landed.kinds, points, landed.get("wave_at", []))
 
 
 ## What a wave costs: one ticket per vehicle.
@@ -153,17 +158,20 @@ func can_respawn() -> bool:
 	return tickets < 0 or tickets >= int(numbers.get("respawn_tickets", 0))
 
 
-## How many of its waves on route r still have anyone alive, those at sea
-## bound for it included.
+## How many of its waves on route r still have anyone alive, in a vehicle or
+## on foot, those at sea bound for it included.
 func on_road(r: int) -> int:
 	var count: int = fleet.at_sea(r) if fleet != null else 0
 	for c in columns.size():
 		if route_of[c] != r:
 			continue
-		for vehicle in columns[c].vehicles:
-			if not vehicle.wrecked:
-				count += 1
+		var alive: bool = false
+		for body in columns[c].vehicles + columns[c].squads:
+			if not body.wrecked:
+				alive = true
 				break
+		if alive:
+			count += 1
 	return count
 
 
@@ -176,8 +184,10 @@ func _send(world: RefCounted, r: int, level: int) -> void:
 
 ## A wave of these kinds, in marching order, at a level, sent along a route
 ## of [x, z] points (route r's road, or from where it comes ashore up to it):
-## bunched at the route's start, the lead ahead, and formed into a column.
-func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Array) -> void:
+## bunched at the route's start, the lead ahead, and formed into a column,
+## its platoon riding. `wave_at` says where in the whole wave each of these
+## marched, for a wave only part of which got there (by sea); empty for all.
+func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Array, wave_at: Array = []) -> void:
 	var bunched: float = float(numbers.bunched_m)
 	var members: Array = []
 	var places: Array = []
@@ -190,8 +200,24 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 	var column: RefCounted = column_script.new()
 	column.look_offset = (7 * columns.size() + 3 * side) % 24
 	column.form(members, points, march, sight_numbers, side)
+	# Its platoon, each squad on the vehicle it rides; one whose vehicle never
+	# got there never came.
+	var squad_places: Array = []
+	var bodies: Array = []
+	var rides: Array = []
+	for entry in march.get("platoon", []):
+		var i: int = int(entry.rides) if wave_at.is_empty() else wave_at.find(int(entry.rides))
+		if i < 0 or i >= members.size() or members[i].seats.is_empty():
+			continue
+		var carrier: RefCounted = members[i]
+		var k: int = world.add_squad(String(entry.kind), carrier.position.x, carrier.position.z, carrier.heading, side)
+		world.squad_ride(k, places[i], carrier.seats[0])
+		squad_places.append(k)
+		bodies.append(world.squads[k])
+		rides.append(i)
+	column.take_platoon(bodies, rides, sight_numbers)
 	var crews: Dictionary = numbers.levels[level]
-	for sight in column.sights:
+	for sight in column.sights + column.squad_sights:
 		sight.reaction = float(crews.reaction_s)
 		sight.optics *= float(crews.optics)
 	var number: int = columns.size()
@@ -199,6 +225,7 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 	column.man_guns(world.bomb_types, world.gun_types, 7919 * (side + 1) + 97 * number)
 	columns.append(column)
 	indices.append(places)
+	squad_indices.append(squad_places)
 	route_of.append(r)
 	level_of.append(level)
 
@@ -232,10 +259,10 @@ static func look_all(world: RefCounted, bases: Array) -> void:
 	var view: Object = Sight.view_of(world)
 	for base in bases:
 		for column in base.columns:
-			for sight in column.sights:
+			for sight in column.sights + column.squad_sights:
 				sight.view = view
 			column.look(world)
-			for sight in column.sights:
+			for sight in column.sights + column.squad_sights:
 				sight.view = null
 		if base.fleet != null:
 			base.show_targets(world)
@@ -298,13 +325,19 @@ static func _sees(seen: Dictionary) -> bool:
 
 
 ## Every wave's controls for this tick, into `drives` at their
-## vehicles' places in the world (it must be as long as the world's list).
-func control(drives: Array) -> void:
+## vehicles' places in the world (it must be as long as the world's list),
+## and their squads' into `squad_drives` at theirs (as long as the world's
+## squads; left empty, the squads get no controls).
+func control(drives: Array, squad_drives: Array = []) -> void:
 	for c in columns.size():
 		var out: Array = columns[c].control()
 		var places: Array = indices[c]
 		for i in out.size():
 			drives[places[i]] = out[i]
+		if not squad_drives.is_empty():
+			var mine: Array = squad_indices[c]
+			for k in mine.size():
+				squad_drives[mine[k]] = columns[c].squad_drives[k]
 	if defenses != null:
 		defenses.control(drives)
 
