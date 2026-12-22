@@ -18,6 +18,8 @@
 ## 3 km out, marching as columns do and setting up in their lines near
 ## contact, and a battery of six guns off the map (its shells carry no
 ## shooter) shells it wherever their crews see it.
+## Crews that bail out of a wave's vehicles join it on foot, as the bases'
+## do (base_command.gd), and go where it leads them.
 ## Every wave is a column with its hope, told to hold: none pulls back from
 ## a lost fight (Pulling back pays measures that), so each holds until it
 ## breaks. Each tank whose column is still
@@ -47,6 +49,7 @@ const Terrain = preload("res://sim/world/terrain.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
+const BaseCommand = preload("res://sim/pilots/base_command.gd")
 const LossesOnlyHope = preload("res://tests/controls/losses_only_hope.gd")
 const EndlessHope = preload("res://tests/controls/endless_hope.gd")
 
@@ -287,7 +290,17 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	var first_break: int = -1
 	var last_shot: int = 0
 	var tick: int = 0
+	# Crews that bail out join their waves as the bases' do, and go where
+	# their waves lead them.
+	var columns: Array = []
+	var squad_at: Array = []
+	for unit in units:
+		columns.append(unit.column)
+		squad_at.append([])
+	var squads_seen: int = 0
+	var squad_drives: Array = []
 	while tick < FIGHT_SECONDS * 120:
+		squads_seen = BaseCommand.take_crews(world, columns, squad_at, squads_seen)
 		for unit in units:
 			unit.column.look(world)
 		for unit in units:
@@ -302,7 +315,11 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 			var out: Array = unit.column.control()
 			for i in out.size():
 				drives[unit.indices[i]] = out[i]
-		world.step([], drives)
+		squad_drives.resize(world.squads.size())
+		for u in units.size():
+			for k in squad_at[u].size():
+				squad_drives[squad_at[u][k]] = columns[u].squad_drives[k]
+		world.step([], drives, squad_drives)
 		tick += 1
 		if first_break >= 0 and tick - first_break >= RUN_SECONDS * 120:
 			break
