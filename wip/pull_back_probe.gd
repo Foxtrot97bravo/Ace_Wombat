@@ -1,0 +1,213 @@
+## Scratch (Operation Poseidon's wip/): pulling back and regrouping. One wave
+## holds a line 1.5 km up its road from its base on open ground, its platoon
+## on foot in the line; two waves come on at it from 3 km out along roads
+## either side, their platoons riding. All have their sights, hope and
+## gunners, under two base commands. Runs each fight with the holding wave
+## deciding for itself and told to hold; prints when it pulled back or broke,
+## what got home, and what its base's next wave took out.
+## Run: godot --headless --path . --script res://wip/pull_back_probe.gd -- [fights] [first]
+extends SceneTree
+
+const SimWorld = preload("res://sim/sim_world.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+const Column = preload("res://sim/pilots/column.gd")
+const BaseCommand = preload("res://sim/pilots/base_command.gd")
+const HopeTest = preload("res://tests/front_line_hope_test.gd")
+
+const ROAD_BACK_M: float = 1500.0
+const COMING_FROM_M: float = 3000.0
+const COMING_SHORT_M: float = 300.0
+const MOST_S: float = 1200.0
+const RIDE_OUT_S: float = 180.0
+
+
+func _initialize() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var fights: int = int(args[0]) if args.size() > 0 else 1
+	var first: int = int(args[1]) if args.size() > 1 else 0
+	for n in range(first, first + fights):
+		for holds in [false, true]:
+			var t0: int = Time.get_ticks_msec()
+			var r: Dictionary = _fight(n, holds)
+			print("fight %d %s (%.0f s real): %s" % [n, "told to hold" if holds else "decides", (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(r)])
+	quit()
+
+
+func _fight(n: int, holds: bool) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242 + 7919 * n
+	var off: float = rng.randf_range(350.0, 550.0)
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(10.0)
+	var march: Dictionary = DataFiles.load_json("res://data/ground/columns.json")
+	var sight_numbers: Dictionary = DataFiles.load_json("res://data/ground/sights.json")
+	var hope_numbers: Dictionary = DataFiles.load_json("res://data/ground/hope.json")
+	var numbers: Dictionary = DataFiles.load_json("res://data/ground/waves.json").duplicate(true)
+	numbers.every_s = 1.0e9
+	numbers.bases = {
+		"holder": {"side": 0, "tickets": 400, "routes": [{"road": "home", "from": "start"}]},
+		"comers": {"side": 1, "tickets": -1, "routes": [{"road": "left", "from": "start"}, {"road": "right", "from": "start"}]}}
+	var back: float = float(numbers.bunched_m) * (march.wave.size() - 1)
+	var map := {"roads": {
+		"home": {"points": [[0.0, ROAD_BACK_M], [0.0, 0.0]]},
+		"left": {"points": [[-off, -COMING_FROM_M - back], [-off, -COMING_SHORT_M]]},
+		"right": {"points": [[off, -COMING_FROM_M - back], [off, -COMING_SHORT_M]]}}}
+	var holder: RefCounted = BaseCommand.new().configure("holder", numbers, map, march, sight_numbers, hope_numbers)
+	var comers: RefCounted = BaseCommand.new().configure("comers", numbers, map, march, sight_numbers, hope_numbers)
+	holder.next_tick = 1 << 50
+	comers.waves_sent = 2 * n
+	# The holding wave, set up in its line at the end of its road, its
+	# platoon on foot between its pairs' tanks.
+	var held: Array = HopeTest._held_places(march)
+	var unit: RefCounted = HopeTest._unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M,
+			held[1], 0, HopeTest.Role.HOLDS, Column, held[0])
+	var column: RefCounted = unit.column
+	var tanks: Array = []
+	for i in march.wave.size():
+		if march.wave[i] == "tank":
+			tanks.append(i)
+	var bodies: Array = []
+	var rides: Array = []
+	var squad_at: Array = []
+	for k in march.platoon.size():
+		var a: int = tanks[(2 * k) % tanks.size()]
+		var b: int = tanks[(2 * k + 1) % tanks.size()]
+		var x: float = 0.5 * (float(held[0][a]) + float(held[0][b]))
+		var z: float = maxf(float(held[1][a]), float(held[1][b]))
+		var q: int = world.add_squad(String(march.platoon[k].kind), x, z, 0.0, 0)
+		squad_at.append(q)
+		bodies.append(world.squads[q])
+		rides.append(int(march.platoon[k].rides))
+	column.take_platoon(bodies, rides, sight_numbers)
+	column.set_up_in_place()
+	column.give_hope(hope_numbers, 100003 + 101 * n)
+	column.holds = holds
+	column.man_guns(world.bomb_types, world.gun_types, 7919 + 97 * n)
+	var crews: Dictionary = numbers.levels[0]
+	for sight in column.sights + column.squad_sights:
+		sight.reaction = float(crews.reaction_s)
+		sight.optics *= float(crews.optics)
+	holder.columns.append(column)
+	holder.indices.append(unit.indices)
+	holder.squad_indices.append(squad_at)
+	holder.route_of.append(0)
+	holder.level_of.append(0)
+	holder.waves_sent = 1
+	var men_full: int = 0
+	for squad in bodies:
+		men_full += squad.men
+	var bases: Array = [holder, comers]
+	var drives: Array = []
+	var squad_drives: Array = []
+	var tick: int = 0
+	var r: Dictionary = {"off": snappedf(off, 1.0), "pulled_s": -1, "broke_s": -1}
+	var comers_pulled: int = 0
+	var comers_broke: int = 0
+	var comer_least: float = 1.0
+	while tick < roundi(MOST_S * 120.0):
+		_tick(world, bases, drives, squad_drives)
+		tick += 1
+		if r.pulled_s < 0 and column.pulling_back:
+			r.pulled_s = snappedf(tick / 120.0, 0.1)
+			r.at_pull = _state(column)
+		if r.broke_s < 0 and column.broken:
+			r.broke_s = snappedf(tick / 120.0, 0.1)
+			r.at_break = _state(column)
+		for c in comers.columns:
+			comer_least = minf(comer_least, c.hope.hope)
+		if (column.pulling_back or column.broken) and _all_home(holder, column):
+			break
+		if _alive(column) == 0:
+			break
+	for c in comers.columns:
+		comers_pulled += int(c.pulling_back)
+		comers_broke += int(c.broken)
+	r.end_s = snappedf(tick / 120.0, 0.1)
+	r.end = _state(column)
+	r.comers = {"pulled": comers_pulled, "broke": comers_broke, "least_hope": snappedf(comer_least, 0.01),
+		"alive": [_alive(comers.columns[0]), _alive(comers.columns[1])]}
+	# What got home, and the next wave its base sends.
+	var home_vehicles: Array = []
+	var home_squads: Array = []
+	var home_men: int = 0
+	for vehicle in column.vehicles:
+		if not vehicle.wrecked and holder._home(column, vehicle):
+			home_vehicles.append(vehicle)
+	for squad in column.squads:
+		if not squad.wrecked and holder._home(column, squad):
+			home_squads.append(squad)
+			home_men += squad.men
+	r.home = {"vehicles": home_vehicles.size(), "of": column.vehicles.size(), "squads": home_squads.size(),
+		"men": home_men, "men_full": men_full}
+	var tickets: int = holder.tickets
+	holder.next_tick = world.tick
+	holder.update(world)
+	var next: RefCounted = holder.columns.back()
+	var joined_v: int = 0
+	var joined_s: int = 0
+	for vehicle in home_vehicles:
+		joined_v += int(next.vehicles.has(vehicle))
+	for squad in home_squads:
+		joined_s += int(next.squads.has(squad))
+	r.next = {"cost": tickets - holder.tickets, "wave_cost": holder.wave_cost(), "vehicles": next.vehicles.size(),
+		"squads": next.squads.size(), "joined_vehicles": joined_v, "joined_squads": joined_s,
+		"columns": holder.columns.size()}
+	# It rides out: where the troops that got home are after a while.
+	var starts: Dictionary = {}
+	for body in home_vehicles + home_squads:
+		starts[body] = Vector2(body.position.x, body.position.z)
+	for t in roundi(RIDE_OUT_S * 120.0):
+		_tick(world, bases, drives, squad_drives)
+	var moved_least: float = INF
+	var on_foot: int = 0
+	var gone: int = 0
+	for body in home_vehicles + home_squads:
+		if body.wrecked:
+			gone += 1
+			continue
+		moved_least = minf(moved_least, Vector2(body.position.x, body.position.z).distance_to(starts[body]))
+		if body.get("riding") != null and body.riding < 0:
+			on_foot += 1
+	r.ride_out = {"moved_least": snappedf(moved_least, 1.0), "squads_on_foot": on_foot, "lost": gone,
+		"set_off": next._set_off, "lead_along": snappedf(next.drivers[0].along, 1.0)}
+	return r
+
+
+func _tick(world: RefCounted, bases: Array, drives: Array, squad_drives: Array) -> void:
+	for base in bases:
+		base.update(world)
+	drives.resize(world.vehicles.size())
+	squad_drives.resize(world.squads.size())
+	BaseCommand.look_all(world, bases)
+	for base in bases:
+		base.control(drives, squad_drives)
+	world.step([], drives, squad_drives)
+
+
+static func _state(column: RefCounted) -> Dictionary:
+	var wrecked: int = 0
+	for vehicle in column.vehicles:
+		wrecked += int(vehicle.wrecked)
+	var men: int = 0
+	for squad in column.squads:
+		if not squad.wrecked:
+			men += squad.men
+	return {"hope": snappedf(column.hope.hope, 0.01), "lost": snappedf(column.hope.share_lost(), 0.01),
+		"wrecked": wrecked, "men": men, "squads": column.squads.size(),
+		"enemies": snappedf(column.hope.seen_enemies, 0.1), "friends": snappedf(column.hope.seen_friends, 0.1)}
+
+
+static func _alive(column: RefCounted) -> int:
+	var alive: int = 0
+	for body in column.vehicles + column.squads:
+		alive += int(not body.wrecked)
+	return alive
+
+
+static func _all_home(base: RefCounted, column: RefCounted) -> bool:
+	for body in column.vehicles + column.squads:
+		if not body.wrecked and not base._home(column, body):
+			return false
+	return true
