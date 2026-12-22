@@ -898,7 +898,8 @@ func _air_alpha() -> float:
 func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed: float, q: float, dt: float) -> Vector3:
 	if speed < 1.0 or q < 1.0:
 		return Vector3.ZERO
-	var air: Vector3 = orientation.inverse() * (velocity - _wind)
+	# At the speed the forces are worked out at, like `speed` (see speed_ratio).
+	var air: Vector3 = orientation.inverse() * (velocity - _wind) / speed_ratio
 	var a: float = atan2(-air.y, -air.z)
 	var b: float = asin(clampf(air.x / speed, -1.0, 1.0))
 	var m: float = speed / _sound
