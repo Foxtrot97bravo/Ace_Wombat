@@ -161,12 +161,11 @@ static func fight(n: int, holds: bool, measure_tick: int) -> Dictionary:
 					all_beaten = false
 			if all_beaten:
 				r.won_s = snappedf(tick / 120.0, 0.1)
-		# An enemy wave pulling back after the measured one gave way.
-		if gave_way >= 0:
-			for c in enemies:
-				if c.pulling_back and not enemy_pulled.has(c):
-					enemy_pulled[c] = true
-					r.enemy_pulled_after += 1
+		# An enemy wave starting to pull back after the measured one gave way.
+		for c in enemies:
+			if gave_way >= 0 and c.pulling_back and not enemy_pulled.get(c, false):
+				r.enemy_pulled_after += 1
+			enemy_pulled[c] = c.pulling_back
 		# Gone home with no spot: once all it has left is home, its base sends
 		# its next wave down its road, which takes them along.
 		if not home_sent and measured.pulling_back and measured.fall_back_to == -INF and _all_home(base, measured):
