@@ -136,7 +136,8 @@ can't be felt in empty sky; AC8 is real scale (older games faked it 10x)
 and locks 60 fps. Our test range: open sky, plain ground, few clouds at
 fight height, so almost nothing goes past.
 
-Plan (waiting for Kish's go):
+Plan (Kish said go on 22 Dec, about 14:50 UTC: his laptop runs the
+prototype at 60 frames a second and 100% sim speed, so step 6 needs nothing):
 1. Ground full of things to pass: detail from metres to hundreds of
    metres, and things standing on it (trees, rocks, houses, roads, the
    trucks). Test versions in code; real art later (art director, modeller).
@@ -151,3 +152,48 @@ Plan (waiting for Kish's go):
 6. Kish's laptop frame rate (top-right readout) - under 60 is its own fix.
 7. Kish flies it: four moments plus a canyon run and a cloud punch. Speed
    number stays 2 unless it still feels slow after this.
+
+### Speed feel status (22 Dec)
+
+- [x] Step 5, the stand-ins: air specks off (737d34f, `show_air_specks`);
+      the wind's hiss follows the speed the jet feels (37a5906): test build
+      at 2,000 km/h 2.6 dB quieter and less hissy than this morning, still
+      about 3 dB over today's flight at 830 km/h (the jet pushes more air).
+- [x] Step 1, the ground: the ground shader draws fields with hedges and
+      crop rows, copses, scrub, rock, beach and waves; the 100 m and 1 km
+      grids are gone (9db0bf6). Woods, hedge trees, rocks and farm buildings
+      in 1 km chunks built off the main thread from the same noise
+      (game/test_range/ground_clutter.gd, d7c2ce8); scenery only, nothing
+      collides with them yet. Not done: roads, moving trucks.
+- [x] Step 2, clouds: the cloud puff weather kind (d9f4b5a, ff0de76), 46
+      puffs in data/weather/test_range_cloud_field.json (e5e2b00, made by
+      wip/make_cloud_field.py; test_range_weather.json untouched, tests load
+      it), drawn as heaps (94d13b8) where the sim has them, a grey flash
+      going in (23e545a), a cloud event in the feedback (08f49bf) and a rush
+      of air in the sound (bd1e420); far puffs skipped in the wind field,
+      same answers (0eabb0a, wip/cloud_puff_probe.gd). Not done: cloud
+      layers.
+- [x] Step 3, camera (805e9bb): lens 55 to 69 deg from 700 to 2,400 km/h,
+      afterburner kick (5 m back, 4 deg wider, a shake), a faint tremble
+      near top speed. Not done: motion blur.
+- [x] Step 4, starts (677172a): Air start 450 m over the farmland at
+      (2000, 450, 5000) heading north; AI fights at FIGHT_AT
+      (3000, 1300, 3000) among the low puffs. wip/fight_start_probe.gd, both
+      sides AI-flown, two fights per level: none ended in the ground, lowest
+      853 m over it.
+- [x] Checks: identity probe unchanged (all five hashes above). Stage 12: 4
+      of 5; "Heat-seeker range inside storm cloud" fails (the storm doesn't
+      cut the lock range), and fails the same at 1acf439 before any of this:
+      missile side, Kish's, left alone. Stage 14 all passed. Visual tests
+      both passed (Display readable at the deepest vignette; Test range
+      weapon keys). The weapon keys test's control world (no trucks) trips
+      the assert in sim_world.gd restore ("The snapshot holds squads this
+      world never had", from ec8112e, another session's) and prints a
+      SCRIPT ERROR, at 1acf439 too; the test still passes.
+- [x] Before and after: wip/speed_film_probe.gd films each moment with its
+      sound at the same spot in this morning's build (a copy of the project
+      at 1acf439) and the new one; wip/speed_film_video.sh joins them, each
+      moment twice (this morning's sound, then the new build's):
+      /home/claude/ace_wombat_speed_before_after.mp4.
+- [ ] Step 7: Kish flies it. If his frame rate drops with the trees, the
+      lever is REACH in ground_clutter.gd (how far out each kind is drawn).
