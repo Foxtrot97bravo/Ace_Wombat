@@ -95,9 +95,11 @@ var spread: float = 4.0
 var covered: float = 0.0
 var dug: float = 0.0
 ## The vehicle it rides (its index in the world's vehicles), or -1 on foot,
-## and where on it, in the vehicle's own axes from its base.
+## and where on it, in the vehicle's own axes from its base; and that
+## vehicle itself, or null (the world sets it again on a restore).
 var riding: int = -1
 var seat := Vector3.ZERO
+var carrier: RefCounted = null
 var was_position := Vector3.ZERO
 
 ## Its anti-tank weapon, as gunner.gd lays a vehicle's gun.
@@ -193,6 +195,7 @@ func place(world: RefCounted, x: float, z: float, toward: float) -> void:
 	covered = 0.0
 	dug = 0.0
 	riding = -1
+	carrier = null
 	position = Vector3(x, world.structures.surface_at(x, z, world.terrain)[0], z)
 	was_position = position
 
@@ -201,6 +204,7 @@ func place(world: RefCounted, x: float, z: float, toward: float) -> void:
 ## vehicle's own axes from its base.
 func ride(world: RefCounted, vehicle_index: int, at_seat: Vector3) -> void:
 	riding = vehicle_index
+	carrier = world.vehicles[vehicle_index]
 	seat = at_seat
 	speed = 0.0
 	covered = 0.0
