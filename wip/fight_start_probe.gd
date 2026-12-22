@@ -1,43 +1,69 @@
 extends SceneTree
-## Starts each of the test range's AI fights (7, 8, 9) and flies it for a
-## minute with the player's jet hands off at 80% throttle, headless, and
-## prints where the AI jet went: how low it got over the ground, whether it
-## or you hit anything, and how close it came to you. For checking a change
-## to where the fights start.
-##   godot --headless --path . --script res://wip/fight_start_probe.gd
+## Starts each of the test range's AI fights (7, 8, 9) in a fresh range, with
+## your jet flown by an AI pilot of the same level through the same controls
+## you'd use, and flies it for up to two minutes, headless. Prints how low
+## each jet got over the ground and how the fight ended. For checking a change
+## to where the fights start: nobody should fly into the ground.
+##   godot --headless --path . --script res://wip/fight_start_probe.gd [fights per level]
 
-const SECONDS: float = 60.0
+const AIPilot = preload("res://sim/pilots/ai/ai_pilot.gd")
+const Skill = preload("res://sim/pilots/ai/skill.gd")
+const SECONDS: float = 120.0
+const NAMES: Array = ["Rookie", "Veteran", "Ace"]
 
 
 func _init() -> void:
-	var scene: Node = load("res://game/test_range/test_range.tscn").instantiate()
-	root.add_child(scene)
-	await process_frame
-	scene.input_override = func(s: Node) -> void:
-		s.player.pitch = 0.0
-		s.player.roll = 0.0
-		s.player.yaw = 0.0
-		s.player.throttle = 0.8
+	var a: PackedStringArray = OS.get_cmdline_user_args()
+	var runs: int = int(a[0]) if a.size() > 0 else 1
+	var ground_hits: int = 0
 	for level in 3:
-		scene._fly_again(scene.Start.FIGHT_ROOKIE + level)
-		var me: RefCounted = scene.world.jets[0]
-		var ai: RefCounted = scene.world.jets[scene._ai_index]
-		var low_ai: float = 1e9
-		var low_me: float = 1e9
-		var nearest: float = 1e9
-		var high_ai: float = 0.0
-		var t: float = 0.0
-		while t < SECONDS:
-			scene._process(0.1)
-			t += 0.1
-			low_ai = minf(low_ai, ai.position.y - scene.world.terrain.height_at(ai.position.x, ai.position.z))
-			low_me = minf(low_me, me.position.y - scene.world.terrain.height_at(me.position.x, me.position.z))
-			high_ai = maxf(high_ai, ai.position.y)
-			nearest = minf(nearest, ai.position.distance_to(me.position))
-			if me.crashed or me.killed or ai.crashed or ai.killed:
-				break
-		print("%s: %.0f s; AI lowest %.0f m over the ground, highest %.0f m up, nearest you %.0f m; you lowest %.0f m%s%s%s%s" % [
-			["Rookie", "Veteran", "Ace"][level], t, low_ai, high_ai, nearest, low_me,
-			", AI CRASHED" if ai.crashed else "", ", AI shot down" if ai.killed else "",
-			", you CRASHED" if me.crashed else "", ", you shot down" if me.killed else ""])
+		for run in runs:
+			var scene: Node = load("res://game/test_range/test_range.tscn").instantiate()
+			root.add_child(scene)
+			await process_frame
+			for k in run:
+				scene._fights += 1
+			scene._fly_again(scene.Start.FIGHT_ROOKIE + level)
+			var world: RefCounted = scene.world
+			var team_of := PackedInt32Array()
+			for j in world.jets.size():
+				team_of.append(0 if j == 0 else 1)
+			var mine: RefCounted = AIPilot.new(world, 0, team_of, null, Skill.make(level, scene.FIGHT_TEMPERAMENT, scene._ai_data), {
+				"flight": PackedInt32Array([0]),
+				"job": {"kind": "patrol", "centre": scene.FIGHT_AT, "radius": 3000.0, "altitude": scene.FIGHT_AT.y},
+				"seed": 100 + run, "home": scene.SPAWN_POSITION})
+			scene.input_override = func(s: Node) -> void:
+				var given: RefCounted = mine.fly()
+				s.player.pitch = given.pitch
+				s.player.roll = given.roll
+				s.player.yaw = given.yaw
+				s.player.throttle = given.throttle
+				s.player.buttons = given.buttons
+			var me: RefCounted = world.jets[0]
+			var ai: RefCounted = world.jets[scene._ai_index]
+			var low_ai: float = 1e9
+			var low_me: float = 1e9
+			var t: float = 0.0
+			while t < SECONDS:
+				scene._process(1.0 / 120.0)
+				t += 1.0 / 120.0
+				low_ai = minf(low_ai, ai.position.y - world.terrain.height_at(ai.position.x, ai.position.z))
+				low_me = minf(low_me, me.position.y - world.terrain.height_at(me.position.x, me.position.z))
+				if me.crashed or me.killed or ai.crashed or ai.killed:
+					break
+			if me.crashed or ai.crashed:
+				ground_hits += 1
+			var ended: String = "still fighting"
+			if ai.crashed:
+				ended = "the AI flew into the ground"
+			elif me.crashed:
+				ended = "your jet flew into the ground"
+			elif ai.killed:
+				ended = "the AI was shot down"
+			elif me.killed:
+				ended = "your jet was shot down"
+			print("%s fight %d: %.0f s, %s; lowest over the ground: AI %.0f m, yours %.0f m" % [NAMES[level], run + 1, t, ended, low_ai, low_me])
+			scene.queue_free()
+			await process_frame
+	print("fights that ended in the ground: %d of %d" % [ground_hits, 3 * runs])
 	quit()
