@@ -1220,10 +1220,24 @@ func _make_terrain_mesh(terrain: RefCounted) -> MeshInstance3D:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := ShaderMaterial.new()
 	material.shader = TerrainShader
+	material.set_shader_parameter("detail", _ground_detail())
 	mesh.surface_set_material(0, material)
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	return instance
+
+
+## The ground shader's detail: a seamless tile of noise, the same every run,
+## that it lays over the ground at several sizes.
+static func _ground_detail() -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = 7
+	noise.frequency = 0.005
+	noise.fractal_octaves = 4
+	var image: Image = noise.get_seamless_image(512, 512)
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
 
 
 ## A 15 m wireframe jet: fuselage, delta wing, tailplane and fin. Nose points -Z.
