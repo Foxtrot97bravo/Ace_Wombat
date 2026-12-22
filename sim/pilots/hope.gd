@@ -20,7 +20,7 @@
 ## rounds hurt jets. Its numbers are in res://data/ground/hope.json.
 ##
 ## An enemy moving away is running from it only once it has stopped
-## fighting: one its crews saw fire on it within fired_s, or one within
+## fighting: one its crews saw fire on it within still_fighting_s, or one within
 ## with_firing_m of one in sight that they did, is pulling back with a unit
 ## still in the fight, not broken (Front Line piece 13). It also keeps count
 ## of the enemies its crews have seen go up, for whether it can still win
@@ -148,10 +148,11 @@ func ran(key: String) -> bool:
 	return _seen_running.has(key)
 
 
-## Whether its crews saw the enemy keyed `key` fire on it within fired_s
-## of tick `tick`.
+## Whether its crews saw the enemy keyed `key` fire on it within
+## still_fighting_s (or fired_s, without one) of tick `tick`.
 func fired_lately(key: String, tick: int) -> bool:
-	return tick - int(_fired_on_it.get(key, LONG_AGO)) <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE)
+	var within: float = float(numbers.get("still_fighting_s", numbers.fired_s))
+	return tick - int(_fired_on_it.get(key, LONG_AGO)) <= roundi(within * SimConstants.TICK_RATE)
 
 
 ## Whether an enemy its crews see (keyed `key`, at `at`) is still in the
