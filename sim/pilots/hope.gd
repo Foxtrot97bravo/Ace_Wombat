@@ -24,7 +24,9 @@
 ## man counts as man_share of a vehicle, in its strength and its losses (a
 ## man lost drops its hope man_share as much as a vehicle going up). An enemy
 ## squad seen counts as one enemy, as a vehicle does, running from it or
-## coming on.
+## coming on. A crew that bails out of one of its vehicles (Front Line piece
+## 13) joins it as a squad: the vehicle counts as lost, and men of the crew
+## lost after count as men lost.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -154,8 +156,12 @@ func _count_losses(tick: int, members: Array) -> void:
 
 
 ## When it last threw fire back: a gun reloading after a shell, or rounds
-## gone out.
+## gone out. Members that joined since (crews that bailed out, sim_world.gd)
+## are watched from now.
 func _count_shots(tick: int, members: Array) -> void:
+	for i in range(_reloads.size(), members.size()):
+		_reloads.append(members[i].reload_left)
+		_rounds.append(members[i].rounds_fired)
 	for i in members.size():
 		var member: RefCounted = members[i]
 		if member.reload_left > _reloads[i] or member.rounds_fired > _rounds[i]:
