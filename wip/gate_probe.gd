@@ -179,7 +179,13 @@ static func fight(n: int, holds: bool) -> Dictionary:
 			r.joined_s = snappedf(tick / 120.0, 0.1)
 			r.join_cost = tickets - base.tickets - (base.waves_sent - waves_sent_at) * base.wave_cost()
 		if OS.get_environment("TIMELINE") != "" and tick % 480 == 0:
-			print(_timeline(tick, measured, enemies))
+			var own: Array = []
+			for c in base.columns:
+				if c != measured:
+					own.append("%s %.2f front %.0f rear %.0f" % ["broken" if c.broken else "pulling back" if c.pulling_back
+							else "holding spot" if c.holding_spot else "dug in" if c.dug_in else "bounding" if c.bounding else "marching",
+							c.hope.hope, BaseCommand._foremost(c), BaseCommand._rearmost(c)])
+			print(_timeline(tick, measured, enemies) + " | own %s | its rear %.0f line %.0f" % [own, BaseCommand._rearmost(measured), measured.line_at])
 		if OS.get_environment("FINE") != "":
 			var span: PackedStringArray = OS.get_environment("FINE").split(",")
 			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 240 == 0:
