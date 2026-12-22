@@ -69,19 +69,19 @@
 ## with an anti-tank weapon, a gunner. On the march they ride. Once the wave
 ## sets up, a truck carrying a squad closes up to drop_back_m behind the
 ## vehicle ahead of it instead of keeping the convoy's distance, and each
-## squad gets off once its vehicle has stopped. Each takes a place in the
-## line midway between the two tanks of a pair, running there; then they
-## bound as the tanks do, in pairs of squads, one running up to the next line
-## while the other holds, and the line moves up only once they're up too (or
-## have been at it stall_s). Wherever they stop they go to ground, spread out.
-## Pursuing, those on foot run after the line. Its fight over, a fresh wave
-## waits up to remount_most_s for its squads on foot within remount_m of a
-## free seat to get back on (each its own vehicle's, or the nearest free one)
-## before it drives on; any still on foot follow it on foot, walking along its
-## route, and join its line again when it next sets up. Digging in, they get
-## off and dig in at their places in the line. Broken, those riding run home
-## with their vehicles and those on foot run home on foot, back along the
-## route.
+## squad gets off once its vehicle has stopped within drop_m of the squad's
+## place in the line. Each takes a place in the line midway between the two
+## tanks of a pair, running there; then they bound as the tanks do, in pairs
+## of squads, one running up to the next line while the other holds, and the
+## line moves up only once they're up too (or have been at it stall_s).
+## Wherever they stop they go to ground, spread out. Pursuing, those on foot
+## run after the line. Its fight over, a fresh wave waits up to
+## remount_most_s for its squads on foot to catch up and get back on (each
+## its own vehicle's seat, or the nearest free one) before it drives on; any
+## still on foot then follow it on foot, walking along its route, and join
+## its line again when it next sets up. Digging in, they get off and dig in
+## at their places in the line. Broken, those riding run home with their
+## vehicles and those on foot run home on foot, back along the route.
 ##
 ## A column is an input source like a pilot: its drivers' and its squad
 ## leaders' controls are recorded in the tick history.
@@ -1330,8 +1330,8 @@ func _hold() -> Array:
 
 
 ## Whether it waits for its squads to get back on before it drives on: it
-## has waited less than remount_most_s, and some squad on foot has a seat
-## near enough to make for (_claim_seats). It starts waiting the first time.
+## has waited less than remount_most_s, and some squad on foot has a seat to
+## make for (_claim_seats). It starts waiting the first time.
 func _waiting_for_squads() -> bool:
 	if squads.is_empty():
 		return false
@@ -1345,10 +1345,9 @@ func _waiting_for_squads() -> bool:
 
 
 ## The seat each squad on foot makes for, in squad order: its own vehicle's,
-## if that's alive, within remount_m and the seat free, or else the nearest
-## free seat within remount_m on a living vehicle of the column. A seat a
-## squad rides, or one an earlier squad makes for, is taken. A squad with no
-## seat that near makes for none.
+## if that's alive and the seat free, or else the nearest free seat on a
+## living vehicle of the column. A seat a squad rides, or one an earlier
+## squad makes for, is taken.
 func _claim_seats() -> void:
 	_claims = {}
 	if _world == null:
@@ -1366,11 +1365,9 @@ func _claim_seats() -> void:
 		if squad.wrecked or squad.riding >= 0:
 			continue
 		var best := Vector2i(-1, -1)
-		var near: float = float(numbers.get("remount_m", INF))
-		var nearest: float = near * near
+		var nearest: float = INF
 		var own: int = carriers[k]
-		if own >= 0 and not vehicles[own].wrecked \
-				and squad.position.distance_squared_to(vehicles[own].position) <= nearest:
+		if own >= 0 and not vehicles[own].wrecked:
 			for n in vehicles[own].seats.size():
 				if not taken.has(Vector2i(own, n)):
 					best = Vector2i(own, n)
@@ -1381,7 +1378,7 @@ func _claim_seats() -> void:
 					continue
 				for n in vehicles[v].seats.size():
 					var d: float = squad.position.distance_squared_to(vehicles[v].position)
-					if not taken.has(Vector2i(v, n)) and d <= nearest:
+					if not taken.has(Vector2i(v, n)) and d < nearest:
 						nearest = d
 						best = Vector2i(v, n)
 		if best.x >= 0:
@@ -1426,14 +1423,19 @@ func _carrier_stopped(k: int) -> bool:
 	return squad.riding >= 0 and _world != null and absf(_world.vehicles[squad.riding].speed) < SquadLeader.STOPPED_M_S
 
 
-## Set up: riding, it gets off once its vehicle has stopped; on foot, it
-## goes to ground spread out wherever it stops, forming up at its place in
-## the line while the line forms. Bounding, its pair's orders this tick
-## stand (_bound_squads).
+## Set up: riding, it gets off once its vehicle has stopped within drop_m of
+## its place in the line; on foot, it goes to ground spread out wherever it
+## stops, forming up at its place in the line while the line forms.
+## Bounding, its pair's orders this tick stand (_bound_squads).
 func _squad_sets_up(k: int) -> void:
-	if squads[k].riding >= 0:
+	var squad: RefCounted = squads[k]
+	if squad.riding >= 0:
 		leaders[k].stay()
-		leaders[k].held = DriveInput.GET_OFF if _carrier_stopped(k) else 0
+		var near: bool = squad_places[k] == null
+		if not near:
+			var place: Vector2 = _route_point(line_at - float(squad_places[k][1]), float(squad_places[k][0]))
+			near = place.distance_to(Vector2(squad.position.x, squad.position.z)) <= float(numbers.get("drop_m", INF))
+		leaders[k].held = DriveInput.GET_OFF if near and _carrier_stopped(k) else 0
 		return
 	leaders[k].held = DriveInput.COVER | DriveInput.SPREAD
 	if squad_places[k] == null:
