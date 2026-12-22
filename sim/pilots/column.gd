@@ -66,7 +66,8 @@
 ##
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
-## the enemies its crews see still fighting more than its friends. Until then
+## no way to win as its crews see it, the enemy wearing it down faster than it
+## wears the enemy down (_cant_win). Until then
 ## it attacks, and a unit that's winning never pulls back; one told to hold
 ## (holds) never does, holding until it breaks. Pulling back, it
 ## turns for home as a broken unit runs, each vehicle keeping the way it stood
@@ -468,17 +469,24 @@ func look(world: RefCounted) -> void:
 
 ## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
 ## squad is reported where it lies along the route. Returns 1 if one in
-## sight still fights it, plus 2 if one in sight runs from it.
+## sight still fights it, plus 2 if one in sight runs from it. One its crews
+## saw fire on it lately (hope.gd) still fights it, moving away or not: it
+## pulls back, it doesn't run.
 func _take_in(body: RefCounted, sight: RefCounted) -> int:
 	var took: int = 0
-	for seen in sight.spotted():
-		if seen.kind != "vehicle" and seen.kind != "squad":
+	var contacts: Dictionary = sight.contacts
+	for key in contacts:
+		var seen: Dictionary = contacts[key]
+		if (seen.kind != "vehicle" and seen.kind != "squad") or not seen.get("spotted", false):
 			continue
 		report_contact(_line.nearest_along(Vector2(seen.at.x, seen.at.z)))
 		_sighted = true
-		if seen.in_sight and _fights_on(body, seen):
+		if not seen.in_sight:
+			continue
+		var firing: bool = hope != null and hope.fired_lately(key, ticks)
+		if _fights_on(body, seen, firing):
 			took |= 1
-		elif seen.in_sight and _runs_from(body, seen):
+		elif _runs_from(body, seen, firing):
 			took |= 2
 	return took
 
@@ -1193,11 +1201,22 @@ func _run_home() -> void:
 
 ## Whether it pulls back, the fight in front of it lost: not told to hold,
 ## set up against an enemy its own crews saw, its hope down to
-## pull_back_hope, and the enemies they see still fighting more than its
-## friends (hope.gd). One that's winning isn't beaten, however low its hope.
+## pull_back_hope, and no way to win (_cant_win). One that's winning isn't
+## beaten, however low its hope.
 func _beaten() -> bool:
 	return not holds and (bounding or dug_in) and _sighted \
-			and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) and hope.seen_enemies > hope.seen_friends
+			and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) and _cant_win()
+
+
+## Whether it can't win the fight in front of it, as its crews see it: at
+## the rate the fight has gone, the enemy wears it down before it wears the
+## enemy down. That is when what it has lost (hope.gd, a man counting
+## man_share of a vehicle), times the enemies its crews see still fighting,
+## is more than the enemies they have seen go up, times its friends (its own
+## living members and the friends they see): Lanchester's square law, where
+## each side's losses come at a rate set by the other's numbers.
+func _cant_win() -> bool:
+	return hope.weight_lost() * hope.seen_enemies > float(hope.killed) * hope.seen_friends
 
 
 ## Pulls back from a lost fight: turns for home, in order (see above).
@@ -1284,23 +1303,24 @@ func _run() -> Array:
 
 
 ## Whether an enemy a crew sees is one it still has a fight with: within the
-## contact distance of it, and not running from it (moving away faster than
-## fleeing_m_s).
-func _fights_on(vehicle: RefCounted, seen: Dictionary) -> bool:
+## contact distance of it, and firing on it lately (`firing`) or not running
+## from it (moving away faster than fleeing_m_s).
+func _fights_on(vehicle: RefCounted, seen: Dictionary, firing: bool = false) -> bool:
 	var away: Vector3 = seen.at - vehicle.position
 	if away.length() > float(numbers.contact_m):
 		return false
 	away.y = 0.0
-	if away.length() < 1.0:
+	if firing or away.length() < 1.0:
 		return true
 	return Vector3(seen.heading).dot(away.normalized()) <= float(numbers.get("fleeing_m_s", INF))
 
 
 ## Whether an enemy a crew sees is running from it: within the contact
-## distance of it, and moving away faster than fleeing_m_s.
-func _runs_from(vehicle: RefCounted, seen: Dictionary) -> bool:
+## distance of it, moving away faster than fleeing_m_s and not firing on it
+## lately (`firing`).
+func _runs_from(vehicle: RefCounted, seen: Dictionary, firing: bool = false) -> bool:
 	var away: Vector3 = seen.at - vehicle.position
-	if away.length() > float(numbers.contact_m):
+	if firing or away.length() > float(numbers.contact_m):
 		return false
 	away.y = 0.0
 	if away.length() < 1.0:
