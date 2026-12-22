@@ -639,15 +639,13 @@ func _form_line() -> void:
 			pair.since = ticks
 
 
-## Whether every living tank and anti-air vehicle is up to its place behind
-## the line, and on its lane there or stopped (it can get no nearer).
+## Whether every living tank and anti-air vehicle has stopped up at its place
+## behind the line (on its lane, or as near it as it could get).
 func _in_places() -> bool:
 	for i in vehicles.size():
 		if places[i] == null or vehicles[i].wrecked:
 			continue
-		if drivers[i].along < _end_for(i, line_at - places[i][1]) - PLACE_AGREE_M:
-			return false
-		if absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_LANE_M and vehicles[i].speed != 0.0:
+		if vehicles[i].speed != 0.0 or drivers[i].along < _end_for(i, line_at - places[i][1]) - PLACE_AGREE_M:
 			return false
 	return true
 
