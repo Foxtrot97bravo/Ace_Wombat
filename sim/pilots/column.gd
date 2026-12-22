@@ -1272,28 +1272,41 @@ func _beaten() -> bool:
 ## Whether it can't win the fight in front of it, as its crews see it: the
 ## enemies they know of (_known_enemies) are more than pull_back_odds times
 ## its friends (its own living members and the friends they see); it has lost
-## members, and they see none of the enemy fighting it and have seen none of
-## them go up, so it can't hurt whatever is hurting it; or more than
+## fighting members (its supply trucks left out: a truck shot behind the line
+## says nothing of whether the line can win), and they see none of the enemy
+## fighting it and have seen none of them go up, so it can't hurt whatever is
+## hurting it; or more than
 ## pull_back_trade_odds times, and at the rate the fight has gone, the
-## enemies they have seen go up for each one it has lost, those enemies would
-## still outnumber its friends by the time it has lost all it can lose
-## before it breaks (its break share of its strength, hope.gd; a man counts
-## man_share of a vehicle). With nothing lost yet, the second gives it no
-## reason to think so.
+## enemies they have seen go up for each fighting member it has lost, those
+## enemies would still outnumber its friends by the time it has lost all it
+## can lose before it breaks (its break share of its strength, hope.gd; a man
+## counts man_share of a vehicle). With no fighting member lost yet, the last
+## two give it no reason to think so.
 func _cant_win() -> bool:
 	var enemies: float = _known_enemies()
 	if enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends:
 		return true
-	var lost: float = hope.weight_lost()
+	var lost: float = _fighting_lost()
 	if lost > 0.0 and enemies <= 0.0 and hope.killed == 0:
 		return true
 	if enemies <= float(numbers.get("pull_back_trade_odds", 1.0)) * hope.seen_friends:
 		return false
 	if lost <= 0.0:
 		return false
-	var can_lose: float = maxf(hope.break_share * hope.weight() - lost, 0.0)
+	var can_lose: float = maxf(hope.break_share * hope.weight() - hope.weight_lost(), 0.0)
 	var trade: float = float(hope.killed) / lost
 	return enemies - can_lose * trade > hope.seen_friends - can_lose
+
+
+## What it has lost of its fighting strength, in vehicles as hope.gd weighs
+## them (a man counting man_share of one): all its losses but its supply
+## trucks.
+func _fighting_lost() -> float:
+	var trucks: int = 0
+	for i in vehicles.size():
+		if roles[i] == Role.TRUCK and vehicles[i].wrecked:
+			trucks += 1
+	return maxf(hope.weight_lost() - float(trucks), 0.0)
 
 
 ## How many enemies its crews know of: every enemy vehicle or squad the crews
