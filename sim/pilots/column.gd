@@ -530,7 +530,7 @@ func _lay_guns(drives: Array) -> void:
 	for i in vehicles.size():
 		if gunners[i] == null:
 			continue
-		if fight and not vehicles[i].wrecked:
+		if fight and not vehicles[i].wrecked and not handed.has(vehicles[i]):
 			gunners[i].control(ticks, drives[i])
 		else:
 			drives[i].traverse = 0.0
@@ -1259,7 +1259,7 @@ func _run() -> Array:
 		waiting[claim.x] = true
 	for n in _run_order.size():
 		var i: int = _run_order[n]
-		if vehicles[i].wrecked:
+		if vehicles[i].wrecked or handed.has(vehicles[i]):
 			continue
 		var driver: RefCounted = drivers[i]
 		driver.speed = speed
@@ -1271,14 +1271,15 @@ func _run() -> Array:
 			driver.lane = signf(driver.lane) * 0.5 / curve
 		for m in range(n - 1, -1, -1):
 			var j: int = _run_order[m]
-			if not vehicles[j].wrecked and absf(drivers[j].lane - driver.lane) < SAME_LANE_M:
+			if not vehicles[j].wrecked and not handed.has(vehicles[j]) and absf(drivers[j].lane - driver.lane) < SAME_LANE_M:
 				driver.leader = vehicles[j]
 				driver.leader_driver = drivers[j]
 				driver.gap = gap
 				break
 	var drives: Array = []
 	for i in vehicles.size():
-		drives.append(drivers[i].drive if vehicles[i].wrecked else drivers[i].control(vehicles[i]))
+		var gone: bool = vehicles[i].wrecked or handed.has(vehicles[i])
+		drives.append(drivers[i].drive if gone else drivers[i].control(vehicles[i]))
 	return drives
 
 
@@ -1516,19 +1517,20 @@ func _claim_seats(trucks_only: bool = false) -> void:
 			taken[Vector2i(v, vehicles[v].seats.find(squad.seat))] = true
 	for k in squads.size():
 		var squad: RefCounted = squads[k]
-		if squad.wrecked or squad.riding >= 0:
+		if squad.wrecked or squad.riding >= 0 or handed.has(squad):
 			continue
 		var best := Vector2i(-1, -1)
 		var nearest: float = INF
 		var own: int = carriers[k]
-		if own >= 0 and not vehicles[own].wrecked and (not trucks_only or roles[own] == Role.TRUCK):
+		if own >= 0 and not vehicles[own].wrecked and not handed.has(vehicles[own]) \
+				and (not trucks_only or roles[own] == Role.TRUCK):
 			for n in vehicles[own].seats.size():
 				if not taken.has(Vector2i(own, n)):
 					best = Vector2i(own, n)
 					break
 		if best.x < 0:
 			for v in vehicles.size():
-				if vehicles[v].wrecked or (trucks_only and roles[v] != Role.TRUCK):
+				if vehicles[v].wrecked or handed.has(vehicles[v]) or (trucks_only and roles[v] != Role.TRUCK):
 					continue
 				for n in vehicles[v].seats.size():
 					var d: float = squad.position.distance_squared_to(vehicles[v].position)
@@ -1550,7 +1552,7 @@ func _lead_squads() -> void:
 		var squad: RefCounted = squads[k]
 		var leader: RefCounted = leaders[k]
 		leader.held = 0
-		if squad.wrecked:
+		if squad.wrecked or handed.has(squad):
 			leader.stay()
 		elif broken:
 			_squad_runs_home(k)
@@ -1569,7 +1571,7 @@ func _lead_squads() -> void:
 		else:
 			leader.stay()
 		var drive: RefCounted = leader.control()
-		if squad_gunners[k] != null and fight and not squad.wrecked and _target_in_reach(k):
+		if squad_gunners[k] != null and fight and not squad.wrecked and not handed.has(squad) and _target_in_reach(k):
 			squad_gunners[k].control(ticks, drive)
 		squad_drives[k] = drive
 
