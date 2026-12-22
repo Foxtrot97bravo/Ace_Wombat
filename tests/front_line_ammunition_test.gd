@@ -13,6 +13,7 @@ const DataFiles = preload("res://sim/data_files.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 const Vehicle = preload("res://sim/bodies/vehicle.gd")
 const Column = preload("res://sim/pilots/column.gd")
+const RoadDriver = preload("res://sim/pilots/road_driver.gd")
 const ColumnsTest = preload("res://tests/front_line_columns_test.gd")
 const BottomlessVehicle = preload("res://tests/controls/bottomless_vehicle.gd")
 const LongArmedWorld = preload("res://tests/controls/long_armed_world.gd")
@@ -211,7 +212,11 @@ static func _bring_up(script: GDScript) -> Dictionary:
 				out.short += 1
 		if column.roles[i] == Column.Role.TRUCK:
 			out.trucks += 1
-			if absf(column.drivers[i].off_line(vehicle)) < 2.5:
+			# How far it stands off the road's centre line: a truck that drove
+			# out to the line follows a way of its own now, not the road.
+			var road := RoadDriver.new()
+			road.follow(column.route, vehicle)
+			if absf(road.off_line(vehicle)) < 2.5:
 				out.on_road += 1
 		if absf(vehicle.speed) > 0.5:
 			out.moving += 1
@@ -222,7 +227,7 @@ static func _bring_up(script: GDScript) -> Dictionary:
 ## A dug-in wave's convoy brings its ammunition up: with every tank's and
 ## anti-air vehicle's gun emptied, its supply trucks drive up to them in
 ## turn, and within BRING_UP_S every one is full again, the trucks' stock
-## falling by exactly what they got, and the trucks end on the verges, the
+## falling by exactly what they got, and the trucks end off the road, the
 ## wave still. Control: a wave whose convoy never comes up is caught.
 func test_waves_bring_up_ammunition() -> Dictionary:
 	var r: Dictionary = _bring_up(Column)
@@ -231,7 +236,7 @@ func test_waves_bring_up_ammunition() -> Dictionary:
 	return {
 		"name": "Waves bring up ammunition",
 		"passed": ok and c.short > 0,
-		"detail": "a wave dug in on the canyon road with its %d guns emptied: in %d s its %d supply trucks brought %d shells and rounds up (stock used %d), %d guns still short, %d trucks left on the road, %d vehicles moving; control: a convoy that never comes up left %d of %d short, caught" % [
+		"detail": "a wave dug in on the canyon road with its %d guns emptied: in %d s its %d supply trucks drove out to its line and brought %d shells and rounds up (stock used %d), %d guns still short, %d trucks left on the road, %d vehicles moving; control: a convoy that never comes up left %d of %d short, caught" % [
 			r.armed, BRING_UP_S, r.trucks, r.given, r.used, r.short, r.on_road, r.moving, c.short, c.armed],
 	}
 
