@@ -1395,7 +1395,8 @@ func _claim_seats(trucks_only: bool = false) -> void:
 
 ## Its squads' orders this tick, by what the wave is doing, and their
 ## controls into squad_drives: their leaders take them there, and their
-## gunners lay their anti-tank weapons while it fights.
+## gunners lay their anti-tank weapons while it fights, once an enemy
+## vehicle is in reach.
 func _lead_squads() -> void:
 	var fight: bool = fighting()
 	for k in squads.size():
@@ -1419,9 +1420,22 @@ func _lead_squads() -> void:
 		else:
 			leader.stay()
 		var drive: RefCounted = leader.control()
-		if squad_gunners[k] != null and fight and not squad.wrecked:
+		if squad_gunners[k] != null and fight and not squad.wrecked and _target_in_reach(k):
 			squad_gunners[k].control(ticks, drive)
 		squad_drives[k] = drive
+
+
+## Whether squad k's men have an enemy vehicle in sight within their
+## weapon's reach (and a fifth more, for one closing): only then does its
+## gunner take aim.
+func _target_in_reach(k: int) -> bool:
+	var squad: RefCounted = squads[k]
+	var reach: float = float(squad.gun.reach_m) * 1.2
+	for seen in squad_sights[k].contacts.values():
+		if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) and not seen.get("wrecked", false) \
+				and squad.position.distance_squared_to(seen.at) <= reach * reach:
+			return true
+	return false
 
 
 ## Whether squad k rides a vehicle that has stopped.
