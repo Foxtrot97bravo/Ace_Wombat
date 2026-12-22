@@ -33,11 +33,14 @@ const GROUND_M: float = 10.0
 const RIDGE_M: float = 25.0
 const SLOPE_M: float = 400.0
 ## attack: the defender's crest behind its line; the attacker's far ridge
-## between these, out in front; its road starts this far behind that crest.
+## between these, out in front; the attacking wave starts on the march, its
+## lead this far behind that crest and the rest of it strung out behind on
+## its road, which starts this far behind the crest.
 const CREST_Z: float = 150.0
 const FAR_LEAST_M: float = 3600.0
 const FAR_MOST_M: float = 4800.0
 const BEHIND_FAR_M: float = 200.0
+const ATTACK_BACK_M: float = 2200.0
 ## hold: the crest behind the measured wave's line between these; the waves
 ## coming on start this far out, on roads this far to each side.
 const CREST_LEAST_M: float = 150.0
@@ -96,7 +99,7 @@ static func fight(n: int, holds: bool) -> Dictionary:
 		numbers.bases = {
 			"holder": {"side": 0, "tickets": 400, "routes": [{"road": "home", "from": "start"}]},
 			"other": {"side": 1, "tickets": 400, "routes": [{"road": "attack", "from": "start"}]}}
-		map.roads["attack"] = {"points": [[0.0, -far - BEHIND_FAR_M - back], [0.0, ROAD_BACK_M]]}
+		map.roads["attack"] = {"points": [[0.0, -far - ATTACK_BACK_M], [0.0, ROAD_BACK_M]]}
 	else:
 		numbers.bases = {
 			"holder": {"side": 0, "tickets": 400, "routes": [{"road": "home", "from": "start"}]},
@@ -117,9 +120,13 @@ static func fight(n: int, holds: bool) -> Dictionary:
 	var r: Dictionary = {"kind": "attack" if attack else "hold", "far": snappedf(far, 1.0), "crest": snappedf(crest, 1.0),
 		"coming": 1 if attack else coming, "pulled_s": -1, "broke_s": -1, "joined_s": -1, "won_s": -1,
 		"enemy_pulled_after": 0, "spot": -1.0, "held_spot_s": -1, "dug_in_s": -1}
-	var measured: RefCounted = null if attack else column
+	var measured: RefCounted = column
+	if attack:
+		other.next_tick = 1 << 50
+		measured = _set_up_attacker(world, other, march, sight_numbers, hope_numbers, numbers,
+				map.roads.attack.points, ATTACK_BACK_M - BEHIND_FAR_M)
 	var base: RefCounted = other if attack else holder
-	var members: Array = [] if attack else column.vehicles + column.squads
+	var members: Array = measured.vehicles + measured.squads
 	var tickets: int = base.tickets
 	var waves_sent_at: int = base.waves_sent
 	var gave_way: int = -1
@@ -129,14 +136,6 @@ static func fight(n: int, holds: bool) -> Dictionary:
 	while tick < roundi(MOST_S * SimConstants.TICK_RATE):
 		_tick(world, bases, drives, squad_drives)
 		tick += 1
-		if measured == null:
-			if other.columns.is_empty():
-				continue
-			measured = other.columns[0]
-			members = measured.vehicles + measured.squads
-			other.next_tick = 1 << 50
-			tickets = base.tickets + base.wave_cost()
-			waves_sent_at = base.waves_sent - 1
 		measured.holds = holds
 		var enemies: Array = holder.columns if attack else other.columns
 		if r.pulled_s < 0 and measured.pulling_back:
@@ -254,6 +253,42 @@ static func _set_up_holder(world: RefCounted, holder: RefCounted, march: Diction
 	holder.route_of.append(0)
 	holder.level_of.append(0)
 	holder.waves_sent = 1
+	return column
+
+
+## The attacking wave, on the march down `points`, its lead `lead_at` m
+## along and the rest strung out behind it at its march gaps, its platoon
+## riding, as its base would lead it.
+static func _set_up_attacker(world: RefCounted, base: RefCounted, march: Dictionary, sight_numbers: Dictionary,
+		hope_numbers: Dictionary, numbers: Dictionary, points: Array, lead_at: float) -> RefCounted:
+	var unit: RefCounted = HopeTest._unit(world, march, sight_numbers, points, lead_at, HopeTest._march_back(march), 1,
+			HopeTest.Role.COMES_ON, base.column_script)
+	var column: RefCounted = unit.column
+	var bodies: Array = []
+	var rides: Array = []
+	var squad_at: Array = []
+	for entry in march.platoon:
+		var i: int = int(entry.rides)
+		var carrier: RefCounted = column.vehicles[i]
+		var k: int = world.add_squad(String(entry.kind), carrier.position.x, carrier.position.z, carrier.heading, 1)
+		world.squad_ride(k, unit.indices[i], carrier.seats[0])
+		bodies.append(world.squads[k])
+		rides.append(i)
+		squad_at.append(k)
+	column.take_platoon(bodies, rides, sight_numbers)
+	var number: int = base.waves_sent
+	column.give_hope(hope_numbers, 100003 * 2 + 101 * number)
+	column.man_guns(world.bomb_types, world.gun_types, 7919 * 2 + 97 * number)
+	var crews: Dictionary = numbers.levels[0]
+	for sight in column.sights + column.squad_sights:
+		sight.reaction = float(crews.reaction_s)
+		sight.optics *= float(crews.optics)
+	base.columns.append(column)
+	base.indices.append(unit.indices)
+	base.squad_indices.append(squad_at)
+	base.route_of.append(0)
+	base.level_of.append(0)
+	base.waves_sent += 1
 	return column
 
 
