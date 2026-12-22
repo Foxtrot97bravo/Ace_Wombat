@@ -24,7 +24,8 @@
 ## lands the shell where the target is, scattered by the fire's spread (one
 ## standard deviation of 1 mrad of the range each way, the battery's 30 m),
 ## and from there the world takes over: the shell strikes or bursts, and its
-## blast does what it does. A broken column stops firing and runs home. A
+## blast does what it does. A broken column stops firing and runs home, and
+## one that sees it break gets a lift and pursues it (column.gd). A
 ## fight goes on until RUN_SECONDS after its first break, until no gun has
 ## fired for QUIET_SECONDS, or for FIGHT_SECONDS.
 ##
