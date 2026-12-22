@@ -10,8 +10,8 @@
 ## does, not a line on a road: its main body leaves the road and spreads out
 ## into a line across it (line_places), its tanks spread_m apart, each pair
 ## side by side, the front pairs nearest the road and the rear ones farther
-## out, and its anti-air vehicles anti_air_back_m behind the tanks, among
-## them. The line forms deploy_ahead_m ahead of the lead tank, as wide as the
+## out, and each anti-air vehicle anti_air_back_m behind the row of the tank
+## it marched behind, among them. The line forms deploy_ahead_m ahead of the lead tank, as wide as the
 ## ground there lets it (_room): dry ground no steeper than steepest, kept
 ## sea_room_m from the sea, for room_look_m ahead, and no farther out than
 ## half the radius of the road's tightest bend there. Ground too narrow for
@@ -554,6 +554,7 @@ static func line_places(kinds: Array, data: Dictionary, left: float, right: floa
 		units = file
 	var rows: int = 0
 	var front_lanes: Array = []
+	var tank_row: Dictionary = {}
 	var u: int = 0
 	while u < units.size():
 		# This row's pairs, from u on, and its tanks.
@@ -582,10 +583,11 @@ static func line_places(kinds: Array, data: Dictionary, left: float, right: floa
 			mine.sort_custom(func(x: float, y: float) -> bool: return absf(x) < absf(y))
 			for n in unit.size():
 				out[unit[n]] = [mine[n], float(data.row_back_m) * rows]
+				tank_row[unit[n]] = rows
 			at += unit.size()
 		rows += 1
-	# The anti-air vehicles behind the last row, spread across the front row's
-	# width, from the middle out.
+	# Each anti-air vehicle anti_air_back_m behind the row of the tank it
+	# marched behind, spread across the front row's width from the middle out.
 	var first: float = front_lanes[0] if not front_lanes.is_empty() else 0.0
 	var width: float = front_lanes[front_lanes.size() - 1] - first if not front_lanes.is_empty() else 0.0
 	var spots: Array = []
@@ -597,9 +599,13 @@ static func line_places(kinds: Array, data: Dictionary, left: float, right: floa
 			order_air.push_front(anti_air[k])
 		else:
 			order_air.push_back(anti_air[k])
-	var back: float = float(data.row_back_m) * maxi(rows - 1, 0) + float(data.anti_air_back_m)
 	for k in order_air.size():
-		out[order_air[k]] = [spots[k], back]
+		var row: int = 0
+		for t in range(order_air[k] - 1, -1, -1):
+			if tank_row.has(t):
+				row = tank_row[t]
+				break
+		out[order_air[k]] = [spots[k], float(data.row_back_m) * row + float(data.anti_air_back_m)]
 	return out
 
 
@@ -633,15 +639,15 @@ func _form_line() -> void:
 			pair.since = ticks
 
 
-## Whether every living tank and anti-air vehicle is on its lane and up to
-## its place behind the line.
+## Whether every living tank and anti-air vehicle is up to its place behind
+## the line, and on its lane there or stopped (it can get no nearer).
 func _in_places() -> bool:
 	for i in vehicles.size():
 		if places[i] == null or vehicles[i].wrecked:
 			continue
-		if absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_LANE_M:
-			return false
 		if drivers[i].along < _end_for(i, line_at - places[i][1]) - PLACE_AGREE_M:
+			return false
+		if absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_LANE_M and vehicles[i].speed != 0.0:
 			return false
 	return true
 
