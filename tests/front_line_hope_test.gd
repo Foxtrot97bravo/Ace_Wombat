@@ -18,7 +18,9 @@
 ## 3 km out, marching as columns do and setting up in their lines near
 ## contact, and a battery of six guns off the map (its shells carry no
 ## shooter) shells it wherever their crews see it.
-## Every wave is a column with its hope. Each tank whose column is still
+## Every wave is a column with its hope, told to hold: none pulls back from
+## a lost fight (Pulling back pays measures that), so each holds until it
+## breaks. Each tank whose column is still
 ## fighting fires at the nearest live enemy vehicle its own crew has spotted
 ## and has in sight within its gun's reach, a shell every reload: the script
 ## lands the shell where the target is, scattered by the fire's spread (one
@@ -259,6 +261,7 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 					ROAD_BACK_M, _march_back(march), 1, Role.COMES_ON, column_script))
 	for u in units.size():
 		units[u].column.give_hope(hope_numbers, 4 * n + u + 1, hope_script)
+		units[u].column.holds = true
 	var shell: int = world.shell_type_index("tank_shell")
 	var reload: int = roundi(float(DataFiles.load_json(GUNNERY_FILE).tank.reload_s) * 120.0)
 	var battery_reload: int = roundi(BATTERY_RELOAD_S * 120.0)
