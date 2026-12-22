@@ -167,9 +167,10 @@ static func fight(n: int, holds: bool) -> Dictionary:
 			if gave_way >= 0 and c.pulling_back and not enemy_pulled.get(c, false):
 				r.enemy_pulled_after += 1
 			enemy_pulled[c] = c.pulling_back
-		# Gone home with no spot: once all it has left is home, its base sends
-		# its next wave down its road, which takes them along.
-		if not home_sent and measured.pulling_back and measured.fall_back_to == -INF and _all_home(base, measured):
+		# Gone home, broken or with no spot: once all it has left is home, its
+		# base sends its next wave down its road, which takes them along.
+		if not home_sent and (measured.broken or (measured.pulling_back and measured.fall_back_to == -INF)) \
+				and _all_home(base, measured):
 			home_sent = true
 			base.next_tick = tick + 1
 		# Joined: every living member of it is in a wave its base sent later.
@@ -184,13 +185,14 @@ static func fight(n: int, holds: bool) -> Dictionary:
 			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 240 == 0:
 				print(_fine(tick, world, measured, enemies))
 		# What it kept: pulling back, once out of the fight; broken, KEEP_S on.
-		if kept_at < 0 and (r.joined_s >= 0 or (measured.holding_spot and measured.dug_in) or home_sent
+		if kept_at < 0 and (r.joined_s >= 0 or (measured.holding_spot and measured.dug_in) or (home_sent and r.broke_s < 0)
 				or (r.broke_s >= 0 and tick >= roundi((r.broke_s + KEEP_S) * SimConstants.TICK_RATE))):
 			kept_at = tick
 			r.kept = _kept(members)
 			r.kept_s = snappedf(tick / 120.0, 0.1)
-		if kept_at >= 0 and (r.joined_s >= 0 or r.broke_s >= 0) \
-				and tick >= kept_at + roundi(AFTER_JOIN_S * SimConstants.TICK_RATE):
+		# Done once it has joined its next wave, or, held, once its kept is
+		# counted.
+		if kept_at >= 0 and (r.joined_s >= 0 or holds) and tick >= kept_at + roundi(AFTER_JOIN_S * SimConstants.TICK_RATE):
 			break
 		if _alive(members) == 0:
 			break
