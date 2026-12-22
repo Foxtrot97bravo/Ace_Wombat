@@ -5,8 +5,8 @@
 ## stops a shell that would hit them low through the front or a side, a
 ## blast reaches only the part above the earth, and crews see only that part,
 ## so they spot a vehicle in cover nearer. A wave set up for its fight moves
-## its tanks and anti-air vehicles out onto the verges and takes cover there,
-## and a spent one pulls off and digs in. Cover replays exactly.
+## its tanks and anti-air vehicles off the road into its line and takes cover
+## there, and a spent one pulls off and digs in. Cover replays exactly.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -54,8 +54,8 @@ const SHOT_SPEED: float = 600.0
 const LOW_M: float = 0.6
 const HIGH_M: float = 2.0
 const NEAR_BURST_M: float = 5.0
-## Out on a verge: this close to verge_m from the road's centre line; back on
-## the road: this close to it.
+## On its lane: this close to it; off the road: at least verge_m less this
+## from the road's centre line; back on the road: this close to it.
 const VERGE_AGREE_M: float = 1.5
 const ROAD_AGREE_M: float = 2.5
 ## The wave: told of the enemy this far ahead of its lead tank, it bounds
@@ -351,8 +351,12 @@ static func _wave_run(script: GDScript) -> Dictionary:
 	var lead: int = column._first_alive(Column.Role.TANK)
 	column.report_contact(column.drivers[lead].along + CONTACT_AHEAD_M)
 	ColumnsTest._march(world, column, SET_UP_S * 120, count_stops)
-	var out: Dictionary = {"roles": column.roles.duplicate(), "pairs": column.pairs.duplicate(true)}
+	var out: Dictionary = {"roles": column.roles.duplicate(), "pairs": column.pairs.duplicate(true),
+		"places": column.places.duplicate(true)}
 	out.set_up_laterals = _laterals(world, line, points)
+	out.set_up_lanes = []
+	for driver in column.drivers:
+		out.set_up_lanes.append(driver.lane)
 	out.set_up_covered = []
 	out.set_up_stopped_s = []
 	for i in world.vehicles.size():
@@ -370,6 +374,11 @@ static func _wave_run(script: GDScript) -> Dictionary:
 	column._dig_in()
 	ColumnsTest._march(world, column, DIG_S * 120, func(tick: int) -> void: pass)
 	out.dug_laterals = _laterals(world, line, points)
+	out.dug_lanes = []
+	for i in column.drivers.size():
+		# A truck that drove out to a vehicle with ammunition holds off the road
+		# wherever its way ended: its lane is where it stands.
+		out.dug_lanes.append(out.dug_laterals[i] if column.errand.size() > i and column.errand[i] else column.drivers[i].lane)
 	out.dug_covered = []
 	for vehicle in world.vehicles:
 		out.dug_covered.append(vehicle.covered)
@@ -377,31 +386,32 @@ static func _wave_run(script: GDScript) -> Dictionary:
 
 
 ## Whether a wave's run took cover as it should: set up, its tanks and
-## anti-air vehicles out on the verges (each pair's two on opposite sides),
-## every one of them still for hull_down_s hull-down and every moving one in
-## the open, and its scouts hull-down where they pulled off; driving on, all
-## back on the road in the open; dug in, every vehicle but the scouts out on
-## a verge, still, and dug deeper than hull-down, the scouts too. Returns
+## anti-air vehicles off the road on their lanes in its line (each pair's two
+## side by side), every one of them still for hull_down_s hull-down and every
+## moving one in the open, and its scouts hull-down where they pulled off;
+## driving on, all back on the road in the open; dug in, every vehicle but the
+## scouts off the road on its lane (the main body in its line, the rest on the
+## verges), still, and dug deeper than hull-down, the scouts too. Returns
 ## [ok, counts for the detail].
 static func _wave_ok(r: Dictionary) -> Array:
 	var cover: Dictionary = DataFiles.load_json(COVER_FILE)
-	var verge: float = float(DataFiles.load_json(COLUMNS_FILE).verge_m)
+	var off_road: float = float(DataFiles.load_json(COLUMNS_FILE).verge_m) - VERGE_AGREE_M
 	var hull: float = float(cover.hull_down_share)
-	var off_verge: int = 0
-	var same_side: int = 0
+	var off_lane: int = 0
+	var not_abreast: int = 0
 	var wrong_cover: int = 0
 	var hull_down: int = 0
 	var scouts_down: int = 0
-	var off_road: int = 0
+	var on_road: int = 0
 	var driven_covered: int = 0
 	var dug_off: int = 0
 	var shallow: int = 0
-	var out_on_verge: int = 0
+	var dug_out: int = 0
 	for i in r.roles.size():
 		var role: int = r.roles[i]
 		if role == Column.Role.TANK or role == Column.Role.ANTI_AIR:
-			if absf(absf(r.set_up_laterals[i]) - verge) > VERGE_AGREE_M:
-				off_verge += 1
+			if absf(r.set_up_laterals[i] - r.set_up_lanes[i]) > VERGE_AGREE_M or absf(r.set_up_laterals[i]) < off_road:
+				off_lane += 1
 			if r.set_up_stopped_s[i] >= float(cover.hull_down_s):
 				if absf(r.set_up_covered[i] - hull) > SHARE_AGREE:
 					wrong_cover += 1
@@ -413,32 +423,35 @@ static func _wave_ok(r: Dictionary) -> Array:
 			scouts_down += 1
 		if role != Column.Role.SCOUT:
 			if absf(r.driven_laterals[i]) > ROAD_AGREE_M:
-				off_road += 1
+				on_road += 1
 			if r.driven_covered[i] != 0.0:
 				driven_covered += 1
-			if absf(absf(r.dug_laterals[i]) - verge) > VERGE_AGREE_M:
+			if absf(r.dug_laterals[i] - r.dug_lanes[i]) > VERGE_AGREE_M or absf(r.dug_laterals[i]) < off_road:
 				dug_off += 1
 			else:
-				out_on_verge += 1
+				dug_out += 1
 		if r.dug_covered[i] <= hull + SHARE_AGREE:
 			shallow += 1
 	for pair in r.pairs:
-		if signf(r.set_up_laterals[pair.front]) == signf(r.set_up_laterals[pair.rear]):
-			same_side += 1
+		var front: Variant = r.places[pair.front]
+		var rear: Variant = r.places[pair.rear]
+		if front == null or rear == null or front[1] != rear[1] or absf(front[0] - rear[0]) < Column.MIN_PAIR_ROOM_M:
+			not_abreast += 1
 	var scouts: int = r.roles.count(Column.Role.SCOUT)
-	var ok: bool = off_verge == 0 and same_side == 0 and wrong_cover == 0 and hull_down > 0 and scouts_down == scouts \
-		and off_road == 0 and driven_covered == 0 and dug_off == 0 and shallow == 0
-	return [ok, {"off_verge": off_verge, "same_side": same_side, "wrong_cover": wrong_cover, "hull_down": hull_down,
-		"scouts_down": scouts_down, "scouts": scouts, "off_road": off_road, "driven_covered": driven_covered,
-		"dug_off": dug_off, "on_verge": out_on_verge, "shallow": shallow}]
+	var ok: bool = off_lane == 0 and not_abreast == 0 and wrong_cover == 0 and hull_down > 0 and scouts_down == scouts \
+		and on_road == 0 and driven_covered == 0 and dug_off == 0 and shallow == 0
+	return [ok, {"off_lane": off_lane, "not_abreast": not_abreast, "wrong_cover": wrong_cover, "hull_down": hull_down,
+		"scouts_down": scouts_down, "scouts": scouts, "on_road": on_road, "driven_covered": driven_covered,
+		"dug_off": dug_off, "dug_out": dug_out, "shallow": shallow}]
 
 
 ## A wave takes cover in its fight: set up, its tanks and anti-air vehicles
-## move out onto the verges, each pair's tanks on opposite sides, and every
-## one that has stood still long enough is hull-down, as are its scouts where
-## they pulled off; driving on, they're back on the road in the open; dug in,
-## every vehicle has pulled off onto a verge and dug deeper. Control: a wave
-## that stays on the road and never takes cover is caught.
+## move off the road into their line, each pair's tanks side by side, and
+## every one that has stood still long enough is hull-down, as are its scouts
+## where they pulled off; driving on, they're back on the road in the open;
+## dug in, every vehicle is off the road, the main body in its line and the
+## rest on the verges, and dug deeper. Control: a wave that stays on the road
+## and never takes cover is caught.
 func test_waves_take_cover() -> Dictionary:
 	var r: Array = _wave_ok(_wave_run(Column))
 	var c: Array = _wave_ok(_wave_run(RoadboundColumn))
@@ -446,9 +459,9 @@ func test_waves_take_cover() -> Dictionary:
 	return {
 		"name": "Waves take cover",
 		"passed": r[0] and not c[0],
-		"detail": "a wave on the canyon road, told of the enemy 1,400 m ahead: set up for %d s, %d of its tanks and anti-air vehicles off the verges, %d pairs on the same side, %d with the wrong cover, %d hull-down after standing still, %d of %d scouts hull-down where they pulled off; driving on for %d s, %d still off the road and %d still in cover; dug in for %d s, %d on the verges and %d off them, %d not dug deeper than hull-down; control: a wave that stays on the road and never takes cover had %d off the verges and %d hull-down, caught" % [
-			SET_UP_S, n.off_verge, n.same_side, n.wrong_cover, n.hull_down, n.scouts_down, n.scouts, DRIVE_ON_S,
-			n.off_road, n.driven_covered, DIG_S, n.on_verge, n.dug_off, n.shallow, c[1].off_verge, c[1].hull_down],
+		"detail": "a wave on the canyon road, told of the enemy 1,400 m ahead: set up for %d s, %d of its tanks and anti-air vehicles off their lanes in its line or on the road, %d pairs not side by side, %d with the wrong cover, %d hull-down after standing still, %d of %d scouts hull-down where they pulled off; driving on for %d s, %d still off the road and %d still in cover; dug in for %d s, %d off the road on their lanes and %d not, %d not dug deeper than hull-down; control: a wave that stays on the road and never takes cover had %d off their lanes or on the road and %d hull-down, caught" % [
+			SET_UP_S, n.off_lane, n.not_abreast, n.wrong_cover, n.hull_down, n.scouts_down, n.scouts, DRIVE_ON_S,
+			n.on_road, n.driven_covered, DIG_S, n.dug_out, n.dug_off, n.shallow, c[1].off_lane, c[1].hull_down],
 	}
 
 
