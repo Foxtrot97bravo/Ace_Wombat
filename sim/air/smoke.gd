@@ -10,6 +10,12 @@
 ## thins to nothing over the last fade_s; a burnt-out wreck still stands
 ## where it died.
 ##
+## A vehicle's smoke grenades put up a screen the same way (throw_screen,
+## Front Line piece 13): a row of low columns where its turret points, that
+## thicken over a few seconds and thin to nothing within about a minute
+## (data/ground/smoke_screens.json). Low, they hide what's behind them from
+## crews on the ground but not from a jet looking down over them.
+##
 ## The wind field (wind_field.gd) asks here for every sight line, after its
 ## cloud. The native crews' looks (sight_looker.cpp) work the same columns out
 ## line for line from what columns_at hands them, so this file's depth is in
@@ -20,6 +26,7 @@ const DataFiles = preload("res://sim/data_files.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 
 const WRECKS_FILE: String = "res://data/ground/wrecks.json"
+const SCREENS_FILE: String = "res://data/ground/smoke_screens.json"
 ## Koschmieder: where a dark object fades to 2% contrast against the smoke.
 const VISIBILITY_EXTINCTION: float = 3.912
 
@@ -48,8 +55,10 @@ const VIEW_FIELDS: int = 8
 
 ## The columns burning or yet to burn out, in the order they caught fire.
 var _columns := PackedFloat64Array()
-## The wrecks' numbers (WRECKS_FILE), loaded with the first fire.
+## The wrecks' numbers (WRECKS_FILE), loaded with the first fire, and the
+## screens' (SCREENS_FILE), with the first screen.
 var _numbers: Dictionary = {}
+var _screens: Dictionary = {}
 ## Whether each vehicle was wrecked (burning, or abandoned) and each jet
 ## crashed after the last tick, so each catches fire the tick it's wrecked or
 ## crashes.
@@ -256,6 +265,34 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	for c in count():
 		_next_out = minf(_next_out, _columns[c * FIELDS + OUT])
 	return offset
+
+
+## A smoke screen thrown from `from` (a vehicle's position) the way `way`
+## points (its turret's way, flattened): a row of columns across its width,
+## ahead_m in front, their feet on the ground, leaning with the wind at their
+## middle, starting this tick.
+func throw_screen(world: RefCounted, from: Vector3, way: Vector3, tick: int) -> void:
+	if _screens.is_empty():
+		_screens = DataFiles.load_json(SCREENS_FILE)
+	var flat := Vector3(way.x, 0.0, way.z)
+	if flat.length() < 1e-6:
+		return
+	flat = flat.normalized()
+	var across := Vector3(-flat.z, 0.0, flat.x)
+	var middle: Vector3 = from + flat * float(_screens.ahead_m)
+	var n: int = maxi(int(_screens.columns), 1)
+	var width: float = float(_screens.width_m)
+	var radius: float = float(_screens.radius_m)
+	var top: float = float(_screens.height_m)
+	var rise: float = float(_screens.rise_m_s)
+	for c in n:
+		var off: float = 0.0 if n == 1 else width * (float(c) / float(n - 1) - 0.5)
+		var foot: Vector3 = middle + across * off
+		foot.y = world.terrain.height_at(foot.x, foot.z)
+		var wind: Vector3 = world.wind.layered_wind(foot.y + 0.5 * top)
+		add(foot, radius, top, wind.x / rise, wind.z / rise, float(_screens.visibility_m), tick,
+			roundi(float(_screens.burn_s) * SimConstants.TICK_RATE), roundi(float(_screens.fade_s) * SimConstants.TICK_RATE),
+			roundi(float(_screens.catch_s) * SimConstants.TICK_RATE))
 
 
 ## A fire at a wreck `size` m across (or a jet's, for a size below 0).
