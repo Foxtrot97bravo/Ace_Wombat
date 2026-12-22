@@ -109,7 +109,7 @@ func _init(world: RefCounted, index: int, team_of: PackedInt32Array, radio: RefC
 	_notice_ticks = float(eyes.get("g_notice_s", 0.2)) * SimConstants.TICK_RATE
 	_ground_per_m = _fighter_m / float(eyes.get("ground_length_m", 10.0))
 	var jet: RefCounted = world.jets[index]
-	_lift_at_limit = jet.lift.at(rad_to_deg(jet.fbw_alpha_limit))
+	_lift_at_limit = jet.lift_coefficient_at(jet.fbw_alpha_limit)
 	_map = MovingMap.new(world.terrain, world.structures)
 
 
