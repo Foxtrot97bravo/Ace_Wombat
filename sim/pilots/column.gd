@@ -70,16 +70,25 @@
 ## to one, or, at the rate the fight has gone, still outnumbered by the time
 ## it has lost all it can before breaking (_cant_win). Until then
 ## it attacks, and a unit that's winning never pulls back; one told to hold
-## (holds) never does, holding until it breaks. Pulling back, it
-## turns for home as a broken unit runs, each vehicle keeping the way it stood
+## (holds) never does, holding until it breaks. Pulling back, its crews
+## throw their smoke (a screen where each turret points), and it turns back
+## down its road as a broken unit runs, each vehicle keeping the way it stood
 ## off the road, but in order: at pull_back_kmh, its guns still firing at
 ## what follows, and its squads on foot getting on the nearest free seats,
 ## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
-## with none runs home on foot. Its hope still counts, and if it goes it
-## breaks and runs, though the enemy's numbers and the enemy coming on no
-## longer drop it (hope.gd). Whatever of it gets home its base hands to the next wave
-## down its road (hand_over), and that wave, at its road's start, waits for
-## the squads on foot among them to get on before it sets off.
+## with none runs back on foot. It makes for the nearest spot out of sight of
+## every enemy its crews have seen (_fall_back_spot), drives fall_back_past_m
+## beyond it, then turns back to face the enemy, sets its line up at the spot
+## and digs in there, holding it (holding_spot) until its side's next wave
+## comes up and takes it along (base_command.gd); beaten there too, it falls
+## back to the next spot. With no such spot, it goes home. Its hope still
+## counts, and if it goes it breaks and runs home, though the enemy's numbers
+## and the enemy coming on no longer drop it while it pulls back (hope.gd).
+## Whatever of it gets home its base hands to the next wave down its road
+## (hand_over), and that wave, at its road's start, waits for the squads on
+## foot among them to get on before it sets off. Setting up, a wave that
+## comes under fire (fire landing near it within smoke_fire_s) throws its
+## smoke once a fight, to get hull-down where it stands.
 ##
 ## Its infantry (take_platoon; Front Line piece 12): squads riding its tanks
 ## and trucks, each with a leader (squad_leader.gd), its men's own sight and,
@@ -123,6 +132,8 @@ const SquadLeader = preload("res://sim/pilots/squad_leader.gd")
 const ON_LANE_M: float = 1.5
 const VERGE_ROOM_M: float = 10.0
 const SAME_LANE_M: float = 4.0
+## How far above where its crews saw an enemy they take its eyes to be, m.
+const ENEMY_EYES_M: float = 2.0
 ## Set up, a tank or anti-air vehicle stopped within this short of where its
 ## line is has reached it, m.
 const PLACE_AGREE_M: float = 2.0
@@ -189,6 +200,15 @@ var _last_runner: int = LONG_AGO
 var pulling_back: bool = false
 var _pull_back_from: int = 0
 var holds: bool = false
+## Falling back (the True Star): the spot along its route it falls back to,
+## out of the enemy's sight (-INF: it goes home); whether it holds a spot it
+## fell back to, waiting for its side's next wave (base_command.gd); the tick
+## its crews are to throw their smoke; and whether it has thrown smoke to get
+## hull-down where it stands this fight.
+var fall_back_to: float = -INF
+var holding_spot: bool = false
+var _smoke_at: int = -1
+var _smoked_setting_up: bool = false
 ## Whether it has set off: at its road's start it waits for its squads on
 ## foot (troops home from an earlier wave riding out with it) to get on first.
 var _set_off: bool = false
@@ -467,6 +487,14 @@ func look(world: RefCounted) -> void:
 		_run_home()
 	elif hope != null and not broken and not pulling_back and _beaten():
 		_pull_back()
+	if not broken and pulling_back and fall_back_to > -INF and _at_spot():
+		_hold_spot()
+	# Coming under fire setting up, it throws its smoke to get hull-down
+	# where it stands.
+	if bounding and not deployed and not _smoked_setting_up and hope != null and not broken \
+			and ticks - hope.last_fire_at < roundi(float(numbers.get("smoke_fire_s", -1.0)) * SimConstants.TICK_RATE):
+		_smoked_setting_up = true
+		_smoke_at = ticks
 
 
 ## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
@@ -512,8 +540,19 @@ func control() -> Array:
 	var drives: Array = _run() if broken or pulling_back else _march()
 	_lay_guns(drives)
 	_take_cover(drives)
+	_throw_smoke(drives)
 	_lead_squads()
 	return drives
+
+
+## Its crews throw their smoke the tick it's called for: every living vehicle
+## of it with a salvo left presses its smoke button, the screen going up
+## where its turret points; on every other tick none do.
+func _throw_smoke(drives: Array) -> void:
+	for i in vehicles.size():
+		drives[i].buttons &= ~DriveInput.SMOKE
+		if _smoke_at == ticks and not vehicles[i].wrecked and not handed.has(vehicles[i]) and vehicles[i].smoke_left > 0:
+			drives[i].buttons |= DriveInput.SMOKE
 
 
 ## Its crews' cover controls: set up, its tanks and anti-air vehicles hold
@@ -557,7 +596,7 @@ func _march() -> Array:
 			remounting = true
 		else:
 			_set_off = true
-	elif _fight_over() and not dug_in:
+	elif _fight_over() and not dug_in and not holding_spot:
 		if _spent():
 			_dig_in()
 		elif _waiting_for_squads():
@@ -580,7 +619,7 @@ func _march() -> Array:
 		if lost or contact - drivers[front_tank].along < float(numbers.contact_m):
 			_start_bounding()
 	var routed: int = roundi(ROUTED_S * SimConstants.TICK_RATE)
-	if bounding and not pursuing and not remounting and _fought and ticks - _last_engaged >= routed \
+	if bounding and not pursuing and not remounting and not holding_spot and _fought and ticks - _last_engaged >= routed \
 			and ticks - _last_runner < routed:
 		_start_pursuit()
 	elif pursuing and ticks - _last_engaged < routed:
@@ -619,6 +658,8 @@ func _march() -> Array:
 			_hold_here(claim.x)
 	elif bounding and not deployed:
 		_form_line()
+	elif bounding and holding_spot:
+		_dig_in()
 	elif bounding:
 		_bound()
 	var drives: Array = []
@@ -1229,15 +1270,104 @@ func _cant_win() -> bool:
 	return hope.seen_enemies - can_lose * trade > hope.seen_friends - can_lose
 
 
-## Pulls back from a lost fight: turns for home, in order (see above).
+## Pulls back from a lost fight: throws its smoke and turns back down its
+## road, in order (see above), for the nearest spot out of the enemy's sight,
+## or home if there's none.
 func _pull_back() -> void:
 	pulling_back = true
 	hope.pulling_back = true
 	pursuing = false
 	dug_in = false
+	holding_spot = false
 	_pull_back_from = ticks
 	_remount_since = -1
+	_smoke_at = ticks
+	fall_back_to = _fall_back_spot()
 	_turn_for_home()
+
+
+## The nearest spot back down its route out of sight of every enemy its crews
+## have seen, where they last saw it (ENEMY_EYES_M above each): the ground
+## between hides a vehicle's top there, fall_back_top_m above the road's
+## middle. It looks every fall_back_step_m back from fall_back_least_m behind
+## its rearmost living vehicle to fall_back_most_m behind it, or the road's
+## start; -INF if there's none, and it goes home.
+func _fall_back_spot() -> float:
+	if _world == null or not numbers.has("fall_back_most_m"):
+		return -INF
+	var eyes: Array = []
+	var known: Dictionary = {}
+	for sight in sights + squad_sights:
+		for key in sight.contacts:
+			var seen: Dictionary = sight.contacts[key]
+			if known.has(key) or (seen.kind != "vehicle" and seen.kind != "squad") or not seen.get("spotted", false):
+				continue
+			known[key] = true
+			eyes.append(Vector3(seen.at) + Vector3(0.0, ENEMY_EYES_M, 0.0))
+	var rear: float = INF
+	for i in vehicles.size():
+		if not vehicles[i].wrecked and not handed.has(vehicles[i]):
+			rear = minf(rear, _line.nearest_along(Vector2(vehicles[i].ground_x, vehicles[i].ground_z)))
+	if eyes.is_empty() or rear == INF:
+		return -INF
+	var top_m: float = float(numbers.fall_back_top_m)
+	var last: float = maxf(rear - float(numbers.fall_back_most_m), 0.0)
+	var a: float = rear - float(numbers.fall_back_least_m)
+	while a >= last:
+		var p: Vector2 = _route_point(a, 0.0)
+		var top := Vector3(p.x, _world.terrain.height_at(p.x, p.y) + top_m, p.y)
+		var hidden: bool = true
+		for e in eyes:
+			if _world.terrain.first_hit(e, top) < 0.0:
+				hidden = false
+				break
+		if hidden:
+			return a
+		a -= float(numbers.fall_back_step_m)
+	return -INF
+
+
+## Whether, falling back, it has got to its spot: every living vehicle of it
+## is no farther forward than the spot, or it has taken fall_back_most_s.
+func _at_spot() -> bool:
+	if ticks - _pull_back_from >= roundi(float(numbers.fall_back_most_s) * SimConstants.TICK_RATE):
+		return true
+	for i in vehicles.size():
+		if vehicles[i].wrecked or handed.has(vehicles[i]):
+			continue
+		if drivers[i].length() - drivers[i].along > fall_back_to:
+			return false
+	return true
+
+
+## At the spot it fell back to: it turns back to face the enemy, its scouts
+## holding where they are off the road, sets its line up there and digs in
+## once in its places, holding the spot until its side's next wave comes up.
+func _hold_spot() -> void:
+	pulling_back = false
+	hope.pulling_back = false
+	holding_spot = true
+	for i in vehicles.size():
+		if vehicles[i].wrecked or handed.has(vehicles[i]):
+			continue
+		# The way home ran the other way: what was left of it is right now.
+		var off: float = -drivers[i].lane
+		if roles[i] == Role.SCOUT:
+			drivers[i].follow(_where_it_stands(vehicles[i]), vehicles[i])
+			drivers[i].lane = 0.0
+			drivers[i].pulled_off = true
+		else:
+			drivers[i].follow(route, vehicles[i])
+			drivers[i].pulled_off = false
+			drivers[i].lane = off
+		drivers[i].stop_at = INF
+	bounding = true
+	deployed = false
+	_deploying = 0
+	pursuing = false
+	line_at = fall_back_to
+	_take_places(line_at)
+	_new_bound()
 
 
 ## Every living vehicle's driver turns for home, back along the route, scouts
@@ -1293,7 +1423,7 @@ func _run() -> Array:
 			continue
 		var driver: RefCounted = drivers[i]
 		driver.speed = speed
-		driver.stop_at = driver.along + vehicles[i].half.z if waiting.has(i) else INF
+		driver.stop_at = driver.along + vehicles[i].half.z if waiting.has(i) else _run_stop(driver)
 		driver.leader = null
 		driver.leader_driver = null
 		var curve: float = driver.bend(driver.along, driver.along + look)
@@ -1311,6 +1441,14 @@ func _run() -> Array:
 		var gone: bool = vehicles[i].wrecked or handed.has(vehicles[i])
 		drives.append(drivers[i].drive if gone else drivers[i].control(vehicles[i]))
 	return drives
+
+
+## Where a vehicle pulling back stops on its way: fall_back_past_m beyond the
+## spot it falls back to, along its way home; or home, running or with no spot.
+func _run_stop(driver: RefCounted) -> float:
+	if broken or fall_back_to == -INF:
+		return INF
+	return driver.length() - maxf(fall_back_to - float(numbers.fall_back_past_m), 0.0)
 
 
 ## Whether an enemy a crew sees is one it still has a fight with: within the
@@ -1370,6 +1508,7 @@ func _spent() -> bool:
 func _drive_on() -> void:
 	contact = INF
 	bounding = false
+	_smoked_setting_up = false
 	_sighted = false
 	_fought = false
 	pursuing = false
@@ -1711,11 +1850,13 @@ func _squad_pulls_back(k: int) -> void:
 
 
 ## Broken: riding, it runs home with its vehicle; on foot, it runs home back
-## along the route, keeping the way it stands off the road.
+## along the route, keeping the way it stands off the road. Pulling back to
+## a spot, it runs there instead.
 func _squad_runs_home(k: int) -> void:
 	var along: float = _squad_along(k)
-	if squads[k].riding >= 0 or along <= SquadLeader.THERE_M:
+	var to: float = 0.0 if broken or fall_back_to == -INF else maxf(fall_back_to - float(numbers.fall_back_past_m), 0.0)
+	if squads[k].riding >= 0 or along <= to + SquadLeader.THERE_M:
 		leaders[k].stay()
 		return
-	var p: Vector2 = _route_point(maxf(along - SQUAD_LOOK_M, 0.0), _squad_off_road(k))
+	var p: Vector2 = _route_point(maxf(along - SQUAD_LOOK_M, to), _squad_off_road(k))
 	leaders[k].go_to(p.x, p.y, true)
