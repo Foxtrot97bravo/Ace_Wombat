@@ -87,7 +87,8 @@ const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
 const AIR_START := Vector3(0.0, 3000.0, 0.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 ## Nose up by the angle of attack that holds 1 G at the spawn speed.
-const SPAWN_ATTITUDE := Quaternion(Vector3.RIGHT, 0.05)
+const SPAWN_NOSE_UP: float = 0.05
+const SPAWN_ATTITUDE := Quaternion(Vector3.RIGHT, SPAWN_NOSE_UP)
 const THROTTLE_RATE: float = 0.5
 const STICK_DEADZONE: float = 0.12
 const STICK_RATE: float = 3.0  # full travel per second, for keyboard flying
@@ -122,7 +123,13 @@ const KEYBOARD: Dictionary = {
 	"fight_veteran": KEY_8,
 	"fight_ace": KEY_9,
 	"rival_squadron": KEY_5,
+	"switch_feel": KEY_0,
 }
+
+## The flight feel the test range flies while it's being tuned (the Build
+## plan's Flight feel stage); the 0 key switches between it and the jets as
+## their airframes say.
+const FEEL_FILE: String = "res://data/feel/test_build.json"
 
 ## The starts, in the order Back cycles them: the last three are fights.
 enum Start { AIR, RUNWAY, FINAL, CARRIER, FIGHT_ROOKIE, FIGHT_VETERAN, FIGHT_ACE, SQUADRON }
@@ -165,6 +172,9 @@ var world: RefCounted
 var driver: RefCounted
 var history: RefCounted
 var player: RefCounted = SimInput.new()
+## Flying the test build's flight feel (FEEL_FILE), or the jets as their
+## airframes say.
+var feel_test_build: bool = true
 var throttle_level: float = 0.8
 var _packed := PackedFloat32Array()
 var _key_stick := Vector3.ZERO  # pitch, roll, yaw from the keys, rate-limited
@@ -289,6 +299,7 @@ func _ready() -> void:
 		world.terrain = terrain
 	world.structures.configure(DataFiles.load_json(MAP_FILE))
 	world.wind.configure_weather(DataFiles.load_json(WEATHER_FILE))
+	world.flight_feel = _flight_feel()
 	_park_trucks(world)
 	var jet: RefCounted = JetFactory.create()
 	world.add_jet(jet)
@@ -394,6 +405,8 @@ func _process(delta: float) -> void:
 		_fly_again((_start + 1) % Start.size())
 	if Input.is_action_just_pressed("hardcore"):
 		world.jets[0].assists = not world.jets[0].assists
+	if Input.is_action_just_pressed("switch_feel"):
+		_switch_feel()
 	if input_override.is_valid():
 		input_override.call(self)
 	else:
@@ -635,8 +648,8 @@ func _place_drones() -> void:
 		var drone: RefCounted = world.jets[k + 1]
 		var heading: float = deg_to_rad(setup.heading)
 		var forward := Vector3(sin(heading), 0.0, -cos(heading))
-		var speed: float = setup.speed_kmh / 3.6
-		drone.place(setup.position, forward * speed, Quaternion(Vector3.UP, -heading) * Quaternion(Vector3.RIGHT, 0.04))
+		var speed: float = setup.speed_kmh / 3.6 * drone.speed_ratio
+		drone.place(setup.position, forward * speed, Quaternion(Vector3.UP, -heading) * Quaternion(Vector3.RIGHT, 0.04 / drone.alpha_scale))
 		drone.measure(world)
 		var pilot: RefCounted = _drone_pilots[k]
 		pilot.altitude = setup.position.y
@@ -685,7 +698,7 @@ func _place(jet: RefCounted, start: int) -> void:
 	var structures: RefCounted = world.structures
 	match start:
 		Start.AIR:
-			jet.place(AIR_START, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+			jet.place(AIR_START, SPAWN_VELOCITY * jet.speed_ratio, _spawn_attitude(jet))
 			throttle_level = 0.8
 		Start.RUNWAY:
 			var heading: Vector3 = structures.runway_heading
@@ -709,7 +722,7 @@ func _place(jet: RefCounted, start: int) -> void:
 			jet.core_spool = 0.1
 			throttle_level = 0.08
 		Start.FIGHT_ROOKIE, Start.FIGHT_VETERAN, Start.FIGHT_ACE:
-			jet.place(FIGHT_AT, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+			jet.place(FIGHT_AT, SPAWN_VELOCITY * jet.speed_ratio, _spawn_attitude(jet))
 			throttle_level = 0.8
 		Start.SQUADRON:
 			# The match puts you at your start with the rest (_set_up_ai).
@@ -743,8 +756,8 @@ func _set_up_ai(start: int) -> void:
 			_tint(_ai_visuals[k] if not _ai_visuals.is_empty() else null, _squadron.liveries[_ai_index + k])
 	elif level >= 0 and level <= 2:
 		var opponent: RefCounted = world.jets[_ai_index]
-		opponent.place(FIGHT_AT + Vector3.FORWARD * FIGHT_APART_M, -SPAWN_VELOCITY,
-			Quaternion(Vector3.UP, PI) * SPAWN_ATTITUDE)
+		opponent.place(FIGHT_AT + Vector3.FORWARD * FIGHT_APART_M, -SPAWN_VELOCITY * opponent.speed_ratio,
+			Quaternion(Vector3.UP, PI) * _spawn_attitude(opponent))
 		opponent.core_spool = 0.85
 		opponent.measure(world)
 		var team_of := PackedInt32Array()
@@ -773,11 +786,11 @@ func _ai_in_use(k: int) -> bool:
 ## of every sensor's reach under `pilot`, a drone pilot.
 func _send_away(jet: RefCounted, pilot: RefCounted, slot: int) -> void:
 	var at: Vector3 = OPPONENT_AWAY + Vector3(3000.0 * slot, 0.0, 0.0)
-	jet.place(at, SPAWN_VELOCITY, SPAWN_ATTITUDE)
+	jet.place(at, SPAWN_VELOCITY * jet.speed_ratio, _spawn_attitude(jet))
 	jet.core_spool = 0.85
 	jet.measure(world)
 	pilot.altitude = at.y
-	pilot.speed = SPAWN_VELOCITY.length()
+	pilot.speed = SPAWN_VELOCITY.length() * jet.speed_ratio
 	pilot.heading = 0.0
 	pilot.g = 2.0
 	pilot.direction = 1.0
@@ -805,8 +818,29 @@ func _visual_of(k: int) -> Node3D:
 ## The speed that holds the approach angle of attack at 1 G.
 static func _approach_speed(jet: RefCounted, altitude: float) -> float:
 	var a: float = jet.approach_alpha
-	var normal: float = jet.lift.at(rad_to_deg(a)) * cos(a) + (jet.drag_zero_lift.at(0.25) + jet.drag_alpha.at(rad_to_deg(a))) * sin(a)
-	return sqrt(2.0 * jet.mass * 9.80665 / (Atmosphere.density(altitude) * jet.wing_area * normal))
+	var normal: float = jet.lift_coefficient_at(a) * cos(a) + (jet.drag_zero_lift.at(0.25) + jet.drag_alpha.at(rad_to_deg(a) * jet.alpha_scale)) * sin(a)
+	return sqrt(2.0 * jet.mass * 9.80665 / (Atmosphere.density(altitude * jet.height_scale) * jet.wing_area * normal)) * jet.speed_ratio
+
+
+## Level at the spawn speed, nose up by the angle of attack that holds 1 G
+## there: under a flight feel the wing's angle is the same, the jet's smaller.
+static func _spawn_attitude(jet: RefCounted) -> Quaternion:
+	return Quaternion(Vector3.RIGHT, SPAWN_NOSE_UP / jet.alpha_scale)
+
+
+## The test build's flight feel, or none.
+func _flight_feel() -> Dictionary:
+	return DataFiles.load_json(FEEL_FILE) if feel_test_build else {}
+
+
+## Switches between the test build's flight feel and the jets as their
+## airframes say, and starts the same start again.
+func _switch_feel() -> void:
+	feel_test_build = not feel_test_build
+	world.flight_feel = _flight_feel()
+	for jet in world.jets:
+		jet.apply_feel(world.flight_feel)
+	_fly_again(_start)
 
 
 ## The test range's loadout: a rocket pod on each wing pylon and a heavy bomb
@@ -922,6 +956,7 @@ func _run_killcam(delta: float) -> void:
 ## A world with the same jets as this one, for the killcam to fly again.
 func _make_replay_world() -> RefCounted:
 	var replay: RefCounted = SimWorld.new()
+	replay.flight_feel = world.flight_feel
 	replay.terrain = world.terrain
 	replay.structures = world.structures
 	replay.wind = world.wind
@@ -1433,6 +1468,7 @@ func _update_hud() -> void:
 		lines.append("In cloud: you can see %d m   Rough air: gusts %.1f m/s" % [roundi(seen), jet.turbulence] if seen < world.wind.clear_visibility
 			else "Rough air: gusts %.1f m/s" % jet.turbulence)
 	lines.append("Start: 1 air, 2 runway, 3 final, 4 carrier")
+	lines.append("Flight feel: %s   (0 switches)" % ("test build" if feel_test_build else "today's"))
 	lines.append_array(_radio_lines())
 	if jet.crashed and _killcam == null:
 		lines.append("")
@@ -1566,7 +1602,9 @@ func _draw_flight_hud() -> void:
 	_hud_text(Vector2(left, row - 64.0), "G %.1f" % jet.load_factor, 22, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row - 42.0), "Angle of attack %d°" % roundi(rad_to_deg(jet.alpha)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row), "%d" % roundi(speed * 3.6), 32, HORIZONTAL_ALIGNMENT_RIGHT)
-	_hud_text(Vector2(left, row + 24.0), "km/h   Mach %.2f" % (speed / Atmosphere.speed_of_sound(jet.position.y)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	# The Mach number the jet flies at: under a flight feel the sound barrier
+	# scales with the speed ratio.
+	_hud_text(Vector2(left, row + 24.0), "km/h   Mach %.2f" % (speed / jet.speed_ratio / Atmosphere.speed_of_sound(jet.position.y * jet.height_scale)), 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row + 52.0), "Throttle %d%%" % roundi(throttle_level * 100.0), 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud_text(Vector2(left, row + 70.0), "Shift up, Ctrl down", 14, HORIZONTAL_ALIGNMENT_RIGHT)
 	if jet.afterburner > 0.005:
