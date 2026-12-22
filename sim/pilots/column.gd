@@ -88,9 +88,11 @@
 ## and the enemy coming on no longer drop it while it pulls back (hope.gd).
 ## Whatever of it gets home its base hands to the next wave down its road
 ## (hand_over), and that wave, at its road's start, waits for the squads on
-## foot among them to get on before it sets off. Setting up, a wave that
-## comes under fire (fire landing near it within smoke_fire_s) throws its
-## smoke once a fight, to get hull-down where it stands.
+## foot among them to get on before it sets off. A wave on the march that
+## comes under fire (fire landing near it within smoke_fire_s, _under_fire)
+## sets up where it stands, as it would for a contact, whether or not its
+## crews see who's firing; and setting up under fire, it throws its smoke
+## once a fight, to get hull-down where it stands.
 ##
 ## Its infantry (take_platoon; Front Line piece 12): squads riding its tanks
 ## and trucks, each with a leader (squad_leader.gd), its men's own sight and,
@@ -497,10 +499,15 @@ func look(world: RefCounted) -> void:
 		_smoke_at = ticks
 	# Coming under fire setting up, it throws its smoke to get hull-down
 	# where it stands.
-	if bounding and not deployed and not _smoked_setting_up and hope != null and not broken \
-			and ticks - hope.last_fire_at < roundi(float(numbers.get("smoke_fire_s", -1.0)) * SimConstants.TICK_RATE):
+	if bounding and not deployed and not _smoked_setting_up and _under_fire():
 		_smoked_setting_up = true
 		_smoke_at = ticks
+
+
+## Whether fire has landed near it within smoke_fire_s (hope.gd), not broken.
+func _under_fire() -> bool:
+	return hope != null and not broken \
+			and ticks - hope.last_fire_at < roundi(float(numbers.get("smoke_fire_s", -1.0)) * SimConstants.TICK_RATE)
 
 
 ## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
@@ -622,7 +629,7 @@ func _march() -> Array:
 				drivers[i].pull_off(vehicles[i], 1.0 if i % 2 == 0 else -1.0, float(numbers.pull_off_m))
 	var front_tank: int = _first_alive(Role.TANK)
 	if front_tank >= 0 and not bounding:
-		if lost or contact - drivers[front_tank].along < float(numbers.contact_m):
+		if lost or contact - drivers[front_tank].along < float(numbers.contact_m) or _under_fire():
 			_start_bounding()
 	var routed: int = roundi(ROUTED_S * SimConstants.TICK_RATE)
 	if bounding and not pursuing and not remounting and not holding_spot and _fought and ticks - _last_engaged >= routed \
