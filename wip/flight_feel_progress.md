@@ -60,7 +60,16 @@ Claude tunes until it's right, so the numbers come out of the feel.
       being set again by feel (sg_v903hefy5m). All wait for Kish to accept.
 - [x] Step 1: Build plan "Flight feel" stage before Gate 1 (sg_daerex0cd6),
       waiting for Kish to accept.
-- [ ] Step 2: the adjustable numbers (list below as they land)
+- [x] Step 2: the adjustable numbers (jet.gd apply_feel; world.flight_feel;
+      identity probe proves today's flight is bit-identical at the defaults):
+      speed_ratio, thrust_scale (fades out Mach 0.8 to 1), alpha_scale,
+      lift_scale, let_go_hold, spool_scale, height_scale. The AI's lift
+      estimate and the buffet read the wing's angle.
+- [x] Test build feel in data/feel/test_build.json (2, 2.5, 3, 1, 1, 0.35,
+      0.5); the test range flies it by default, 0 switches to today's.
+      Measured: 1,440 to 2,000 km/h in 4.7 s at sea level, top 2,448 km/h;
+      pull and let-go: 9 G in under 1 s, nose 8 deg above the path, and
+      hands off it holds the path (nose stays within 4 deg), no bounce.
 - [ ] Step 3: the test build, the four moments flown and filmed
 - [ ] Morning note sent to Kish
 
