@@ -74,7 +74,9 @@
 ## what follows, and its squads on foot getting on the nearest free seats,
 ## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
 ## with none runs home on foot. Its hope still counts, and if it goes it
-## breaks and runs.
+## breaks and runs. Whatever of it gets home its base hands to the next wave
+## down its road (hand_over), and that wave, at its road's start, waits for
+## the squads on foot among them to get on before it sets off.
 ##
 ## Its infantry (take_platoon; Front Line piece 12): squads riding its tanks
 ## and trucks, each with a leader (squad_leader.gd), its men's own sight and,
@@ -184,6 +186,12 @@ var _last_runner: int = LONG_AGO
 var pulling_back: bool = false
 var _pull_back_from: int = 0
 var holds: bool = false
+## Whether it has set off: at its road's start it waits for its squads on
+## foot (troops home from an earlier wave riding out with it) to get on first.
+var _set_off: bool = false
+## Members handed over to a later wave (base_command.gd's regrouping): no
+## longer its own.
+var handed: Dictionary = {}
 ## Pursuing a broken enemy: whether it is, where along the route its line's
 ## foremost vehicle was when it began, and where it last read the ground.
 var pursuing: bool = false
@@ -349,6 +357,20 @@ func take_crew(crew: RefCounted) -> void:
 		each.unit = unit
 
 
+## Hands one of its vehicles or squads over to a later wave it regroups with
+## (base_command.gd): its crew no longer look out for this wave.
+func hand_over(body: RefCounted) -> void:
+	handed[body] = true
+
+
+## Whether everyone of it still alive has been handed over to a later wave.
+func all_handed() -> bool:
+	for body in vehicles + squads:
+		if not body.wrecked and not handed.has(body):
+			return false
+	return true
+
+
 ## Everyone in the wave, its vehicles and its squads: its crews know of
 ## them without looking.
 func _unit() -> Array:
@@ -414,7 +436,7 @@ func look(world: RefCounted) -> void:
 	var running: bool = false
 	for i in vehicles.size():
 		drivers[i].world = world
-		if vehicles[i].wrecked:
+		if vehicles[i].wrecked or handed.has(vehicles[i]):
 			continue
 		if sights[i].look(world, vehicles[i], side):
 			var took: int = _take_in(vehicles[i], sights[i])
@@ -422,7 +444,7 @@ func look(world: RefCounted) -> void:
 			running = running or took & 2 != 0
 		ticks = sights[i].now
 	for k in squads.size():
-		if squads[k].wrecked:
+		if squads[k].wrecked or handed.has(squads[k]):
 			continue
 		if squad_sights[k].look(world, squads[k], side):
 			var took: int = _take_in(squads[k], squad_sights[k])
@@ -519,7 +541,13 @@ func _lay_guns(drives: Array) -> void:
 ## The drivers' controls on the march, set up, and once dug in.
 func _march() -> Array:
 	var remounting: bool = false
-	if _fight_over() and not dug_in:
+	if not _set_off:
+		# At its road's start, its squads on foot get on before it sets off.
+		if _waiting_for_squads():
+			remounting = true
+		else:
+			_set_off = true
+	elif _fight_over() and not dug_in:
 		if _spent():
 			_dig_in()
 		elif _waiting_for_squads():
