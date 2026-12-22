@@ -66,7 +66,7 @@ func _initialize() -> void:
 		var t0: int = Time.get_ticks_msec()
 		var decides: Dictionary = fight(n, false)
 		print("fight %d %s decides (%.0f s real): %s" % [n, kind, (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(decides)])
-		if decides.pulled_s < 0:
+		if decides.pulled_s < 0 or OS.get_environment("DECIDES_ONLY") != "":
 			continue
 		t0 = Time.get_ticks_msec()
 		var held: Dictionary = fight(n, true)
