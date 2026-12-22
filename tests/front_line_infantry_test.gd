@@ -14,6 +14,17 @@
 ## seat is taken. Its replay matches to the bit. Control: a squad that walks
 ## as fast up any slope, climbs anything, walks into the sea and jumps off at
 ## any speed (careless_squad.gd) is caught.
+##
+## Caught in the open (the gate): in 100 scripted strikes, a heavy bomb on a
+## squad running bunched in the open kills at least three times as many men
+## as the same bomb on that squad spread out in cover. The squad runs at its
+## running pace in close order, or stands spread out in open order gone to
+## ground; each strike bursts at its own point near the squad's middle, the
+## same 100 points for both (spread evenly over a disc STRIKE_M wide, as a
+## stick of bombs scatters), through the world: the bomb falls, bursts, and
+## its blast kills whom it reaches. Control: a squad whose men die as if in
+## the open whatever they do and who stay bunched (exposed_squad.gd) is
+## caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -23,10 +34,12 @@ const DriveInput = preload("res://sim/drive_input.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Squad = preload("res://sim/bodies/squad.gd")
 const CarelessSquad = preload("res://tests/controls/careless_squad.gd")
+const ExposedSquad = preload("res://tests/controls/exposed_squad.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_squads_walk_and_ride_as_men_do",
+	"test_caught_in_the_open",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -44,6 +57,13 @@ const TOO_STEEP: float = 0.7
 const OFF_AGREE_M: float = 0.2
 ## A squad stops this near the shore, m.
 const SHORE_AGREE_M: float = 3.0
+## Caught in the open: how many strikes, the disc their bursts are spread
+## over (its radius, m), how long a squad gets to run or settle first (s),
+## and how many times as many men the bunched squad in the open must lose.
+const STRIKES: int = 100
+const STRIKE_M: float = 60.0
+const SETTLE_S: float = 15.0
+const OPEN_TIMES: float = 3.0
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -239,6 +259,55 @@ static func _walks_and_rides(r: Dictionary) -> Dictionary:
 		"replays": r.replays,
 		"tobler_up": tobler_up,
 		"tobler_down": tobler_down,
+	}
+
+
+## The men a heavy bomb kills in STRIKES strikes on a squad from a script,
+## running bunched in the open or spread out in cover: each strike from the
+## same moment (a snapshot), the bomb let go two metres above its point,
+## falling at 100 m/s. Returns [men killed, the squad's spread, its cover].
+static func _strikes(script: GDScript, in_cover: bool) -> Array:
+	var world: RefCounted = world_on(ramp(0.0))
+	var k: int = squad(world, "rifle_squad", 0.0, 0.0, 0.0, 0, script)
+	var drive: RefCounted = walking(0.0, DriveInput.COVER | DriveInput.SPREAD) if in_cover else walking(1.0)
+	for t in roundi(SETTLE_S * SimConstants.TICK_RATE):
+		world.step([], [], [drive])
+	var body: RefCounted = world.squads[k]
+	var settled: Array = [body.spread, body.covered]
+	var start: PackedFloat64Array = world.snapshot()
+	var heavy: int = world.bomb_type_index("heavy_bomb")
+	var killed: int = 0
+	for n in STRIKES:
+		world.restore(start)
+		# Spread evenly over the disc, a sunflower's seeds.
+		var r: float = STRIKE_M * sqrt((float(n) + 0.5) / float(STRIKES))
+		var a: float = float(n) * PI * (3.0 - sqrt(5.0))
+		var at: Vector3 = world.squads[k].position + Vector3(r * cos(a), 2.0, r * sin(a))
+		world.drop_bomb(heavy, -1, at, Vector3(0.0, -100.0, 0.0))
+		for t in 30:
+			world.step([], [], [drive])
+			for end in world.bomb_ends:
+				killed += int(end.damage.get("squads", {}).get(k, 0))
+			if world.bombs.is_empty():
+				break
+	return [killed, settled[0], settled[1]]
+
+
+func test_caught_in_the_open() -> Dictionary:
+	var open: Array = _strikes(Squad, false)
+	var cover: Array = _strikes(Squad, true)
+	var c_open: Array = _strikes(ExposedSquad, false)
+	var c_cover: Array = _strikes(ExposedSquad, true)
+	var times: float = float(open[0]) / maxf(float(cover[0]), 1.0)
+	var c_times: float = float(c_open[0]) / maxf(float(c_cover[0]), 1.0)
+	var passed: bool = cover[0] > 0 and float(open[0]) >= OPEN_TIMES * float(cover[0])
+	var caught: bool = float(c_open[0]) < OPEN_TIMES * float(c_cover[0])
+	return {
+		"name": "Caught in the open",
+		"passed": passed and caught,
+		"detail": "in %d strikes of a heavy bomb spread over %.0f m around a squad's middle, a squad running bunched in the open (%.1f m spread) lost %d men and the same squad spread out in cover (%.1f m spread, %.2f gone to ground) %d: %.2f times as many (at least %.0f); control: a squad that dies as if in the open and stays bunched lost %d and %d, %.2f times as many, %s" % [
+			STRIKES, STRIKE_M, open[1], open[0], cover[1], cover[2], cover[0], times, OPEN_TIMES,
+			c_open[0], c_cover[0], c_times, "caught" if caught else "NOT CAUGHT"],
 	}
 
 
