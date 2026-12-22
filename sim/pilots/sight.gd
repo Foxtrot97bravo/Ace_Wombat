@@ -20,6 +20,11 @@
 ## vehicles and jets outside their own unit are in sight (their own unit they
 ## know of without looking).
 ##
+## They see infantry squads on foot as they see vehicles, at the size men show
+## (squad.gd: standing, like something show_m long; gone to ground, much
+## less), so a squad is seen only close in; a squad riding a vehicle is part
+## of it. A squad's men look out the same way, from their own eyes.
+##
 ## Given a hearing distance, they listen every tick: every shell, bomb or
 ## rocket that bursts and every gun round that strikes the ground that near
 ## them is fire landing on them, noted with its shooter, which their unit
@@ -54,6 +59,7 @@ const LOOK_PARTS: Array[String] = ["sees", "shown", "_update", "reach", "_beyond
 ## Contact keys, made once ("vehicle 3", "jet 2").
 static var _vehicle_keys := PackedStringArray()
 static var _jet_keys := PackedStringArray()
+static var _squad_keys := PackedStringArray()
 ## Landings are sorted into square cells this wide, m, so a crew listens only
 ## to those in the cells around it.
 const LANDING_CELL_M: float = 200.0
@@ -128,6 +134,8 @@ var view: Object = null
 
 ## The crew's eyes, on top of their vehicle.
 static func eyes_of(vehicle: RefCounted) -> Vector3:
+	if vehicle.has_method("eyes"):
+		return vehicle.eyes()
 	return vehicle.position + vehicle.orientation() * Vector3(0.0, 2.0 * vehicle.half.y + EYE_ABOVE_M, 0.0)
 
 
@@ -183,6 +191,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		if _own_at < 0 or _own_at >= count or not is_same(vehicles[_own_at], vehicle):
 			_own_at = vehicles.find(vehicle)
 		friends = view.look(contacts, eyes, side, optics, visibility, _own_at, own, reaction)
+		_look_at_squads(world, vehicle, side, eyes, visibility)
 		return true
 	for k in world.vehicles.size():
 		var other: RefCounted = world.vehicles[k]
@@ -213,6 +222,7 @@ func look(world: RefCounted, vehicle: RefCounted, side: int) -> bool:
 		_update(jet_key(j), "jet", in_sky and sees(world, eyes, jet.position, FIGHTER_SIZE_M, visibility), jet.position,
 				jet.velocity, world.tick)
 	_look_for_friends(world, vehicle, side, eyes, visibility)
+	_look_at_squads(world, vehicle, side, eyes, visibility)
 	return true
 
 
@@ -368,7 +378,8 @@ func _map_enemies() -> void:
 	var size: float = _cheer_cell()
 	var r: float = strike_m + 1.0
 	for seen in contacts.values():
-		if seen.kind == "vehicle" and seen.in_sight and seen.get("spotted", false) and not seen.get("wrecked", false):
+		if (seen.kind == "vehicle" or seen.kind == "squad") and seen.in_sight and seen.get("spotted", false) \
+				and not seen.get("wrecked", false):
 			var at: Vector3 = seen.at
 			for cx in range(floori((at.x - r) / size), floori((at.x + r) / size) + 1):
 				for cz in range(floori((at.z - r) / size), floori((at.z + r) / size) + 1):
@@ -415,16 +426,53 @@ static func landings_of(world: RefCounted) -> Array:
 	return _landings
 
 
-## Who fired something, by its launcher or shooter number (a jet's index, or
-## a vehicle's from SimWorld.vehicle_launcher): [key, "vehicle" or "jet",
-## side], or ["", "", -1] if no one in the world.
+## Who fired something, by its launcher or shooter number (a jet's index, a
+## vehicle's from SimWorld.vehicle_launcher, or a squad's from
+## squad_launcher): [key, "vehicle", "jet" or "squad", side], or ["", "", -1]
+## if no one in the world.
 static func shooter(world: RefCounted, launcher: int) -> Array:
 	if launcher >= 0 and launcher < world.jets.size():
 		return [jet_key(launcher), "jet", world.jet_sides[launcher] if launcher < world.jet_sides.size() else -1]
 	var k: int = -2 - launcher
 	if launcher <= -2 and k < world.vehicles.size():
 		return [vehicle_key(k), "vehicle", world.vehicle_sides[k]]
+	var squads_from: int = world.squad_launcher(0)
+	if launcher <= squads_from and squads_from - launcher < world.squads.size():
+		return [squad_key(squads_from - launcher), "squad", world.squad_sides[squads_from - launcher]]
 	return ["", "", -1]
+
+
+## Every squad on foot, enemy or friend, as they look at vehicles: an enemy
+## squad they see becomes a contact ("squad"), one wiped out that they see is
+## forgotten, and a friendly one outside their unit that they see is a
+## friend. A squad stands beyond their eyes once it's farther than they could
+## see men that size, the visibility allowing.
+func _look_at_squads(world: RefCounted, vehicle: RefCounted, side: int, eyes: Vector3, visibility: float) -> void:
+	for k in world.squads.size():
+		var squad: RefCounted = world.squads[k]
+		var theirs: int = world.squad_sides[k]
+		if squad == vehicle or squad.riding >= 0 or theirs < 0:
+			continue
+		var key: String = squad_key(k)
+		var enemy: bool = theirs != side
+		if (not enemy and (squad.wrecked or unit.has(squad))) or (enemy and squad.wrecked and not contacts.has(key)):
+			continue
+		var length: float = squad.shows()
+		var most: float = minf(reach(length), visibility) + STANDS_WITHIN_M
+		if eyes.distance_squared_to(squad.position) > most * most:
+			if enemy and contacts.has(key):
+				contacts[key].in_sight = false
+			continue
+		var at: Vector3 = squad.eyes()
+		var seen: bool = sees(world, eyes, at, length, visibility)
+		if not enemy:
+			if seen:
+				friends[key] = {"kind": "squad", "at": at}
+			continue
+		if seen and squad.wrecked:
+			contacts.erase(key)
+			continue
+		_update(key, "squad", seen, at, squad.velocity(), world.tick)
 
 
 ## A vehicle's contact key, "vehicle k", and a jet's, "jet j".
@@ -438,6 +486,13 @@ static func jet_key(j: int) -> String:
 	while _jet_keys.size() <= j:
 		_jet_keys.append("jet %d" % _jet_keys.size())
 	return _jet_keys[j]
+
+
+## A squad's contact key, "squad k".
+static func squad_key(k: int) -> String:
+	while _squad_keys.size() <= k:
+		_squad_keys.append("squad %d" % _squad_keys.size())
+	return _squad_keys[k]
 
 
 ## Whether a vehicle stands so far beyond the eyes' reach for it, at its
