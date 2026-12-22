@@ -39,7 +39,7 @@ drawtext=fontfile=$FONT:text='This morning':fontcolor=0xF8F8F8:fontsize=28:x=480
 drawtext=fontfile=$FONT:text='New build':fontcolor=0xA4DCBC:fontsize=28:x=1440-text_w/2:y=600,\
 drawtext=fontfile=$FONT:text='$WHICH':fontcolor=0xC8C8C8:fontsize=20:x=(w-text_w)/2:y=606[v];\
 [2:a]volume=-4dB,aresample=48000[s]" \
-			-map "[v]" -map "[s]" -t ${SECONDS_OF[$m]} -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest \
+			-map "[v]" -map "[s]" -t ${SECONDS_OF[$m]} -c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest \
 			"$DIR/clip_${m}_$pass.mp4"
 		echo "file 'clip_${m}_$pass.mp4'" >> "$DIR/clips.txt"
 	done
