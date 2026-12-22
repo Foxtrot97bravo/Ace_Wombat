@@ -66,8 +66,9 @@
 ##
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
-## no way to win as its crews see it: outnumbered more than pull_back_odds
-## to one; losing members to fire it can't answer, its crews seeing none of
+## no way to win as its crews see it, counting every enemy they have seen
+## within known_s, not only those in sight: outnumbered more than
+## pull_back_odds to one; losing members to fire it can't answer, its crews seeing none of
 ## the enemy fighting it and having seen none of them go up; or outnumbered
 ## more than pull_back_trade_odds to one and, at the rate the fight has gone,
 ## still outnumbered by the time it has lost all it can before breaking
@@ -1269,8 +1270,8 @@ func _beaten() -> bool:
 
 
 ## Whether it can't win the fight in front of it, as its crews see it: the
-## enemies they see still fighting are more than pull_back_odds times its
-## friends (its own living members and the friends they see); it has lost
+## enemies they know of (_known_enemies) are more than pull_back_odds times
+## its friends (its own living members and the friends they see); it has lost
 ## members, and they see none of the enemy fighting it and have seen none of
 ## them go up, so it can't hurt whatever is hurting it; or more than
 ## pull_back_trade_odds times, and at the rate the fight has gone, the
@@ -1280,18 +1281,40 @@ func _beaten() -> bool:
 ## man_share of a vehicle). With nothing lost yet, the second gives it no
 ## reason to think so.
 func _cant_win() -> bool:
-	if hope.seen_enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends:
+	var enemies: float = _known_enemies()
+	if enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends:
 		return true
 	var lost: float = hope.weight_lost()
-	if lost > 0.0 and hope.seen_enemies <= 0.0 and hope.killed == 0:
+	if lost > 0.0 and enemies <= 0.0 and hope.killed == 0:
 		return true
-	if hope.seen_enemies <= float(numbers.get("pull_back_trade_odds", 1.0)) * hope.seen_friends:
+	if enemies <= float(numbers.get("pull_back_trade_odds", 1.0)) * hope.seen_friends:
 		return false
 	if lost <= 0.0:
 		return false
 	var can_lose: float = maxf(hope.break_share * hope.weight() - lost, 0.0)
 	var trade: float = float(hope.killed) / lost
-	return hope.seen_enemies - can_lose * trade > hope.seen_friends - can_lose
+	return enemies - can_lose * trade > hope.seen_friends - can_lose
+
+
+## How many enemies its crews know of: every enemy vehicle or squad the crews
+## of its living members have spotted and seen within known_s (a smoke screen
+## or a crest doesn't make an enemy go away), not seen running from it; or
+## the enemies they see now, jets counted (hope.gd), if more.
+func _known_enemies() -> float:
+	var window: int = roundi(float(numbers.get("known_s", 0.0)) * SimConstants.TICK_RATE)
+	var known: Dictionary = {}
+	var all: Array = vehicles + squads
+	var looking: Array = sights + squad_sights
+	for m in all.size():
+		if all[m].wrecked or handed.has(all[m]):
+			continue
+		for key in looking[m].contacts:
+			var seen: Dictionary = looking[m].contacts[key]
+			if (seen.kind != "vehicle" and seen.kind != "squad") or not seen.get("spotted", false) \
+					or ticks - int(seen.tick) > window or hope.ran(key):
+				continue
+			known[key] = true
+	return maxf(hope.seen_enemies, float(known.size()))
 
 
 ## Pulls back from a lost fight: throws its smoke (unless the screen it threw
