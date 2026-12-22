@@ -70,7 +70,16 @@ Claude tunes until it's right, so the numbers come out of the feel.
       Measured: 1,440 to 2,000 km/h in 4.7 s at sea level, top 2,448 km/h;
       pull and let-go: 9 G in under 1 s, nose 8 deg above the path, and
       hands off it holds the path (nose stays within 4 deg), no bounce.
-- [ ] Step 3: the test build, the four moments flown and filmed
+- [x] Step 3: the four moments flown on the keyboard in the test range with
+      wip/feel_moments_probe.gd, today's and the test build's, and put side
+      by side in one video (/home/claude/ace_wombat_four_moments.mp4 in
+      Claude's workspace; rebuild with the probe and ffmpeg if it's gone).
+      Fixed on the way: the feel's extra thrust pitched the jet down with
+      stores on (fly-by-wire now trims it: e785857). Checked: a runway
+      takeoff works (686 km/h after 526 m); Stage 14 passes with the buffet
+      on wing_alpha. Known: AI fights are rough under the speed ratio (a
+      Rookie flew straight into a hands-off player head-on), as planned
+      until the lock-in retune.
 - [ ] Morning note sent to Kish
 
 ## Open for Kish (do not decide these for him)
