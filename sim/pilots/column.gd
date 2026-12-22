@@ -303,8 +303,8 @@ func _unit() -> Array:
 ## hand it another hope script.
 func give_hope(hope_numbers: Dictionary, unit_seed: int, script: GDScript = Hope) -> void:
 	hope = script.new()
-	hope.configure(hope_numbers, unit_seed, vehicles)
 	var unit: Array = _unit()
+	hope.configure(hope_numbers, unit_seed, unit)
 	for sight in sights + squad_sights:
 		sight.unit = unit
 		sight.hear_m = float(hope_numbers.near_m)
@@ -381,7 +381,7 @@ func look(world: RefCounted) -> void:
 	# the column's own tick of every five, so the columns don't all take stock
 	# at once.
 	var stock: bool = (ticks + look_offset) % Sight.LOOK_TICKS == 0
-	if hope != null and not broken and hope.update(ticks, vehicles, sights, stock):
+	if hope != null and not broken and hope.update(ticks, _unit(), sights + squad_sights, stock):
 		_run_home()
 
 
@@ -1172,16 +1172,16 @@ func _fight_over() -> bool:
 			or _foremost_in_line() - _pursue_from >= float(numbers.pursue_most_m)
 
 
-## Spent: it has lost spent_share of its strength, or its hope has fallen to
-## spent_hope.
+## Spent: it has lost spent_share of its strength (its men counted as its
+## hope counts them), or its hope has fallen to spent_hope.
 func _spent() -> bool:
+	if hope != null:
+		return hope.share_lost() >= float(numbers.spent_share) - 1e-9 or hope.hope <= float(numbers.spent_hope)
 	var gone: int = 0
 	for vehicle in vehicles:
 		if vehicle.wrecked:
 			gone += 1
-	if float(gone) >= float(numbers.spent_share) * vehicles.size():
-		return true
-	return hope != null and hope.hope <= float(numbers.spent_hope)
+	return float(gone) >= float(numbers.spent_share) * vehicles.size()
 
 
 ## Into the gap: the contact cleared and the bounding over, the scouts back on
