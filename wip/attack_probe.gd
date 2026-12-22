@@ -153,6 +153,10 @@ func _fight(n: int, holds: bool, measure_tick: int) -> Dictionary:
 			r.joined_into = attacker.columns.back().vehicles.size()
 		if OS.get_environment("TIMELINE") != "" and tick % 240 == 0:
 			print(_timeline(tick, first, column))
+		if OS.get_environment("FINE") != "":
+			var span: PackedStringArray = OS.get_environment("FINE").split(",")
+			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 600 == 0:
+				print(_fine(tick, first))
 		if not measured and (tick == measure_tick or (measure_tick < 0 and r.joined_s >= 0)):
 			measured = true
 			r.measured_tick = tick
@@ -250,6 +254,23 @@ static func _timeline(tick: int, c: RefCounted, holder: RefCounted) -> String:
 		tick / 120.0, doing, c.hope.hope, c.hope.seen_enemies, c.hope.seen_friends, lost, c.hope.weight_lost(), c.hope.killed,
 		c._cant_win(), lead, salvos, "broken" if holder.broken else "pulling back" if holder.pulling_back else "holding",
 		holder.hope.hope, holder_lost]
+
+
+## Each of the attacker's vehicles: role, where along its route, where its
+## place in the line is, its speed and whether it's in its place; and its
+## squads: riding or not.
+static func _fine(tick: int, c: RefCounted) -> String:
+	var parts: Array = []
+	for i in c.vehicles.size():
+		var vehicle: RefCounted = c.vehicles[i]
+		var place: String = "-" if c.places[i] == null else "%.0f" % (c.line_at - float(c.places[i][1]))
+		parts.append("%d%s%s a%.0f p%s v%.1f%s" % [i, vehicle.id.left(2), "X" if vehicle.wrecked else "", c.drivers[i].along,
+				place, vehicle.speed, " off" if c.drivers[i].pulled_off else ""])
+	var squads: Array = []
+	for squad in c.squads:
+		squads.append("%s%s" % ["r" if squad.riding >= 0 else "f", "X" if squad.wrecked else ""])
+	return "    %5.0f s line_at %.0f deployed %s deploying %d | %s | squads %s" % [tick / 120.0, c.line_at, c.deployed, c._deploying,
+			" ".join(parts), "".join(squads)]
 
 
 static func _state(c: RefCounted) -> Dictionary:
