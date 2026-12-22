@@ -10,9 +10,9 @@
 ## route order.
 ##
 ## Its side's tickets are one pile (waves.json): a wave costs one per vehicle
-## as it leaves, and a pilot's respawn costs respawn_tickets (spend). Without
-## enough for a wave, none leaves; without enough for a respawn, its pilots
-## can't come back. Repairing and rearming cost nothing. Its
+## and one per squad as it leaves, and a pilot's respawn costs respawn_tickets
+## (spend). Without enough for a wave, none leaves; without enough for a
+## respawn, its pilots can't come back. Repairing and rearming cost nothing. Its
 ## side's troops get better as the war goes: every so often the waves it
 ## sends come a level up, their crews spotting sooner and seeing farther.
 ##
@@ -140,9 +140,10 @@ func update(world: RefCounted) -> void:
 			_send_wave(world, landed.road, landed.level, landed.kinds, points, landed.get("wave_at", []))
 
 
-## What a wave costs: one ticket per vehicle.
+## What a wave costs: one ticket per vehicle and one per squad of its
+## platoon (the True Star: a wave costs its vehicles and its infantry).
 func wave_cost() -> int:
-	return march.wave.size()
+	return march.wave.size() + march.get("platoon", []).size()
 
 
 ## Pays from its side's tickets, if there are enough. Returns whether it paid.
