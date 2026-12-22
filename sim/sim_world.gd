@@ -583,11 +583,34 @@ func step_flat(flat: PackedFloat32Array) -> void:
 					_fire_from_pod(i, jet, shot[0], shot[1])
 			jet.rockets_to_fire = []
 	_resupply()
+	# Crews whose vehicles were worn down past their bail line this tick get
+	# out onto the ground beside them.
+	for k in vehicles.size():
+		if vehicles[k].get("bail_pending"):
+			_bail_out(k)
 	# What was wrecked or crashed this tick catches fire, and its smoke hangs
 	# in the air from the next; a new wreck is in the way from the next.
 	if wind.smoke.catch_fires(self):
 		structures.wrecks.gather(vehicles)
 	tick += 1
+
+
+## Vehicle k's crew bails out: a squad of the crew kind, as many men as its
+## crew, on the ground beside it on its right (where it stands, if that's the
+## sea), facing its way, on its side. Returns the squad's place in squads.
+func _bail_out(k: int) -> int:
+	var vehicle: RefCounted = vehicles[k]
+	vehicle.bail_pending = false
+	var right := Vector3(cos(vehicle.heading), 0.0, sin(vehicle.heading))
+	var at: Vector3 = vehicle.position + right * (vehicle.half.x + Squad.OFF_SIDE_M)
+	if structures.surface_at(at.x, at.z, terrain)[1] == "sea":
+		at = vehicle.position
+	var s: int = add_squad("crew", at.x, at.z, vehicle.heading, vehicle_sides[k])
+	var crew: RefCounted = squads[s]
+	crew.men = vehicle.crew
+	crew.men_full = vehicle.crew
+	crew.crew_of = vehicle
+	return s
 
 
 ## The launcher number a vehicle's shells carry, and its rounds' shooter
@@ -1083,6 +1106,14 @@ func restore(state: PackedFloat64Array) -> void:
 		offset = vehicle.read_state(state, offset)
 	offset = structures.craters.read_state(state, offset)
 	offset = wind.smoke.read_state(state, offset)
+	# Squads that came after the snapshot (crews that bailed out since) are
+	# gone again; the snapshot holds every squad there was then.
+	var held: int = (state.size() - offset) / Squad.STATE_SIZE
+	assert(held <= squads.size(), "The snapshot holds squads this world never had")
+	if squads.size() > held:
+		squads.resize(held)
+		squad_sides.resize(held)
+		_flat_inputs.resize(input_width())
 	for squad in squads:
 		offset = squad.read_state(state, offset)
 		squad.carrier = vehicles[squad.riding] if squad.riding >= 0 else null
