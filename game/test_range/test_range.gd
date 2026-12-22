@@ -86,10 +86,12 @@ const HUD_EDGE := Color(0.0, 0.0, 0.0, 0.7)
 const FOG_RATE: float = 4.0
 ## The AI pilots' home in the test range's fights: over the airfield.
 const SPAWN_POSITION := Vector3(0.0, 1500.0, 0.0)
-## The Air start: over the airfield heading north at 3,000 m. The highest
-## ground on the map, a ridge 5.5 km north at about 1,550 m, passes 1,450 m
-## below; at 1,500 m the jet flew into it 26 s after the start.
-const AIR_START := Vector3(0.0, 3000.0, 0.0)
+## The Air start: low over the farmland south-east of the airfield, heading
+## north at 450 m (about 330 m above the fields), under the cloud field, with
+## the woods, farms and the 700 m tower going past. The ridge 9 km ahead
+## (about 1,100 m) comes up in about 22 s at the start's speed: climb over it
+## into the clouds or turn away.
+const AIR_START := Vector3(2000.0, 450.0, 5000.0)
 const SPAWN_VELOCITY := Vector3(0.0, 0.0, -200.0)
 ## Nose up by the angle of attack that holds 1 G at the spawn speed.
 const SPAWN_NOSE_UP: float = 0.05
@@ -141,10 +143,10 @@ enum Start { AIR, RUNWAY, FINAL, CARRIER, FIGHT_ROOKIE, FIGHT_VETERAN, FIGHT_ACE
 const START_ACTIONS: Array[String] = ["start_air", "start_runway", "start_final", "start_carrier", "fight_rookie", "fight_veteran", "fight_ace", "rival_squadron"]
 
 ## A fight: you and one Stage 15 AI pilot in the same jet, nose to nose 5 km
-## apart at 3,000 m over the open ground south-east of the airfield, out of
-## sight of the target drones. The AI pilot flies through the same controls
-## you do and knows only what its own senses give it.
-const FIGHT_AT := Vector3(5000.0, 3000.0, 7000.0)
+## apart at 1,300 m over the hills east of the airfield, in among the low
+## cloud puffs, with the woods and farms below. The AI pilot flies through the
+## same controls you do and knows only what its own senses give it.
+const FIGHT_AT := Vector3(3000.0, 1300.0, 3000.0)
 const FIGHT_APART_M: float = 5000.0
 const FIGHT_TEMPERAMENT: String = "turn_fighter"
 const FIGHT_NAMES: Array[String] = ["the Rookie", "the Veteran", "the Ace"]
