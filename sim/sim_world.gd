@@ -260,6 +260,7 @@ func add_squad(kind: String, x: float, z: float, heading: float, side: int = -1)
 		_squad_catalog = DataFiles.load_json(SQUADS_FILE)
 	assert(_squad_catalog.has(kind), "No squad '%s' in %s" % [kind, SQUADS_FILE])
 	var squad: RefCounted = Squad.new().configure(kind, _squad_catalog[kind], _squad_catalog)
+	squad.side = side
 	squad.place(self, x, z, heading)
 	if _gunnery_catalog.is_empty():
 		_gunnery_catalog = DataFiles.load_json(GUNNERY_FILE)
