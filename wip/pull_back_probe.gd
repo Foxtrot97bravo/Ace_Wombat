@@ -20,8 +20,10 @@ const COMING_FROM_M: float = 3000.0
 const COMING_SHORT_M: float = 300.0
 const MOST_S: float = 900.0
 ## Once every wave coming on has broken, pulled back or gone, the fight runs
-## this much longer.
+## this much longer; and once the holding wave has pulled back or broken, it
+## runs at most this much longer for its troops to get home.
 const AFTER_S: float = 20.0
+const HOME_MOST_S: float = 300.0
 const RIDE_OUT_S: float = 180.0
 
 
@@ -135,6 +137,9 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 			print(_timeline(tick, column, comers))
 		if (column.pulling_back or column.broken) and _all_home(holder, column):
 			break
+		var left_at: int = roundi(float(maxf(r.pulled_s, r.broke_s) if r.pulled_s < 0 or r.broke_s < 0 else minf(r.pulled_s, r.broke_s)) * 120.0)
+		if (column.pulling_back or column.broken) and tick - left_at >= roundi(HOME_MOST_S * 120.0):
+			break
 		if _alive(column) == 0:
 			break
 		if beaten_at < 0 and not column.pulling_back and not column.broken and comers.columns.size() == coming:
@@ -187,7 +192,7 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var starts: Dictionary = {}
 	for body in home_vehicles + home_squads:
 		starts[body] = Vector2(body.position.x, body.position.z)
-	for t in roundi(RIDE_OUT_S * 120.0):
+	for t in roundi((RIDE_OUT_S if OS.get_environment("NO_RIDE") == "" else 0.0) * 120.0):
 		_tick(world, bases, drives, squad_drives)
 	var moved_least: float = INF
 	var on_foot: int = 0
