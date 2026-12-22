@@ -596,13 +596,14 @@ func step_flat(flat: PackedFloat32Array) -> void:
 
 
 ## Vehicle k's crew bails out: a squad of the crew kind, as many men as its
-## crew, on the ground beside it on its right (where it stands, if that's the
-## sea), facing its way, on its side. Returns the squad's place in squads.
+## crew, on the ground beside it on its left, clear of any riders getting off
+## on its right (where it stands, if that's the sea), facing its way, on its
+## side. Returns the squad's place in squads.
 func _bail_out(k: int) -> int:
 	var vehicle: RefCounted = vehicles[k]
 	vehicle.bail_pending = false
 	var right := Vector3(cos(vehicle.heading), 0.0, sin(vehicle.heading))
-	var at: Vector3 = vehicle.position + right * (vehicle.half.x + Squad.OFF_SIDE_M)
+	var at: Vector3 = vehicle.position - right * (vehicle.half.x + Squad.OFF_SIDE_M)
 	if structures.surface_at(at.x, at.z, terrain)[1] == "sea":
 		at = vehicle.position
 	var s: int = add_squad("crew", at.x, at.z, vehicle.heading, vehicle_sides[k])
