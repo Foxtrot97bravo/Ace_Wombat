@@ -205,7 +205,7 @@ func _cockpits(world: RefCounted, advance: bool) -> void:
 		_hiss[j] = minf(_faded_hiss(_hiss[j], dt) + maxf(g - _g[j], 0.0) * HISS_PER_G, 1.0)
 		_g[j] = g
 		var stall: float = _stall_alpha_of(jet)
-		var alpha_deg: float = rad_to_deg(jet.alpha)
+		var alpha_deg: float = rad_to_deg(jet.wing_alpha)
 		var buffet: float = smoothstep(buffet_onset * stall, stall, alpha_deg) * clampf(jet.dynamic_pressure / buffet_full_q, 0.0, 1.0)
 		var firing: bool = alive and _last_round[j] >= 0 and tick - _last_round[j] < GUN_HELD_TICKS
 		cockpits[j] = {
