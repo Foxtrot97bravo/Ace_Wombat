@@ -166,7 +166,9 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var kept_vehicles: int = 0
 	var kept_men: int = 0
 	for vehicle in column.vehicles:
-		kept_vehicles += int(not vehicle.wrecked)
+		if not vehicle.wrecked:
+			kept_vehicles += 1
+			kept_men += vehicle.crew
 	for squad in column.squads:
 		if not squad.wrecked:
 			kept_men += squad.men
