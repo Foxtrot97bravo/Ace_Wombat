@@ -409,7 +409,7 @@ func _start_bounding() -> void:
 			lead = maxf(lead, drivers[i].along)
 	if lead == -INF:
 		lead = _line.along
-	line_at = minf(lead + float(numbers.deploy_ahead_m), _line.length())
+	line_at = minf(lead + float(numbers.deploy_ahead_m), _line_end())
 	_take_places(line_at)
 	for pair in pairs:
 		pair.phase = Phase.FRONT_MOVES
@@ -653,6 +653,16 @@ func _end_for(i: int, at: float) -> float:
 	return minf(at, _line.length() - vehicles[i].half.z)
 
 
+## The farthest along the route the line can stand: where the longest of its
+## tanks' middles stops, its front on the route's end.
+func _line_end() -> float:
+	var longest: float = 0.0
+	for i in vehicles.size():
+		if roles[i] == Role.TANK:
+			longest = maxf(longest, vehicles[i].half.z)
+	return _line.length() - longest
+
+
 ## Sends vehicle i up to `at` along the route, its middle stopping there.
 func _go_to(i: int, at: float) -> void:
 	drivers[i].stop_at = _end_for(i, at) + vehicles[i].half.z
@@ -676,7 +686,7 @@ func _reached(i: int, at: float) -> bool:
 ## ahead is read again for the places, and the next bound begins. The
 ## anti-air vehicles move up behind each line as it forms.
 func _bound() -> void:
-	var next: float = minf(line_at + float(numbers.bound_m), _line.length())
+	var next: float = minf(line_at + float(numbers.bound_m), _line_end())
 	var stall: int = roundi(float(numbers.stall_s) * SimConstants.TICK_RATE)
 	var all_up: bool = true
 	for pair in pairs:
@@ -710,7 +720,7 @@ func _bound() -> void:
 	for i in vehicles.size():
 		if roles[i] == Role.ANTI_AIR and places[i] != null and not vehicles[i].wrecked:
 			_go_to(i, line_at - places[i][1])
-	if all_up and next > line_at:
+	if all_up and next > line_at + PLACE_AGREE_M:
 		line_at = next
 		_take_places(line_at)
 		for pair in pairs:
