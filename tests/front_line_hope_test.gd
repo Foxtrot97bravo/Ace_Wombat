@@ -14,10 +14,10 @@
 ## another wave holds the end of its own road 1.0 to 1.4 km away, facing it,
 ## set up the same: as near as two lines in cover must be to see each other
 ## (a tank crew sees a tank hull-down at about 1.6 km). In an overwhelming
-## fight two waves come on at it along two roads either side of its own, set
-## up in their lines from 2 km out and bounding in, and a battery of six guns
-## off the map (its shells carry no shooter) shells it wherever their crews
-## see it.
+## fight two waves come on at it along two roads either side of its own from
+## 3 km out, marching as columns do and setting up in their lines near
+## contact, and a battery of six guns off the map (its shells carry no
+## shooter) shells it wherever their crews see it.
 ## Every wave is a column with its hope. Each tank whose column is still
 ## fighting fires at the nearest live enemy vehicle its own crew has spotted
 ## and has in sight within its gun's reach, a shell every reload: the script
@@ -64,12 +64,12 @@ const CONTROL_FIGHTS: int = 20
 ## line, m.
 const APART_LEAST_M: float = 1000.0
 const APART_MOST_M: float = 1400.0
-## Overwhelming: the two waves coming on bound along roads this far to each
+## Overwhelming: the two waves coming on march along roads this far to each
 ## side of the holder's (far enough apart that their lines don't overlap),
-## their lines starting this far out, their roads ending this far short of
+## their leads starting this far out, their roads ending this far short of
 ## it.
 const COMING_OFF_M: float = 450.0
-const COMING_FROM_M: float = 2000.0
+const COMING_FROM_M: float = 3000.0
 const COMING_SHORT_M: float = 300.0
 ## The battery: its guns, their reload, s, and their spread, m, one standard
 ## deviation each way.
@@ -81,9 +81,10 @@ const SPREAD_SHARE: float = 0.001
 ## A holding wave's places: its main body in its line (Column.line_places)
 ## on open ground with HOLD_ROOM_M either side, its scouts on its flanks a
 ## tank's spread beyond its outermost tanks, and its convoy on the road from
-## HOLD_CONVOY_M behind the line, its trucks HOLD_TRUCK_GAP_M apart. Waves
-## coming on start set up the same way.
+## HOLD_CONVOY_M behind the line, its trucks HOLD_TRUCK_GAP_M apart. A
+## marching wave keeps its march gaps (_march_back).
 const HOLD_ROOM_M: float = 10000.0
+const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
 const HOLD_CONVOY_M: float = 150.0
 const HOLD_TRUCK_GAP_M: float = 30.0
 ## Each stands this much farther back again, half a tank's length, so its
@@ -254,7 +255,7 @@ static func _fight(n: int, hope_script: GDScript, column_script: GDScript) -> Di
 	else:
 		for x in [-COMING_OFF_M, COMING_OFF_M]:
 			units.append(_unit(world, march, sight_numbers, [[x, -COMING_FROM_M - ROAD_BACK_M], [x, -COMING_SHORT_M]],
-					ROAD_BACK_M, held[1], 1, Role.COMES_ON, column_script, held[0]))
+					ROAD_BACK_M, _march_back(march), 1, Role.COMES_ON, column_script))
 	for u in units.size():
 		units[u].column.give_hope(hope_numbers, 4 * n + u + 1, hope_script)
 	var shell: int = world.shell_type_index("tank_shell")
@@ -342,6 +343,22 @@ static func _held_places(march: Dictionary) -> Array:
 			backs.append(HOLD_CONVOY_M + HOLD_TRUCK_GAP_M * trucks + FRONT_SHORT_M)
 			trucks += 1
 	return [lanes, backs]
+
+
+## A marching wave's places, m back from its lead, in marching order: the
+## gaps its column keeps on the march (column.gd, columns.json) between its
+## vehicles' ends.
+static func _march_back(march: Dictionary) -> Array:
+	var sizes: Dictionary = DataFiles.load_json(VEHICLES_FILE)
+	var column: RefCounted = Column.new()
+	column.numbers = march
+	var out: Array = [0.0]
+	for i in range(1, march.wave.size()):
+		var front: String = march.wave[i - 1]
+		var behind: String = march.wave[i]
+		out.append(float(out[i - 1]) + 0.5 * float(sizes[front].size_m[2])
+				+ column._gap(Column.ROLES[front], Column.ROLES[behind]) + 0.5 * float(sizes[behind].size_m[2]))
+	return out
 
 
 ## A wave on a straight road from points[0] to points[1], on a side, its
