@@ -1,5 +1,6 @@
-## One tick of controls for one ground vehicle: the throttle, the steering,
-## the brakes, the turret's turn and the gun's lift, and buttons. Every
+## One tick of controls for one ground vehicle, or an infantry squad: the
+## throttle, the steering, the brakes, the turret's turn and the gun's lift,
+## and buttons. Every
 ## vehicle drives and fights only through this, its AI driver and gunner too:
 ## there is no other way to move one or its gun. Like SimInput, it's packed
 ## into the sim's 32-bit inputs, so a live drive and its replay see exactly
@@ -12,6 +13,10 @@ const FIELDS: int = 6
 const FIRE: int = 1
 const COVER: int = 2
 const DIG: int = 4
+## A squad's own buttons (squad.gd): spread its men out in open order (let
+## go, they close up), and get off the vehicle it rides.
+const SPREAD: int = 8
+const GET_OFF: int = 16
 
 ## Forward is positive, -1 (full reverse) to 1.
 var throttle: float = 0.0
@@ -23,7 +28,7 @@ var brake: float = 0.0
 ## -1 to 1 of its fastest.
 var traverse: float = 0.0
 var elevate: float = 0.0
-## Button bitmask: FIRE, COVER, DIG.
+## Button bitmask: FIRE, COVER, DIG, and a squad's SPREAD and GET_OFF.
 var buttons: int = 0
 
 
