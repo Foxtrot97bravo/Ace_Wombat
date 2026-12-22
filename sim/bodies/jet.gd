@@ -954,6 +954,13 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var pitch_rate: float = angular_velocity.x
 	var held: float = -(pitch_static.at(rad_to_deg(fbw_alpha_command) * alpha_scale) * pitch_static_mach.at(m)
 		+ pitch_damping * pitch_rate * chord / (2.0 * speed)) / pitch_per_elevator
+	if thrust_scale != 1.0:
+		# The feel's extra push acts along the thrust line, off the centre of
+		# mass when stores hang low, so it pitches the jet; the computer
+		# trims that part out with the elevator. (The airframe's own push
+		# it leaves to the trim, as before.)
+		var extra: float = thrust * (1.0 - 1.0 / _feel_push(m))
+		held -= center_of_mass.y * extra / (q * wing_area * chord) / pitch_per_elevator
 	# Heading for a limit, it eases the nose in, correcting more gently and
 	# damping its whole speed, so the nose arrives without overshooting. Gear
 	# down, it flies the approach that gently too.
@@ -1076,7 +1083,13 @@ func thrust_at(altitude: float, flight_mach: float, core: float, wet: float) -> 
 	var sigma: float = Atmosphere.density(altitude * height_scale) / SEA_LEVEL_DENSITY
 	var dry: float = (thrust_idle + (thrust_military - thrust_idle) * core) * pow(sigma, dry_density_exponent) * dry_ram.at(flight_mach)
 	var boost: float = wet * (afterburner_peak() - thrust_military) * pow(sigma, afterburner_density_exponent) * afterburner_ram.at(flight_mach)
-	return (dry + boost) * lerpf(thrust_scale, 1.0, smoothstep(0.8, 1.0, flight_mach))
+	return (dry + boost) * _feel_push(flight_mach)
+
+
+## The feel's thrust_scale at a Mach number: all of it below Mach 0.8, fading
+## to none by Mach 1.
+func _feel_push(flight_mach: float) -> float:
+	return lerpf(thrust_scale, 1.0, smoothstep(0.8, 1.0, flight_mach))
 
 
 ## The linear and angular accelerations for a state: [world m/s², body rad/s²].
