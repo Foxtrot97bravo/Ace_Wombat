@@ -249,6 +249,10 @@ var _missile_lines: ImmediateMesh
 ## Bombs, rockets, flares, chaff, the stores on your pylons and the trucks.
 var _ordnance: MeshInstance3D
 var _air_specks: MultiMeshInstance3D
+## The air specks are off: they stood in for something to measure speed
+## against, and the ground, the things on it and the clouds do that now.
+## Kish found them far too much.
+var show_air_specks: bool = false
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _sound: AudioStreamPlayer
@@ -1397,7 +1401,7 @@ func _update_camera(position_now: Vector3, rotation_now: Quaternion, delta: floa
 ## flying; none in the killcam or once the jet is down.
 func _draw_air_specks(delta: float) -> void:
 	var jet: RefCounted = world.jets[0]
-	if _killcam != null or jet.crashed or jet.killed:
+	if not show_air_specks or _killcam != null or jet.crashed or jet.killed:
 		_air_specks.visible = false
 		return
 	_air_specks.draw(_camera.global_position, jet.velocity - jet.wind, jet.wind, delta)
