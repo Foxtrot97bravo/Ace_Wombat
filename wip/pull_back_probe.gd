@@ -282,9 +282,13 @@ static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> Stri
 	for i in column.vehicles.size():
 		if not column.vehicles[i].wrecked:
 			lead = minf(lead, column.vehicles[i].position.z)
-	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %.1f, saw %d go up (%d killed), can't win %s, nearest %.0f m, its nearest to the enemy at z %.0f; comers %s" % [
+	var salvos: int = 0
+	for vehicle in column.vehicles:
+		if not vehicle.wrecked:
+			salvos += vehicle.smoke_left
+	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %.1f, saw %d go up (%d killed), can't win %s, nearest %.0f m, its nearest to the enemy at z %.0f, salvos left %d; comers %s" % [
 		tick / 120.0, mine_doing, column.hope.hope, column.hope.seen_enemies, column.hope.seen_friends, column.hope.weight_lost(),
-		column.hope.killed, killed, column._cant_win(), nearest, lead, doing]
+		column.hope.killed, killed, column._cant_win(), nearest, lead, salvos, doing]
 
 
 static func _state(column: RefCounted) -> Dictionary:
