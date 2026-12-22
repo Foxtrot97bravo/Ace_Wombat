@@ -567,6 +567,14 @@ func step_flat(flat: PackedFloat32Array) -> void:
 		if squad.shells_to_fire > 0 and not squad.wrecked:
 			_fire_shell(-1, squad, squad_launcher(k))
 		squad.shells_to_fire = 0
+	# Smoke grenades thrown this tick burst where their vehicles' turrets
+	# point, and their screens hide what's behind them from the next tick.
+	for k in vehicles.size():
+		var vehicle: RefCounted = vehicles[k]
+		if vehicle.smoke_to_throw:
+			if not vehicle.wrecked:
+				wind.smoke.throw_screen(self, vehicle.position, vehicle.gun_line(), tick)
+			vehicle.smoke_to_throw = false
 	# Stores let go this tick leave their pylons where their jets ended the
 	# tick, and fall from the next.
 	for i in jets.size():
