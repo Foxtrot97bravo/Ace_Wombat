@@ -1085,6 +1085,7 @@ func restore(state: PackedFloat64Array) -> void:
 	offset = wind.smoke.read_state(state, offset)
 	for squad in squads:
 		offset = squad.read_state(state, offset)
+		squad.carrier = vehicles[squad.riding] if squad.riding >= 0 else null
 	structures.wrecks.gather(vehicles)
 
 
