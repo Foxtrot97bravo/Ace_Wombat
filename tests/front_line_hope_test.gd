@@ -9,7 +9,8 @@
 ## facing north, set up as a real unit holds ground (column.gd): its tanks in
 ## their line across the road in pairs side by side, its anti-air vehicles
 ## behind them, its scouts out on its flanks and its convoy on the road
-## behind, every one of them taking cover where it stands. In an even fight
+## behind, set up there a while, so all but its trucks on the road are
+## already hull-down where they stand. In an even fight
 ## another wave holds the end of its own road 1.0 to 1.4 km away, facing it,
 ## set up the same: as near as two lines in cover must be to see each other
 ## (a tank crew sees a tank hull-down at about 1.6 km). In an overwhelming
@@ -342,7 +343,8 @@ static func _held_places(march: Dictionary) -> Array:
 ## lead `lead_at` m along it and the rest `back` m behind it in marching
 ## order, formed into a column (from a script) with its crews' sights. Given
 ## each one's place to the right of the road (`lanes`, left if less than
-## zero), it stands there set up for its fight (Column.set_up_in_place).
+## zero), it stands there set up for its fight (Column.set_up_in_place), as
+## a wave that has stood there a while: its cover settled.
 static func _unit(world: RefCounted, march: Dictionary, sight_numbers: Dictionary, points: Array, lead_at: float,
 		back: Array, side: int, role: int, column_script: GDScript, lanes: Array = []) -> _Unit:
 	var start := Vector2(float(points[0][0]), float(points[0][1]))
@@ -365,6 +367,12 @@ static func _unit(world: RefCounted, march: Dictionary, sight_numbers: Dictionar
 	unit.column.form(members, points, march, sight_numbers, side)
 	if not lanes.is_empty():
 		unit.column.set_up_in_place()
+		# Set up there a while: its tanks, anti-air vehicles and scouts have
+		# settled hull-down (vehicle.gd), and leave their cover as they move.
+		for i in members.size():
+			var kind: int = unit.column.roles[i]
+			if kind == Column.Role.TANK or kind == Column.Role.ANTI_AIR or kind == Column.Role.SCOUT:
+				members[i].covered = float(members[i].cover_numbers.hull_down_share)
 	return unit
 
 
