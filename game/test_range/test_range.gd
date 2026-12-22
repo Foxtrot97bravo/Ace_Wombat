@@ -51,6 +51,7 @@ const Hitboxes = preload("res://sim/world/hitboxes.gd")
 const Killcam = preload("res://game/killcam.gd")
 const OrdnanceView = preload("res://game/test_range/ordnance_view.gd")
 const AirSpecks = preload("res://game/test_range/air_specks.gd")
+const GroundClutter = preload("res://game/test_range/ground_clutter.gd")
 const Telemetry = preload("res://sim/telemetry.gd")
 ## After you go down, the sim runs on this long before the killcam plays.
 const KILLCAM_DELAY_TICKS: int = 60
@@ -253,6 +254,10 @@ var _air_specks: MultiMeshInstance3D
 ## against, and the ground, the things on it and the clouds do that now.
 ## Kish found them far too much.
 var show_air_specks: bool = false
+## The ground shader's noise tile, and the trees, rocks and buildings laid
+## out from it.
+var _ground_noise: Image
+var _clutter: Node3D
 var _missile_material: StandardMaterial3D
 var _hud_layer: CanvasLayer
 var _sound: AudioStreamPlayer
@@ -332,6 +337,9 @@ func _ready() -> void:
 	_build_environment()
 	_build_clouds()
 	add_child(_make_terrain_mesh(world.terrain))
+	_clutter = GroundClutter.new()
+	add_child(_clutter)
+	_clutter.build(world.terrain, _ground_noise, jet.position)
 	add_child(_make_structures_mesh(world.structures))
 	_jet_visual = _make_jet_visual(jet, Color(1.0, 0.85, 0.3))
 	add_child(_jet_visual)
@@ -1228,14 +1236,15 @@ func _make_terrain_mesh(terrain: RefCounted) -> MeshInstance3D:
 
 
 ## The ground shader's detail: a seamless tile of noise, the same every run,
-## that it lays over the ground at several sizes.
-static func _ground_detail() -> ImageTexture:
+## that it lays over the ground at several sizes. The clutter reads it too.
+func _ground_detail() -> ImageTexture:
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.seed = 7
 	noise.frequency = 0.005
 	noise.fractal_octaves = 4
-	var image: Image = noise.get_seamless_image(512, 512)
+	_ground_noise = noise.get_seamless_image(512, 512)
+	var image: Image = _ground_noise.duplicate()
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
