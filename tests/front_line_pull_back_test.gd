@@ -18,6 +18,18 @@
 ## Controls: vehicles whose crews never get out, a tank whose crew gets out
 ## of a one-hit wreck, and a wave that leaves its crew where it got out are
 ## each caught.
+##
+## What gets home rides out again: on level ground a base sends a wave up its
+## road with its platoon riding; a minute out, eight of its tanks are hit
+## (four worn down, their crews bailing out, and four wrecked outright), and
+## it breaks and runs home, its crews on foot. Once all of it alive is home
+## (within home_m of its road's start, columns.json), the base sends its
+## next wave: that wave takes every vehicle and squad of it along, its side's
+## tickets falling only by what a wave costs (base_command.gd's wave_cost);
+## the beaten wave is no longer the base's to lead; and the new wave sets off
+## with every one of its squads aboard and takes everything that got home
+## RIDE_OUT_M up its road within RIDE_OUT_S. Controls: a base that leaves
+## them behind and one that pays tickets for them again are both caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -27,10 +39,13 @@ const Vehicle = preload("res://sim/bodies/vehicle.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const BaseCommand = preload("res://sim/pilots/base_command.gd")
 const LuckyCrewVehicle = preload("res://tests/controls/lucky_crew_vehicle.gd")
+const ForgetfulBaseCommand = preload("res://tests/controls/forgetful_base_command.gd")
+const ChargingBaseCommand = preload("res://tests/controls/charging_base_command.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_crews_bail_out",
+	"test_home_rides_out_again",
 ]
 
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
@@ -64,6 +79,18 @@ const MARCH_ON_S: float = 60.0
 ## A crew that goes on with its wave walks at least this far along its road
 ## in MARCH_ON_S, m (at walking pace it goes about 80 m).
 const WENT_ON_M: float = 40.0
+const WAVES_FILE: String = "res://data/ground/waves.json"
+## The regrouping scene: the base's road, how long its first wave marches
+## before it's hit, the places in its marching order of the tanks worn down
+## and of those wrecked outright, how long its troops have to get home, and
+## how far up the road the next wave takes them within how long.
+const BASE_ROAD: Array = [[0.0, 2000.0], [0.0, -4000.0]]
+const OUT_S: float = 60.0
+const WORN_DOWN: Array = [2, 3, 9, 10]
+const WRECKED: Array = [7, 8, 12, 13]
+const HOME_MOST_S: float = 400.0
+const RIDE_OUT_M: float = 300.0
+const RIDE_OUT_S: float = 300.0
 
 
 func test_crews_bail_out() -> Dictionary:
@@ -91,6 +118,119 @@ func test_crews_bail_out() -> Dictionary:
 			never.crews, lucky.crews[BIG], left.went,
 			"all caught" if caught_never and caught_lucky and caught_left else "NOT all caught"],
 	}
+
+
+func test_home_rides_out_again() -> Dictionary:
+	var r: Dictionary = _regroup(BaseCommand)
+	var forgetful: Dictionary = _regroup(ForgetfulBaseCommand)
+	var charging: Dictionary = _regroup(ChargingBaseCommand)
+	var everyone: int = r.home_vehicles + r.home_squads
+	var ok: bool = r.broke and r.all_home and r.crews_out > 0 and r.home_vehicles > 0 and r.home_squads > 0 \
+			and r.took == everyone and r.cost == r.wave_cost and r.let_go and r.set_off and r.aboard == r.home_squads \
+			and r.rode_out == everyone
+	var caught_forgetful: bool = forgetful.took < forgetful.home_vehicles + forgetful.home_squads
+	var caught_charging: bool = charging.cost > charging.wave_cost
+	return {
+		"name": "What gets home rides out again",
+		"passed": ok and caught_forgetful and caught_charging,
+		"detail": ("a wave hit a minute up its road, 4 of its tanks worn down (%d crews out) and 4 wrecked, broke %s and ran home: %d vehicles and %d squads (%d men) of it alive, all home %s; its base's next wave took %d of the %d along, its side's tickets falling %d (a wave costs %d), and the beaten wave was let go %s; "
+				+ "the new wave set off %s with %d of the %d squads aboard and took %d of the %d at least %.0f m up its road within %.0f s; controls: a base that leaves them behind took %d of %d, and one that pays for them again spent %d, %s") % [
+			r.crews_out, "yes" if r.broke else "NO", r.home_vehicles, r.home_squads, r.home_men, "yes" if r.all_home else "NO",
+			r.took, everyone, r.cost, r.wave_cost, "yes" if r.let_go else "NO",
+			"yes" if r.set_off else "NO", r.aboard, r.home_squads, r.rode_out, everyone, RIDE_OUT_M, RIDE_OUT_S,
+			forgetful.took, forgetful.home_vehicles + forgetful.home_squads, charging.cost,
+			"both caught" if caught_forgetful and caught_charging else "NOT both caught"],
+	}
+
+
+## The regrouping scene under a base command of `script`: whether the first
+## wave broke and all of it alive got home, what got home, what the next wave
+## took along and what it cost, whether the beaten wave was let go, and
+## whether the new wave set off with every squad that got home aboard and
+## took how many of them RIDE_OUT_M up its road.
+static func _regroup(script: GDScript) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(GROUND_M)
+	world.structures.configure({})
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var numbers: Dictionary = DataFiles.load_json(WAVES_FILE).duplicate(true)
+	numbers.every_s = 1.0e9
+	numbers.bases = {"base": {"side": 0, "tickets": 400, "routes": [{"road": "road", "from": "start"}]}}
+	var base: RefCounted = script.new().configure("base", numbers, {"roads": {"road": {"points": BASE_ROAD}}}, march,
+			DataFiles.load_json(SIGHTS_FILE), DataFiles.load_json(HOPE_FILE))
+	var drives: Array = []
+	var squad_drives: Array = []
+	var r: Dictionary = {"broke": false, "all_home": false, "crews_out": 0, "home_vehicles": 0, "home_squads": 0,
+		"home_men": 0, "took": 0, "cost": 0, "wave_cost": base.wave_cost(), "let_go": false, "set_off": false,
+		"aboard": 0, "rode_out": 0}
+	var tick: int = 0
+	while tick < roundi(OUT_S * 120.0):
+		_command(world, base, drives, squad_drives)
+		tick += 1
+	var first: RefCounted = base.columns[0]
+	for i in WORN_DOWN:
+		first.vehicles[i].take_hit((1.0 - 0.5 * first.vehicles[i].bail_share) * first.vehicles[i].strength)
+	for i in WRECKED:
+		first.vehicles[i].take_hit(1.2 * first.vehicles[i].strength)
+	var home_by: int = tick + roundi(HOME_MOST_S * 120.0)
+	while tick < home_by and not (first.broken and _all_home(base, first)):
+		_command(world, base, drives, squad_drives)
+		tick += 1
+	r.broke = first.broken
+	r.all_home = _all_home(base, first)
+	var home: Array = []
+	for body in first.vehicles + first.squads:
+		if body.wrecked or not base._home(first, body):
+			continue
+		home.append(body)
+		if "men" in body:
+			r.home_squads += 1
+			r.home_men += body.men
+			if body.crew_of != null:
+				r.crews_out += 1
+		else:
+			r.home_vehicles += 1
+	# The next wave.
+	var tickets: int = base.tickets
+	base.next_tick = world.tick
+	_command(world, base, drives, squad_drives)
+	var next: RefCounted = base.columns.back()
+	r.cost = tickets - base.tickets
+	r.let_go = not base.columns.has(first)
+	var starts: Dictionary = {}
+	for body in home:
+		r.took += int(next.vehicles.has(body) or next.squads.has(body))
+		starts[body] = Vector2(body.position.x, body.position.z)
+	for t in roundi(RIDE_OUT_S * 120.0):
+		_command(world, base, drives, squad_drives)
+		if not r.set_off and next._set_off:
+			r.set_off = true
+			for body in home:
+				if "men" in body and body.riding >= 0:
+					r.aboard += 1
+	for body in home:
+		if not body.wrecked and starts[body].y - body.position.z >= RIDE_OUT_M:
+			r.rode_out += 1
+	return r
+
+
+## One tick of a base command leading its waves: it sends what's due, its
+## crews look, and the world steps on its controls.
+static func _command(world: RefCounted, base: RefCounted, drives: Array, squad_drives: Array) -> void:
+	base.update(world)
+	drives.resize(world.vehicles.size())
+	squad_drives.resize(world.squads.size())
+	BaseCommand.look_all(world, [base])
+	base.control(drives, squad_drives)
+	world.step([], drives, squad_drives)
+
+
+static func _all_home(base: RefCounted, column: RefCounted) -> bool:
+	for body in column.vehicles + column.squads:
+		if not body.wrecked and not base._home(column, body):
+			return false
+	return true
 
 
 ## The bail-out scene, its vehicles of `vehicle_script` (the one-hit tank's
