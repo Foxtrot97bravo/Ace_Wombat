@@ -58,6 +58,7 @@ const BUTTON_FIRE_ROCKETS: int = 256
 const BASE_STATE_SIZE: int = 49
 const SEA_LEVEL_DENSITY: float = 1.225
 const FBW_ALPHA_SLEW: float = deg_to_rad(45.0)  # rad/s
+const FBW_TRIM_MAX: float = deg_to_rad(5.0)  # rad of elevator
 
 # --- Airframe: set by configure() from a data file ---
 var airframe_id: String = ""
@@ -225,7 +226,7 @@ var launch_warning: bool = false
 var missile_warning: bool = false
 ## Assists on: the fly-by-wire flies the surfaces. Off: Hardcore.
 var assists: bool = true
-var fbw_trim: float = 0.0  # the computer's G trim: a fraction on the load it asks for
+var fbw_trim: float = 0.0  # the computer's pitch trim: elevator (rad) for the moments it doesn't model
 var fbw_last_alpha: float = 0.0
 var fbw_alpha_command: float = 0.0  # rad, slewed toward what the stick asks
 var fbw_roll_command: float = 0.0  # rad/s, slewed so the rudder can keep up
@@ -904,7 +905,6 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	# Table lookups at the angle the wing works at (see alpha_scale).
 	var a_deg: float = rad_to_deg(a) * alpha_scale
 	var factor: float = lift_mach.at(m)
-	var g_now: float = q * wing_area * (lift.at(a_deg) * factor * lift_scale * cos(a) + (drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)) * sin(a)) / (mass * SimConstants.GRAVITY)
 
 	# Hands off, the stick asks for 1 G, or with the feel's let_go_hold for
 	# the G that holds the flight path where it is.
@@ -927,7 +927,7 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 		# a rotation flows into the climb.
 		g_wanted = clampf(hands_off + speed * stick_pitch * fbw_landing_rate_max / SimConstants.GRAVITY, fbw_g_min, fbw_g_max)
 	var load_coefficient: float = mass * SimConstants.GRAVITY / (q * wing_area)
-	var a_wanted: float = _alpha_for_load(g_wanted * load_coefficient * (1.0 + fbw_trim), factor, m)
+	var a_wanted: float = _alpha_for_load(g_wanted * load_coefficient, factor, m)
 	# Too slow for what's asked and the pilot isn't hauling on the stick:
 	# unload, so the jet gathers speed instead of mushing at the limit.
 	if a_wanted >= fbw_alpha_limit and stick_pitch < 0.3:
@@ -936,11 +936,16 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	a_wanted = clampf(a_wanted, fbw_alpha_negative_limit, fbw_alpha_limit)
 	var alpha_rate: float = (a - fbw_last_alpha) / dt
 	# Trim only in steady flight, once the nose has caught up with the
-	# command, so manoeuvring never winds it up.
+	# command, so manoeuvring never winds it up. The trim is elevator: it
+	# takes over the correction that steady flight leaves standing, the pitch
+	# from what the computer doesn't model (stores hanging under the jet, the
+	# engine's push), so the nose sits on the command and the G it asks for
+	# is the G the jet pulls, up to the limit. (A trim on the G asked instead
+	# grows with the G: a few hundredths at 1 G became 0.4 G past 9.)
 	var steady: bool = absf(fbw_alpha_command - a) < deg_to_rad(0.3) / alpha_scale and absf(alpha_rate) < deg_to_rad(1.0) / alpha_scale \
 		and absf(angular_velocity.z) < deg_to_rad(10.0)
-	if not limited and steady and absf(g_wanted) > 0.2:
-		fbw_trim = clampf(fbw_trim + 0.5 * (g_wanted - g_now) / g_wanted * dt, -0.15, 0.15)
+	if not limited and steady:
+		fbw_trim = clampf(fbw_trim + 0.5 * fbw_alpha_gain * alpha_scale * (fbw_alpha_command - a) * dt, -FBW_TRIM_MAX, FBW_TRIM_MAX)
 	# The command moves at a finite rate, so the nose arrives at the limit
 	# without overshooting it.
 	var previous_alpha_command: float = fbw_alpha_command
@@ -969,14 +974,14 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	# of the jet's own angle of attack.)
 	var gain: float = (fbw_alpha_limit_gain if gentle else fbw_alpha_gain) * alpha_scale
 	var lead: float = 0.0 if gentle else fbw_alpha_lead
-	var elevator_command: float = held + gain * (fbw_alpha_command - a) - fbw_alpha_rate_gain * alpha_scale * (alpha_rate - lead * command_rate)
+	var elevator_command: float = held + fbw_trim + gain * (fbw_alpha_command - a) - fbw_alpha_rate_gain * alpha_scale * (alpha_rate - lead * command_rate)
 	# The limiter looks ahead and pushes back before the nose gets to the
 	# angle-of-attack limit, or to the angle that would pull past the G limit.
 	# (That angle is never below the command, so it's only worked out when
 	# the nose is heading past the command.)
 	var ahead: float = a + alpha_rate * 0.3
 	if ahead > a_wanted:
-		var top: float = minf(fbw_alpha_limit, _alpha_for_load(fbw_g_max * load_coefficient * (1.0 + fbw_trim), factor, m))
+		var top: float = minf(fbw_alpha_limit, _alpha_for_load(fbw_g_max * load_coefficient, factor, m))
 		if ahead > top:
 			elevator_command -= 3.0 * alpha_scale * (ahead - top)
 	elif ahead < fbw_alpha_negative_limit:
