@@ -208,6 +208,12 @@ func velocity() -> Vector3:
 	return forward() * speed
 
 
+## Its men's middle, half a man up: where fire landing near them is
+## measured from.
+func centre() -> Vector3:
+	return position + Vector3(0.0, 0.9, 0.0)
+
+
 ## Where its men's eyes are, middling: standing, or kept low in cover.
 func eyes() -> Vector3:
 	return position + Vector3(0.0, lerpf(eye_m, low_eye_m, covered), 0.0)
