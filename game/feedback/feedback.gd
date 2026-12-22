@@ -211,7 +211,9 @@ func _cockpits(world: RefCounted, advance: bool) -> void:
 		cockpits[j] = {
 			"alive": alive,
 			"roar": clampf(jet.dynamic_pressure / roar_full_q, 0.0, 2.0) if alive else 0.0,
-			"airspeed": jet.airspeed if alive else 0.0,
+			# The speed the jet feels, not the flight feel's scaled-up one, so
+			# the wind's hiss follows how hard the air works on the jet.
+			"airspeed": jet.airspeed / jet.speed_ratio if alive else 0.0,
 			"mach": jet.mach if alive else 0.0,
 			"buffet": buffet if alive else 0.0,
 			"core": jet.core_spool if alive and not jet.killed else 0.0,
