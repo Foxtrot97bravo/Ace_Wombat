@@ -38,6 +38,12 @@ var crater: float = 0.0
 ## How far from its burst it kills men in the open, m (squad.gd); its blast's
 ## edge where the data gives none.
 var men_reach: float = 0.0
+## Armour that turns its direct hit: for each vehicle kind named, the share of
+## the direct hit that kind takes when struck on its front, the round coming
+## at it from within front_arc (radians) either side of its nose. Struck
+## anywhere else, or a kind not named, it takes all of it.
+var front_shares: Dictionary = {}
+var front_arc: float = 0.0
 ## The body it flies as (a script extending bomb.gd): rocket.gd for a
 ## rocket; tests swap in others. Empty for a plain bomb.
 var body: GDScript = null
@@ -61,4 +67,6 @@ func configure(store_id: String, store: Dictionary, blast: Dictionary) -> RefCou
 	back_share = float(blast.get("back_share", 1.0))
 	crater = float(blast.get("crater_m", 0.0))
 	men_reach = float(blast.get("men_m", edge))
+	front_shares = blast.get("front_shares", {})
+	front_arc = deg_to_rad(float(blast.get("front_arc_deg", 0.0)))
 	return self
