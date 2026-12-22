@@ -17,7 +17,12 @@ const HopeTest = preload("res://tests/front_line_hope_test.gd")
 
 const ROAD_BACK_M: float = 1500.0
 const COMING_FROM_M: float = 3000.0
-const COMING_SHORT_M: float = 300.0
+## The waves coming on drive on toward the holding wave's base, over the
+## ridge, once their fight is over.
+const COMING_TO_M: float = 1500.0
+## After the holding wave pulls back or breaks, the fight runs this long, and
+## what of it is alive then is what it kept.
+const KEEP_S: float = 300.0
 const MOST_S: float = 900.0
 ## Once every wave coming on has broken, pulled back or gone, the fight runs
 ## this much longer; and once the holding wave has pulled back or broken, it
@@ -66,9 +71,9 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var back: float = float(numbers.bunched_m) * (march.wave.size() - 1)
 	var map := {"roads": {
 		"home": {"points": [[0.0, ROAD_BACK_M], [0.0, 0.0]]},
-		"left": {"points": [[-off, -COMING_FROM_M - back], [-off, -COMING_SHORT_M]]},
-		"right": {"points": [[off, -COMING_FROM_M - back], [off, -COMING_SHORT_M]]},
-		"middle": {"points": [[0.0, -COMING_FROM_M - back], [0.0, -COMING_SHORT_M]]}}}
+		"left": {"points": [[-off, -COMING_FROM_M - back], [-off, COMING_TO_M]]},
+		"right": {"points": [[off, -COMING_FROM_M - back], [off, COMING_TO_M]]},
+		"middle": {"points": [[0.0, -COMING_FROM_M - back], [0.0, COMING_TO_M]]}}}
 	var holder: RefCounted = BaseCommand.new().configure("holder", numbers, map, march, sight_numbers, hope_numbers)
 	var comers: RefCounted = BaseCommand.new().configure("comers", numbers, map, march, sight_numbers, hope_numbers)
 	holder.next_tick = 1 << 50
@@ -135,10 +140,8 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 			comer_least = minf(comer_least, c.hope.hope)
 		if OS.get_environment("TIMELINE") != "" and tick % (240 if tick < 120 * 120 else 1200) == 0:
 			print(_timeline(tick, column, comers))
-		if (column.pulling_back or column.broken) and _all_home(holder, column):
-			break
-		var left_at: int = roundi(float(maxf(r.pulled_s, r.broke_s) if r.pulled_s < 0 or r.broke_s < 0 else minf(r.pulled_s, r.broke_s)) * 120.0)
-		if (column.pulling_back or column.broken) and tick - left_at >= roundi(HOME_MOST_S * 120.0):
+		var left_s: float = maxf(r.pulled_s, r.broke_s) if r.pulled_s < 0 or r.broke_s < 0 else minf(r.pulled_s, r.broke_s)
+		if left_s >= 0.0 and tick >= roundi((left_s + KEEP_S) * 120.0):
 			break
 		if _alive(column) == 0:
 			break
@@ -157,6 +160,17 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 		comers_broke += int(c.broken)
 	r.end_s = snappedf(tick / 120.0, 0.1)
 	r.end = _state(column)
+	r.fall_back_to = snappedf(column.fall_back_to, 1.0)
+	r.holding_spot = column.holding_spot
+	r.dug_in = column.dug_in
+	var kept_vehicles: int = 0
+	var kept_men: int = 0
+	for vehicle in column.vehicles:
+		kept_vehicles += int(not vehicle.wrecked)
+	for squad in column.squads:
+		if not squad.wrecked:
+			kept_men += squad.men
+	r.kept = {"vehicles": kept_vehicles, "men": kept_men}
 	var comers_alive: Array = []
 	for c in comers.columns:
 		comers_alive.append(_alive(c))
@@ -192,7 +206,7 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var starts: Dictionary = {}
 	for body in home_vehicles + home_squads:
 		starts[body] = Vector2(body.position.x, body.position.z)
-	for t in roundi((RIDE_OUT_S if OS.get_environment("NO_RIDE") == "" else 0.0) * 120.0):
+	for t in roundi((RIDE_OUT_S if OS.get_environment("RIDE") != "" else 0.0) * 120.0):
 		_tick(world, bases, drives, squad_drives)
 	var moved_least: float = INF
 	var on_foot: int = 0
@@ -260,7 +274,8 @@ static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> Stri
 					nearest = minf(nearest, mine.position.distance_to(vehicle.position))
 		doing.append("%s %.2f" % ["broken" if c.broken else "pulling back" if c.pulling_back else "pursuing" if c.pursuing \
 				else "bounding" if c.bounding else "marching", c.hope.hope])
-	var mine_doing: String = "broken" if column.broken else "pulling back" if column.pulling_back else "holding"
+	var mine_doing: String = "broken" if column.broken else "pulling back to %.0f" % column.fall_back_to if column.pulling_back \
+			else ("holding its spot%s" % (", dug in" if column.dug_in else "")) if column.holding_spot else "holding"
 	var lead: float = INF
 	for i in column.vehicles.size():
 		if not column.vehicles[i].wrecked:
