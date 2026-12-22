@@ -141,6 +141,34 @@ var fbw_alpha_limit_gain: float = 1.2
 var fbw_alpha_rate_gain: float = 0.5
 var fbw_alpha_lead: float = 0.3
 
+# The flight feel (apply_feel, from a data/feel file): numbers that move the
+# jet toward an arcade feel while it keeps flying on the same rules. At 1 (0
+# for let_go_hold) each leaves the flight exactly as it was.
+## Every speed times this, every time kept: forces are worked out at the
+## speed divided by it, then every acceleration, gravity included, is
+## multiplied by it. Turns, rolls and climbs take the same time; speeds, the
+## distances they cover and the sound barrier all scale.
+var speed_ratio: float = 1.0
+## How hard the engine pushes, on top of that.
+var thrust_scale: float = 1.0
+## The wing works at this many times the jet's angle of attack: the same
+## lift, drag and pitch at that many times fewer degrees, so the nose sits
+## that much nearer the flight path. G, speed and turning stay as they were.
+var alpha_scale: float = 1.0
+## Lift times this, the most the wing can make included.
+var lift_scale: float = 1.0
+## Hands off the pitch stick: 0 asks for 1 G, so after a pull the nose drops
+## back toward the flight path as the G unloads; 1 holds the flight path
+## where it is, so the nose stays where the pull left it.
+var let_go_hold: float = 0.0
+## Spool and afterburner times times this.
+var spool_scale: float = 1.0
+## The air at a height is the standard air at that height times this: under
+## 1, the air thins more slowly as the jet climbs.
+var height_scale: float = 1.0
+# The airframe's own numbers the feel scales, from configure.
+var _feel_base: Dictionary = {}
+
 # Landing gear: each strut is a spring and damper ending in a wheel.
 ## Struts: {"name", "attach" (body m), "stroke", "spring", "damping",
 ## "steers", "brakes"}. Each wheel hangs straight down the body's -Y axis.
@@ -277,6 +305,9 @@ var inertia_inverse := Basis.IDENTITY
 
 # --- Telemetry: the last force evaluation, for instruments and tests ---
 var alpha: float = 0.0
+## The angle of attack the wing works at: alpha times the feel's alpha_scale,
+## what buffet and the stall go by.
+var wing_alpha: float = 0.0
 var beta: float = 0.0
 var mach: float = 0.0
 var airspeed: float = 0.0
@@ -426,6 +457,12 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 	hook_pivot = Vector3(float(pivot[0]), float(pivot[1]), float(pivot[2]))
 	hook_transit_time = float(landing.get("hook_transit_s", hook_transit_time))
 	approach_alpha = deg_to_rad(float(landing.get("approach_alpha_deg", 12.0)))
+	_feel_base = {
+		"alpha_limit": fbw_alpha_limit, "alpha_negative_limit": fbw_alpha_negative_limit,
+		"approach_alpha": approach_alpha, "spool_up": spool_up_time, "spool_down": spool_down_time,
+		"afterburner_light": afterburner_light_time, "afterburner_cut": afterburner_cut_time,
+		"collapse_speed": gear_collapse_speed,
+	}
 	airframe_points = []
 	for point in data.get("airframe_points_m", []):
 		airframe_points.append(Vector3(float(point[0]), float(point[1]), float(point[2])))
@@ -499,6 +536,34 @@ func configure(data: Dictionary, stores: Dictionary, pilot_data: Dictionary = {}
 	pod_rockets.resize(pylons.size())
 	pod_rockets.fill(0)
 	_update_mass_properties()
+
+
+## Sets the flight feel from `feel` (a data/feel file's numbers; see the feel
+## fields above). Keys left out stay at today's flight. The limits it scales
+## are worked out from the airframe's own numbers each time, so applying a
+## feel twice is the same as once.
+func apply_feel(feel: Dictionary) -> void:
+	speed_ratio = float(feel.get("speed_ratio", 1.0))
+	thrust_scale = float(feel.get("thrust_scale", 1.0))
+	alpha_scale = float(feel.get("alpha_scale", 1.0))
+	lift_scale = float(feel.get("lift_scale", 1.0))
+	let_go_hold = float(feel.get("let_go_hold", 0.0))
+	spool_scale = float(feel.get("spool_scale", 1.0))
+	height_scale = float(feel.get("height_scale", 1.0))
+	fbw_alpha_limit = _feel_base.alpha_limit / alpha_scale
+	fbw_alpha_negative_limit = _feel_base.alpha_negative_limit / alpha_scale
+	approach_alpha = _feel_base.approach_alpha / alpha_scale
+	spool_up_time = _feel_base.spool_up * spool_scale
+	spool_down_time = _feel_base.spool_down * spool_scale
+	afterburner_light_time = _feel_base.afterburner_light * spool_scale
+	afterburner_cut_time = _feel_base.afterburner_cut * spool_scale
+	gear_collapse_speed = _feel_base.collapse_speed * speed_ratio
+
+
+## The lift coefficient at angle of attack `a` (rad) at low Mach, the feel's
+## scales included.
+func lift_coefficient_at(a: float) -> float:
+	return lift.at(rad_to_deg(a) * alpha_scale) * lift_scale
 
 
 func state_size() -> int:
@@ -621,9 +686,10 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 	# The air this tick.
 	_read_air(world)
 	var altitude: float = position.y
-	_density = Atmosphere.density(altitude)
-	_sound = Atmosphere.speed_of_sound(altitude)
-	var air_speed: float = (velocity - _wind).length()
+	_density = Atmosphere.density(altitude * height_scale)
+	_sound = Atmosphere.speed_of_sound(altitude * height_scale)
+	# The speed the forces are worked out at (see speed_ratio).
+	var air_speed: float = (velocity - _wind).length() / speed_ratio
 	var q: float = 0.5 * _density * air_speed * air_speed
 
 	# Surface commands: straight from the stick in Hardcore or with weight on
@@ -696,9 +762,9 @@ func step(inputs: PackedFloat32Array, offset: int, dt: float, world: RefCounted)
 func measure(world: RefCounted) -> void:
 	_world = world
 	_read_air(world)
-	_density = Atmosphere.density(position.y)
-	_sound = Atmosphere.speed_of_sound(position.y)
-	thrust = 0.0 if killed else thrust_at(position.y, (velocity - _wind).length() / _sound, core_spool, afterburner)
+	_density = Atmosphere.density(position.y * height_scale)
+	_sound = Atmosphere.speed_of_sound(position.y * height_scale)
+	thrust = 0.0 if killed else thrust_at(position.y, (velocity - _wind).length() / speed_ratio / _sound, core_spool, afterburner)
 	_low = _is_low(world)
 	weight_on_wheels = _wheels_touching()
 	_telemetry = true
@@ -833,15 +899,15 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var a: float = atan2(-air.y, -air.z)
 	var b: float = asin(clampf(air.x / speed, -1.0, 1.0))
 	var m: float = speed / _sound
-	var a_deg: float = rad_to_deg(a)
+	# Table lookups at the angle the wing works at (see alpha_scale).
+	var a_deg: float = rad_to_deg(a) * alpha_scale
 	var factor: float = lift_mach.at(m)
-	var g_now: float = q * wing_area * (lift.at(a_deg) * factor * cos(a) + (drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)) * sin(a)) / (mass * SimConstants.GRAVITY)
+	var g_now: float = q * wing_area * (lift.at(a_deg) * factor * lift_scale * cos(a) + (drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)) * sin(a)) / (mass * SimConstants.GRAVITY)
 
-	var g_wanted: float = 1.0 + stick_pitch * ((fbw_g_max - 1.0) if stick_pitch >= 0.0 else (1.0 - fbw_g_min))
-	if gear_down:
-		# Landing gains: the stick asks for a flight-path rate and hands off
-		# holds the path, so an approach is flown on small, steady inputs and
-		# a rotation flows into the climb.
+	# Hands off, the stick asks for 1 G, or with the feel's let_go_hold for
+	# the G that holds the flight path where it is.
+	var hands_off: float = 1.0
+	if gear_down or let_go_hold > 0.0:
 		var path: float = asin(clampf(velocity.y / maxf(velocity.length(), 1.0), -1.0, 1.0))
 		var heading: Vector3 = (velocity - _wind).normalized()
 		var level_up: Vector3 = Vector3.UP - heading * heading.y
@@ -851,26 +917,32 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 		if level_up.length() > 0.01 and body_up.length() > 0.01:
 			cos_bank = level_up.normalized().dot(body_up.normalized())
 		var hold: float = cos(path) / clampf(cos_bank, 0.5, 1.0) if cos_bank > 0.0 else cos(path)
-		g_wanted = clampf(hold + speed * stick_pitch * fbw_landing_rate_max / SimConstants.GRAVITY, fbw_g_min, fbw_g_max)
+		hands_off = hold if gear_down else lerpf(1.0, hold, let_go_hold)
+	var g_wanted: float = hands_off + stick_pitch * ((fbw_g_max - hands_off) if stick_pitch >= 0.0 else (hands_off - fbw_g_min))
+	if gear_down:
+		# Landing gains: the stick asks for a flight-path rate and hands off
+		# holds the path, so an approach is flown on small, steady inputs and
+		# a rotation flows into the climb.
+		g_wanted = clampf(hands_off + speed * stick_pitch * fbw_landing_rate_max / SimConstants.GRAVITY, fbw_g_min, fbw_g_max)
 	var load_coefficient: float = mass * SimConstants.GRAVITY / (q * wing_area)
 	var a_wanted: float = _alpha_for_load(g_wanted * load_coefficient * (1.0 + fbw_trim), factor, m)
 	# Too slow for what's asked and the pilot isn't hauling on the stick:
 	# unload, so the jet gathers speed instead of mushing at the limit.
 	if a_wanted >= fbw_alpha_limit and stick_pitch < 0.3:
-		a_wanted = fbw_alpha_limit - deg_to_rad(10.0)
+		a_wanted = fbw_alpha_limit - deg_to_rad(10.0) / alpha_scale
 	var limited: bool = a_wanted >= fbw_alpha_limit or a_wanted <= fbw_alpha_negative_limit
 	a_wanted = clampf(a_wanted, fbw_alpha_negative_limit, fbw_alpha_limit)
 	var alpha_rate: float = (a - fbw_last_alpha) / dt
 	# Trim only in steady flight, once the nose has caught up with the
 	# command, so manoeuvring never winds it up.
-	var steady: bool = absf(fbw_alpha_command - a) < deg_to_rad(0.3) and absf(alpha_rate) < deg_to_rad(1.0) \
+	var steady: bool = absf(fbw_alpha_command - a) < deg_to_rad(0.3) / alpha_scale and absf(alpha_rate) < deg_to_rad(1.0) / alpha_scale \
 		and absf(angular_velocity.z) < deg_to_rad(10.0)
 	if not limited and steady and absf(g_wanted) > 0.2:
 		fbw_trim = clampf(fbw_trim + 0.5 * (g_wanted - g_now) / g_wanted * dt, -0.15, 0.15)
 	# The command moves at a finite rate, so the nose arrives at the limit
 	# without overshooting it.
 	var previous_alpha_command: float = fbw_alpha_command
-	fbw_alpha_command = move_toward(fbw_alpha_command, a_wanted, FBW_ALPHA_SLEW * dt)
+	fbw_alpha_command = move_toward(fbw_alpha_command, a_wanted, FBW_ALPHA_SLEW / alpha_scale * dt)
 	var command_rate: float = (fbw_alpha_command - previous_alpha_command) / dt
 	fbw_last_alpha = a
 	# The elevator holds the jet at the commanded angle of attack, corrects
@@ -878,15 +950,17 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	# command moves: damping the nose's own speed instead would fight every
 	# pull and every let-go, so the G would creep in and creep out.
 	var pitch_rate: float = angular_velocity.x
-	var held: float = -(pitch_static.at(rad_to_deg(fbw_alpha_command)) * pitch_static_mach.at(m)
+	var held: float = -(pitch_static.at(rad_to_deg(fbw_alpha_command) * alpha_scale) * pitch_static_mach.at(m)
 		+ pitch_damping * pitch_rate * chord / (2.0 * speed)) / pitch_per_elevator
 	# Heading for a limit, it eases the nose in, correcting more gently and
 	# damping its whole speed, so the nose arrives without overshooting. Gear
 	# down, it flies the approach that gently too.
 	var gentle: bool = limited or gear_down
-	var gain: float = fbw_alpha_limit_gain if gentle else fbw_alpha_gain
+	# (The gains are per radian the wing works at: alpha_scale per radian
+	# of the jet's own angle of attack.)
+	var gain: float = (fbw_alpha_limit_gain if gentle else fbw_alpha_gain) * alpha_scale
 	var lead: float = 0.0 if gentle else fbw_alpha_lead
-	var elevator_command: float = held + gain * (fbw_alpha_command - a) - fbw_alpha_rate_gain * (alpha_rate - lead * command_rate)
+	var elevator_command: float = held + gain * (fbw_alpha_command - a) - fbw_alpha_rate_gain * alpha_scale * (alpha_rate - lead * command_rate)
 	# The limiter looks ahead and pushes back before the nose gets to the
 	# angle-of-attack limit, or to the angle that would pull past the G limit.
 	# (That angle is never below the command, so it's only worked out when
@@ -895,9 +969,9 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	if ahead > a_wanted:
 		var top: float = minf(fbw_alpha_limit, _alpha_for_load(fbw_g_max * load_coefficient * (1.0 + fbw_trim), factor, m))
 		if ahead > top:
-			elevator_command -= 3.0 * (ahead - top)
+			elevator_command -= 3.0 * alpha_scale * (ahead - top)
 	elif ahead < fbw_alpha_negative_limit:
-		elevator_command -= 3.0 * (ahead - fbw_alpha_negative_limit)
+		elevator_command -= 3.0 * alpha_scale * (ahead - fbw_alpha_negative_limit)
 
 	var span_scale: float = span / (2.0 * speed)
 	var p: float = -angular_velocity.z
@@ -936,7 +1010,7 @@ func _fly_by_wire(stick_pitch: float, stick_roll: float, stick_yaw: float, speed
 	var b_wanted: float = -stick_yaw * fbw_sideslip_per_pedal
 	# Wing stalled: recover first. Ailerons neutral, so they can't feed a spin;
 	# rudder against the yaw and the slide; the nose eased down.
-	if a > fbw_alpha_limit + deg_to_rad(3.0) or a < fbw_alpha_negative_limit - deg_to_rad(3.0):
+	if a > fbw_alpha_limit + deg_to_rad(3.0) / alpha_scale or a < fbw_alpha_negative_limit - deg_to_rad(3.0) / alpha_scale:
 		fbw_roll_command = 0.0
 		var spin_rudder: float = -1.0 * r * span_scale / yaw_per_rudder + 1.0 * b
 		return Vector3(maxf(elevator_command, -deg_to_rad(16.0)), 0.0, spin_rudder)
@@ -961,11 +1035,11 @@ func _alpha_for_load(load: float, factor: float, flight_mach: float) -> float:
 		return fbw_alpha_negative_limit
 	# Start from a straight-line guess on the lift curve's slope at 10°, and
 	# narrow the search to 2° either side of it when that brackets the answer.
-	var slope: float = lift.at(10.0) * factor / 10.0
+	var slope: float = lift.at(10.0) * factor * lift_scale * alpha_scale / 10.0
 	if slope > 0.0:
 		var guess: float = clampf(load / slope, lo, hi)
-		var g_lo: float = maxf(guess - 2.0, lo)
-		var g_hi: float = minf(guess + 2.0, hi)
+		var g_lo: float = maxf(guess - 2.0 / alpha_scale, lo)
+		var g_hi: float = minf(guess + 2.0 / alpha_scale, hi)
 		if _normal_coefficient(g_lo, factor, flight_mach) <= load and _normal_coefficient(g_hi, factor, flight_mach) >= load:
 			lo = g_lo
 			hi = g_hi
@@ -980,7 +1054,8 @@ func _alpha_for_load(load: float, factor: float, flight_mach: float) -> float:
 
 func _normal_coefficient(a_deg: float, factor: float, flight_mach: float) -> float:
 	var a: float = deg_to_rad(a_deg)
-	return lift.at(a_deg) * factor * cos(a) + (drag_zero_lift.at(flight_mach) + drag_alpha.at(a_deg) * drag_alpha_mach.at(flight_mach)) * sin(a)
+	var wing_deg: float = a_deg * alpha_scale
+	return lift.at(wing_deg) * factor * lift_scale * cos(a) + (drag_zero_lift.at(flight_mach) + drag_alpha.at(wing_deg) * drag_alpha_mach.at(flight_mach)) * sin(a)
 
 
 static func _limited(command: float, travel: float, limit_q: float, q: float) -> float:
@@ -996,17 +1071,18 @@ static func _rotated(q: Quaternion, body_rate: Vector3, dt: float) -> Quaternion
 
 
 func thrust_at(altitude: float, flight_mach: float, core: float, wet: float) -> float:
-	var sigma: float = Atmosphere.density(altitude) / SEA_LEVEL_DENSITY
+	var sigma: float = Atmosphere.density(altitude * height_scale) / SEA_LEVEL_DENSITY
 	var dry: float = (thrust_idle + (thrust_military - thrust_idle) * core) * pow(sigma, dry_density_exponent) * dry_ram.at(flight_mach)
 	var boost: float = wet * (afterburner_peak() - thrust_military) * pow(sigma, afterburner_density_exponent) * afterburner_ram.at(flight_mach)
-	return dry + boost
+	return (dry + boost) * thrust_scale
 
 
 ## The linear and angular accelerations for a state: [world m/s², body rad/s²].
 func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: Vector3) -> Array:
 	var force := Vector3.ZERO  # Godot body axes, N
 	var moment := Vector3.ZERO  # Godot body axes, N·m
-	var air: Vector3 = orient.inverse() * (vel - _wind)
+	# The air at the speed the forces are worked out at (see speed_ratio).
+	var air: Vector3 = orient.inverse() * (vel - _wind) / speed_ratio
 	var u: float = -air.z
 	var v: float = air.x
 	var w: float = -air.y
@@ -1016,12 +1092,14 @@ func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 	var m: float = 0.0
 	var q: float = 0.0
 	var cl: float = 0.0
+	var wing: float = 0.0
 	if speed > 0.5:
 		a = atan2(w, u)
 		b = asin(clampf(v / speed, -1.0, 1.0))
 		m = speed / _sound
 		q = 0.5 * _density * speed * speed
-		var a_deg: float = rad_to_deg(a)
+		wing = a * alpha_scale
+		var a_deg: float = rad_to_deg(a) * alpha_scale
 		var p: float = -body_rate.z  # roll rate, right wing down
 		var pitch_rate: float = body_rate.x  # nose up
 		var r: float = -body_rate.y  # yaw rate, nose right
@@ -1033,7 +1111,7 @@ func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 		var span_scale: float = span / (2.0 * speed)
 		var chord_scale: float = chord / (2.0 * speed)
 
-		cl = lift.at(a_deg) * lift_mach.at(m)
+		cl = lift.at(a_deg) * lift_mach.at(m) * lift_scale
 		var cd: float = drag_zero_lift.at(m) + drag_alpha.at(a_deg) * drag_alpha_mach.at(m)
 		var cy: float = side_force_per_rad * b + side_force_per_rudder * rudder
 		var c_roll: float = roll_stability.at(a_deg) * b + roll_damping * p * span_scale \
@@ -1081,14 +1159,17 @@ func _accelerations(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 
 	if _telemetry:
 		alpha = a
+		wing_alpha = wing
 		beta = b
 		mach = m
-		airspeed = speed
+		airspeed = speed * speed_ratio
 		dynamic_pressure = q
 		lift_coefficient = cl
 		load_factor = force.y / (mass * SimConstants.GRAVITY)
 
-	var accel: Vector3 = orient * force / mass + Vector3(0.0, -SimConstants.GRAVITY, 0.0)
+	# Forces and gravity at the speed they were worked out at, scaled back up
+	# to the jet's own speed (see speed_ratio).
+	var accel: Vector3 = (orient * force / mass) * speed_ratio + Vector3(0.0, -SimConstants.GRAVITY * speed_ratio, 0.0)
 	var spin: Vector3 = inertia_inverse * (moment - body_rate.cross(inertia * body_rate))
 	return [accel, spin]
 
@@ -1157,7 +1238,9 @@ func _ground_forces(pos: Vector3, vel: Vector3, orient: Quaternion, body_rate: V
 			var taut: float = smoothstep(0.0, structures.wire_take_up, payout)
 			pull += taut * mass * payout_rate * payout_rate / (2.0 * maxf(structures.wire_runout - payout, 1.0))
 		pull = minf(pull, structures.wire_force_max)
-		var wire_force: Vector3 = -structures.deck_forward * pull
+		# Set for the jet's own speed already, so taken out of speed_ratio's
+		# scaling up.
+		var wire_force: Vector3 = -structures.deck_forward * pull / speed_ratio
 		force += inverse * wire_force
 		moment += inverse * (hook - pos).cross(wire_force)
 	return [force, moment]
