@@ -50,6 +50,17 @@ func _init() -> void:
 		await RenderingServer.frame_post_draw
 		if f in frames:
 			root.get_viewport().get_texture().get_image().save_jpg("%s/%s_%03d.jpg" % [OUT, name, f], 0.88)
+	if scene.get("_clutter") != null:
+		var near: Dictionary = {}
+		var total: Dictionary = {}
+		for mmi in scene._clutter.get_children():
+			var kind: String = str(mmi.multimesh.mesh.get_instance_id())
+			var tris: int = mmi.multimesh.mesh.surface_get_array_len(0) / 3
+			total[tris] = total.get(tris, 0) + mmi.multimesh.instance_count
+			var d: float = mmi.multimesh.get_aabb().get_center().distance_to(scene._camera.global_position)
+			if d < mmi.visibility_range_end and d >= mmi.visibility_range_begin:
+				near[tris] = near.get(tris, 0) + mmi.multimesh.instance_count
+		print("clutter chunks %d; instances by triangles per mesh, all: %s, within reach: %s" % [scene._clutter.built, total, near])
 	print("%s: %.0f km/h, %.0f m up, %.0f m above the ground, fov %.1f" % [name, jet.velocity.length() * 3.6, jet.position.y,
 		jet.position.y - scene.world.terrain.height_at(jet.position.x, jet.position.z), scene._camera.fov])
 	quit()
