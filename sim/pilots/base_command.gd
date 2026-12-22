@@ -56,8 +56,10 @@ var hope_numbers: Dictionary = {}
 ## the world, the route it took and its level.
 var columns: Array = []
 var indices: Array = []
-## Each wave's squads' places in the world's squads.
+## Each wave's squads' places in the world's squads, and how many of the
+## world's squads it has looked through for crews that bailed out.
 var squad_indices: Array = []
+var _squads_seen: int = 0
 var route_of: Array = []
 var level_of: Array = []
 ## How many times its waves have been due, and when they next are (a world
@@ -107,10 +109,12 @@ func level_at(tick: int) -> int:
 
 
 ## Sends its waves when they're due: one down each route, unless it already
-## has most_on_road waves there with anyone alive.
+## has most_on_road waves there with anyone alive. Crews that bailed out of
+## its waves' vehicles join those waves on foot.
 func update(world: RefCounted) -> void:
 	if airfield != null:
 		airfield.update(world)
+	_take_crews(world)
 	if world.tick >= next_tick:
 		var level: int = level_at(world.tick)
 		for r in routes.size():
@@ -138,6 +142,22 @@ func update(world: RefCounted) -> void:
 			var points: Array = landed.ashore.duplicate()
 			points.append_array(routes[landed.road])
 			_send_wave(world, landed.road, landed.level, landed.kinds, points, landed.get("wave_at", []))
+
+
+## Crews that bailed out since it last looked (sim_world.gd), out of its
+## waves' vehicles: each joins the wave it bailed out of as one of its squads
+## (column.gd's take_crew), its controls going out with the rest.
+func _take_crews(world: RefCounted) -> void:
+	for k in range(_squads_seen, world.squads.size()):
+		var crew: RefCounted = world.squads[k]
+		if crew.crew_of == null:
+			continue
+		for c in columns.size():
+			if columns[c].vehicles.has(crew.crew_of):
+				columns[c].take_crew(crew)
+				squad_indices[c].append(k)
+				break
+	_squads_seen = world.squads.size()
 
 
 ## What a wave costs: one ticket per vehicle and one per squad of its
