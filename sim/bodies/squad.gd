@@ -21,9 +21,10 @@
 ## Riding a vehicle (ride), its men sit bunched on it where it carries them,
 ## going where it goes. They get off only once it's slow; if it's wrecked
 ## under them, a share of them go with it and the rest are thrown off beside
-## it. On foot beside a vehicle of their own side with a seat free (vehicle.gd),
-## going no faster than they could get off it, they get on: the nearest such
-## seat within board_m of their middle.
+## it; abandoned by its crew, they all get off. On foot beside a vehicle of
+## their own side with a seat free (vehicle.gd), going no faster than they
+## could get off it, they get on: the nearest such seat within board_m of
+## their middle.
 ##
 ## A squad with an anti-tank weapon (gunnery.json, a shell gun) carries it as
 ## a vehicle carries its gun, with the same parts a gunner lays (gunner.gd):
@@ -100,6 +101,8 @@ var dug: float = 0.0
 var riding: int = -1
 var seat := Vector3.ZERO
 var carrier: RefCounted = null
+## For a crew that bailed out (the crew kind), the vehicle it got out of.
+var crew_of: RefCounted = null
 var was_position := Vector3.ZERO
 
 ## Its anti-tank weapon, as gunner.gd lays a vehicle's gun.
@@ -323,7 +326,9 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	if riding >= 0:
 		var carrier: RefCounted = world.vehicles[riding]
 		if carrier.wrecked:
-			lose(float(men) * wreck_share)
+			# Wrecked under them, some go with it; abandoned, they get off.
+			if not carrier.get("abandoned"):
+				lose(float(men) * wreck_share)
 			_get_off(world, carrier)
 		elif controls.buttons & DriveInput.GET_OFF and carrier.speed <= get_off_speed:
 			_get_off(world, carrier)
