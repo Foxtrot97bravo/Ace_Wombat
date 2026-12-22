@@ -68,6 +68,15 @@
 ## takes its losses past its break share of 20 vehicles and 40 men); and an
 ## enemy squad its men see running lifts its hope by rout_rise, once.
 ## Control: a hope blind to infantry (infantry_blind_hope.gd) is caught.
+##
+## The wave takes its squads along: two waves set up 1.2 km apart as in the
+## pursuit test (front_line_waves_test.gd), the first with its four squads
+## on foot in its line at their places, gone to ground; the second breaks 20 s
+## in. The first chases at once, and its squads get on its convoy's trucks
+## while the tanks go on (no squad still on foot once the chase is over), and
+## when its fight is over it drives on with every squad aboard. Control: a
+## wave that leaves its squads on foot (footslogging_column.gd) drives on
+## without them, caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -88,6 +97,9 @@ const LockstepSquadsColumn = preload("res://tests/controls/lockstep_squads_colum
 const ImpatientLineColumn = preload("res://tests/controls/impatient_line_column.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const InfantryBlindHope = preload("res://tests/controls/infantry_blind_hope.gd")
+const FootsloggingColumn = preload("res://tests/controls/footslogging_column.gd")
+const HopeTest = preload("res://tests/front_line_hope_test.gd")
+const WavesTest = preload("res://tests/front_line_waves_test.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -97,6 +109,7 @@ const TESTS: Array[String] = [
 	"test_anti_tank_weapons_hit_as_laid",
 	"test_squads_fight_on_foot",
 	"test_hope_counts_men",
+	"test_wave_takes_its_squads_along",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -150,6 +163,9 @@ const AT_PLACE_M: float = SquadLeader.THERE_M + 0.5
 ## loses before it loses vehicles one by one.
 const HOPE_FILE: String = "res://data/ground/hope.json"
 const MEN_FIRST: int = 30
+## The wave takes its squads along: it's watched until it drives on or digs
+## in, or this long, s.
+const ALONG_MOST_S: int = 600
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -787,6 +803,100 @@ static func _th(n: int) -> String:
 	if n % 100 >= 11 and n % 100 <= 13:
 		return "th"
 	return ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][n % 10]
+
+
+## Two waves set up apart, the first (from a column script) with its platoon
+## on foot at its places, the second broken BREAK_S in; watched until the
+## first drives on or digs in. Returns {"chased": whether it pursued, "on_foot_after_chase": squads
+## still on foot when its chase ended, "aboard": squads riding when it drove
+## on, "drove_on", "dug_in", "squads", "chase_s", "over_s"}.
+static func _along(script: GDScript) -> Dictionary:
+	var world: RefCounted = world_on(ramp(0.0))
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var sight_numbers: Dictionary = DataFiles.load_json(SIGHTS_FILE)
+	var hope_numbers: Dictionary = DataFiles.load_json(HOPE_FILE)
+	var held: Array = HopeTest._held_places(march)
+	var back: float = HopeTest.ROAD_BACK_M
+	var first = HopeTest._unit(world, march, sight_numbers, [[0.0, back], [0.0, -WavesTest.ROAD_M]], back, held[1], 0,
+			0, script, held[0])
+	var other = HopeTest._unit(world, march, sight_numbers,
+			[[0.0, -WavesTest.PURSUE_APART_M - back], [0.0, -WavesTest.PURSUE_APART_M]], back, held[1], 1, 0, Column,
+			held[0])
+	var column: RefCounted = first.column
+	# Its platoon on foot at its places in the line, gone to ground.
+	var bodies: Array = []
+	var rides: Array = []
+	var squad_at: Array = []
+	for entry in march.platoon:
+		var k: int = world.add_squad(entry.kind, 0.0, 0.0, 0.0, 0)
+		bodies.append(world.squads[k])
+		rides.append(int(entry.rides))
+		squad_at.append(k)
+	column.take_platoon(bodies, rides, sight_numbers)
+	column._squad_places()
+	for k in bodies.size():
+		var place: Vector2 = column._route_point(column.line_at - float(column.squad_places[k][1]),
+			float(column.squad_places[k][0]))
+		bodies[k].place(world, place.x, place.y, PI)
+		bodies[k].covered = 1.0
+	column._new_bound()
+	column.give_hope(hope_numbers, 1)
+	other.column.give_hope(hope_numbers, 2)
+	var drives: Array = []
+	drives.resize(world.vehicles.size())
+	var squad_drives: Array = []
+	squad_drives.resize(world.squads.size())
+	var out: Dictionary = {"chased": false, "on_foot_after_chase": -1, "aboard": -1, "drove_on": false,
+		"dug_in": false, "squads": bodies.size(), "chase_s": -1.0, "over_s": -1.0}
+	for tick in ALONG_MOST_S * SimConstants.TICK_RATE:
+		for unit in [first, other]:
+			unit.column.look(world)
+		if tick == WavesTest.BREAK_S * SimConstants.TICK_RATE:
+			other.column._run_home()
+		var was_pursuing: bool = column.pursuing
+		var was_bounding: bool = column.bounding
+		for unit in [first, other]:
+			var controls: Array = unit.column.control()
+			for i in controls.size():
+				drives[unit.indices[i]] = controls[i]
+		for k in squad_at.size():
+			squad_drives[squad_at[k]] = column.squad_drives[k]
+		world.step([], drives, squad_drives)
+		if column.pursuing and not out.chased:
+			out.chased = true
+			out.chase_s = tick / float(SimConstants.TICK_RATE)
+		var aboard: int = 0
+		for body in bodies:
+			if body.riding >= 0 and not body.wrecked:
+				aboard += 1
+		if was_pursuing and (not column.pursuing or column._remount_since >= 0) and out.on_foot_after_chase < 0:
+			out.on_foot_after_chase = bodies.size() - aboard
+		if was_bounding and not column.bounding:
+			out.drove_on = not column.dug_in and not column.broken
+			out.dug_in = column.dug_in
+			out.aboard = aboard
+			out.over_s = tick / float(SimConstants.TICK_RATE)
+			break
+		if column.dug_in:
+			out.dug_in = true
+			break
+	return out
+
+
+func test_wave_takes_its_squads_along() -> Dictionary:
+	var r: Dictionary = _along(Column)
+	var c: Dictionary = _along(FootsloggingColumn)
+	var passed: bool = r.chased and r.on_foot_after_chase == 0 and r.drove_on and r.aboard == r.squads
+	var caught: bool = c.drove_on and c.aboard < c.squads
+	return {
+		"name": "The wave takes its squads along",
+		"passed": passed and caught,
+		"detail": "two waves set up 1.2 km apart, the first with its %d squads on foot in its line, the second broken %d s in: the first %s at %.0f s, with %d squads still on foot when the chase was over, and %s at %.0f s with %d of %d aboard%s; control: a wave that leaves its squads on foot %s with %d aboard, %s" % [
+			r.squads, WavesTest.BREAK_S, "chased" if r.chased else "NEVER CHASED", r.chase_s, r.on_foot_after_chase,
+			"drove on" if r.drove_on else ("dug in" if r.dug_in else "never drove on"), r.over_s, r.aboard, r.squads,
+			"" if r.over_s >= 0.0 else " (watched %d s)" % ALONG_MOST_S,
+			"drove on" if c.drove_on else "never drove on", c.aboard, "caught" if caught else "NOT CAUGHT"],
+	}
 
 
 func test_squads_walk_and_ride_as_men_do() -> Dictionary:
