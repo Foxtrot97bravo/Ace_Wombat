@@ -48,6 +48,7 @@ const SmokelessColumn = preload("res://tests/controls/smokeless_column.gd")
 const ApartBaseCommand = preload("res://tests/controls/apart_base_command.gd")
 const ChargingJoinBaseCommand = preload("res://tests/controls/charging_join_base_command.gd")
 
+const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array = ["test_pulling_back_pays"]
 
 const COLUMNS_FILE: String = "res://data/ground/columns.json"
