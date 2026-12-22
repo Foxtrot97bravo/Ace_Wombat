@@ -1,44 +1,55 @@
 ## A land wave on the march: its vehicles in marching order along
-## one route, scouts out front, the tanks with their anti-air vehicle in the
+## one route, scouts out front, the tanks with their anti-air vehicles in the
 ## main body and the convoy behind (res://data/ground/columns.json). Each
 ## vehicle has its own road driver (road_driver.gd); the column only tells
 ## the drivers what a commander would: the speed, the vehicle to follow and
-## the gap to keep, and where to stop.
+## the gap to keep, how far off the road to drive, and where to stop.
 ##
-## Told the enemy is ahead (contact), the scouts pull off the road and the
-## tanks, once that close, deploy: the main body marches on out onto the
-## verges (see below), and once it is out there, or after DEPLOY_MOST_S, the
-## tanks bound in pairs: the front tank of each pair moves
-## up one bound while its partner covers (less, if it closes up behind the
-## vehicle ahead of it first), then the partner closes up behind it while it
-## covers, so neither ever passes the other. The anti-air vehicle
-## keeps its place among the tanks, and the convoy keeps back. Once every
-## scout is lost, the main body slows to feel its way and bounds as it goes.
+## Told the enemy is ahead (contact), the scouts pull off the road, and once
+## the tanks are that close the wave sets up for its fight as a real unit
+## does, not a line on a road: its main body leaves the road and spreads out
+## into a line across it (line_places), its tanks spread_m apart, each pair
+## side by side, the front pairs nearest the road and the rear ones farther
+## out, and its anti-air vehicles anti_air_back_m behind the tanks, among
+## them. The line forms deploy_ahead_m ahead of the lead tank, as wide as the
+## ground there lets it (_room): dry ground no steeper than steepest, kept
+## sea_room_m from the sea, for room_look_m ahead, and no farther out than
+## half the radius of the road's tightest bend there. Ground too narrow for
+## every pair abreast takes as many as fit, the rest in rows row_back_m
+## behind. Formed up, or after deploy_most_s, its tanks bound in pairs: in
+## each pair one tank moves up a bound while its partner holds and covers it,
+## then the partner moves up level with it while it holds, so half the tanks
+## are always still and watching. Once every pair is up (or each one that
+## isn't has been at its move for stall_s), the line has moved up a bound:
+## the ground ahead is read again for the places, and the next bound begins.
+## A tank whose partner is lost bounds alone. The anti-air vehicles move up
+## behind each line as it forms, and the convoy keeps back on the road behind
+## the rearmost of the main body. Spread out like that, one wreck or its
+## smoke hides only what lies right behind it. Once every scout is lost, the
+## main body slows to feel its way and sets up as it goes.
 ##
 ## Everything the column knows of the enemy comes through its crews' sights
 ## (sight.gd): look() lets every crew look out, and a contact any of them has
 ## spotted is reported where it lies along the route. Its drivers see the
 ## wrecks and the ground on their way, and steer round a wreck in it
-## (road_driver.gd). Nothing else in the column, or its drivers, reaches the
-## world.
+## (road_driver.gd); the column reads the ground beside the road to set up
+## on, as a commander reads it off the map. Nothing else in the column, or
+## its drivers, reaches the world.
 ##
-## Tanks bounding near contact are a wave set up for its fight: its tanks
-## and anti-air vehicles move out onto the verges (each pair's two tanks on
-## opposite sides), and there, wherever they stop, they take hull-down cover
-## (vehicle.gd), as the scouts do where they pull off. Once, for a
+## Set up, its tanks and anti-air vehicles take hull-down cover (vehicle.gd)
+## wherever they stop, as the scouts do where they pull off. Once, for a
 ## while, every live enemy its crews have had in sight within the contact
 ## distance has been running from it, or there was none (the enemy broke, or
-## is gone), the fight in front is over: a
-## wave that is spent, having lost a share of its strength or with its hope
-## fallen that far, digs in where it is: every vehicle not out on a verge yet
-## pulls off, alternately left and right, a short way up the road, and all of
-## them hold their places there and dig in, ready for the counterattack, while
-## its convoy brings up ammunition: each supply truck with stock drives up
-## the road to the nearest vehicle ahead of it that is short and that no
-## other truck is bringing to, stops abreast of it until it is full or the
-## truck is out (the world hands it over, resupply.gd), and then pulls onto
-## the verge across the road from it. A fresher one drives on into the gap, back on the
-## road, its scouts back out in front.
+## is gone), the fight in front is over: a wave that is spent, having lost a
+## share of its strength or with its hope fallen that far, digs in where it
+## is: every vehicle still on the road pulls off, alternately left and right,
+## a short way up the road, and all of them hold their places and dig in,
+## ready for the counterattack, while its convoy brings up ammunition: each
+## supply truck with stock drives by a way of its own to the nearest vehicle
+## that is short and that no other truck is bringing to, stops beside it,
+## beside_m from it toward the road, until it is full or the truck is out (the
+## world hands it over, resupply.gd), and waits there for the next. A fresher
+## one drives on into the gap, back on the road, its scouts back out in front.
 ##
 ## Given hope (hope.gd, from its crews' sights), the column breaks when its
 ## hope is gone or it has lost 30 to 40 percent, and the break is when the
@@ -59,18 +70,27 @@ const Hope = preload("res://sim/pilots/hope.gd")
 const Gunner = preload("res://sim/pilots/gunner.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
 
-## Digging in, a vehicle within this of its verge is out on it, and one
-## pulling off keeps at least this far behind the next one ahead on its side.
-const ON_VERGE_M: float = 1.5
+## A vehicle within this of its lane is on it. Digging in, one pulling off
+## keeps at least this far behind the next one ahead on its lane, and lanes
+## nearer than SAME_LANE_M are one.
+const ON_LANE_M: float = 1.5
 const VERGE_ROOM_M: float = 10.0
-## Deploying, the main body marches on out onto the verges for at most this
-## long before the bounding starts.
-const DEPLOY_MOST_S: float = 12.0
+const SAME_LANE_M: float = 4.0
+## Set up, a tank or anti-air vehicle stopped within this short of where its
+## line is has reached it, m.
+const PLACE_AGREE_M: float = 2.0
+## The ground beside the road is read every ROOM_STEP_M out from it and every
+## ROOM_ALONG_M along it, m.
+const ROOM_STEP_M: float = 25.0
+const ROOM_ALONG_M: float = 100.0
+## Two tanks abreast need at least this much room, m: with less, the line is
+## one tank a row.
+const MIN_PAIR_ROOM_M: float = 12.0
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
-## A pair's phase: its front tank moving up a bound, or its rear tank
-## closing up.
-enum Phase { FRONT_MOVES, REAR_CLOSES }
+## A pair's phase: its first tank moving up to the next line while the other
+## covers it, the other moving up level with it, or both up and holding.
+enum Phase { FRONT_MOVES, REAR_CLOSES, UP }
 
 const ROLES: Dictionary = {"scout_car": Role.SCOUT, "tank": Role.TANK, "anti_air_vehicle": Role.ANTI_AIR,
 	"supply_truck": Role.TRUCK}
@@ -83,22 +103,31 @@ var numbers: Dictionary = {}
 var contact: float = INF
 ## Whether the tanks are bounding.
 var bounding: bool = false
-## Set up: whether the main body is out on the verges and bounding yet, and
-## for how many ticks it has been deploying.
+## Set up: whether the main body has formed its line and is bounding yet, and
+## for how many ticks it has been forming it.
 var deployed: bool = false
 var _deploying: int = 0
+## Set up: each vehicle's place in the line, [how far right of the road it
+## keeps (left if less than zero), how far back of the line, m], or null for
+## a scout or a truck; and where along the route the line stands, m.
+var places: Array = []
+var line_at: float = 0.0
+## The world whose ground it reads to set up on, from its last look.
+var _world: RefCounted = null
 ## Whether it has dug in, spent, where its fight ended.
 var dug_in: bool = false
-## Dug in: the line along the route each vehicle holds at, m, and for each
-## supply truck the vehicle it is bringing ammunition to, or -1.
+## Dug in: the line along the route each vehicle holds at, m; for each supply
+## truck the vehicle it is bringing ammunition to, or -1; and whether each
+## has left the road on a way of its own to bring it.
 var hold_at: Array = []
 var bringing: Array = []
+var errand: Array = []
 ## Whether its own crews have seen the enemy since it last moved off, and
 ## when last they had a live one close (or it set up, if later).
 var _sighted: bool = false
 var _last_engaged: int = 0
-## The tank pairs, in order: {"front": index, "rear": index, "phase", "from":
-## where along the route the front began its bound}.
+## The tank pairs, in marching order: {"front": index, "rear": index, "phase",
+## "since": the tick its phase began}.
 var pairs: Array = []
 ## The route, as [x, z] points.
 var route: Array = []
@@ -153,8 +182,13 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 		if waiting < 0:
 			waiting = i
 		else:
-			pairs.append({"front": waiting, "rear": i, "phase": Phase.FRONT_MOVES, "from": 0.0})
+			pairs.append({"front": waiting, "rear": i, "phase": Phase.FRONT_MOVES, "since": 0})
 			waiting = -1
+	# A tank left over bounds alone, a pair with no rear tank.
+	if waiting >= 0:
+		pairs.append({"front": waiting, "rear": -1, "phase": Phase.FRONT_MOVES, "since": 0})
+	places = []
+	places.resize(vehicles.size())
 
 
 ## Gives the column its hope, from the hope numbers (res://data/ground/hope.json)
@@ -202,6 +236,7 @@ func report_contact(along: float) -> void:
 ## It keeps the world's time by its crews'. This is the column's only way to
 ## the world; call it every tick.
 func look(world: RefCounted) -> void:
+	_world = world
 	var engaged: bool = false
 	for i in vehicles.size():
 		drivers[i].world = world
@@ -273,7 +308,7 @@ func _lay_guns(drives: Array) -> void:
 			drives[i].buttons &= ~DriveInput.FIRE
 
 
-## The drivers' controls on the march, and once dug in.
+## The drivers' controls on the march, set up, and once dug in.
 func _march() -> Array:
 	if _fight_over() and not dug_in:
 		if _spent():
@@ -293,8 +328,10 @@ func _march() -> Array:
 	if front_tank >= 0 and not bounding:
 		if lost or contact - drivers[front_tank].along < float(numbers.contact_m):
 			_start_bounding()
-	# Who follows whom: each vehicle on the road the one alive ahead of it.
-	var ahead: int = -1
+	# Who follows whom: on the march, each vehicle on the road the one alive
+	# ahead of it; set up, the main body keeps its places in the line, and the
+	# convoy keeps back behind the rearmost of it.
+	var ahead: int = _rearmost_in_line() if bounding else -1
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
 		if vehicles[i].wrecked or driver.pulled_off:
@@ -303,17 +340,14 @@ func _march() -> Array:
 		driver.stop_at = INF
 		driver.leader = null
 		driver.leader_driver = null
+		if bounding and places[i] != null:
+			continue
 		if ahead >= 0:
 			_follow(i, ahead)
 		ahead = i
 	if bounding and not deployed:
-		_deploying += 1
-		if _out_on_verges() or _deploying >= roundi(DEPLOY_MOST_S * SimConstants.TICK_RATE):
-			deployed = true
-			for pair in pairs:
-				pair.phase = Phase.FRONT_MOVES
-				pair.from = drivers[pair.front].along
-	if bounding and deployed:
+		_form_line()
+	elif bounding:
 		_bound()
 	var drives: Array = []
 	for i in vehicles.size():
@@ -350,67 +384,337 @@ func _first_alive(role: int) -> int:
 	return -1
 
 
+## The living vehicle with a place in the line that is farthest back along
+## the route, or -1.
+func _rearmost_in_line() -> int:
+	var rearmost: int = -1
+	for i in vehicles.size():
+		if places[i] != null and not vehicles[i].wrecked \
+				and (rearmost < 0 or drivers[i].along < drivers[rearmost].along):
+			rearmost = i
+	return rearmost
+
+
+## Setting up: the line forms deploy_ahead_m ahead of the lead tank (or the
+## main body's lead, with no tank left), on the ground read there.
 func _start_bounding() -> void:
 	bounding = true
 	deployed = false
 	_deploying = 0
 	_last_engaged = maxi(_last_engaged, ticks)
-	# Out onto the verges: each pair's front tank to the right and its partner
-	# to the left, a tank on its own to the right, the anti-air vehicles to the
-	# left and right in turn.
-	var verge: float = float(numbers.verge_m)
+	var lead: float = -INF
 	for i in vehicles.size():
-		if roles[i] == Role.TANK:
-			drivers[i].lane = verge
+		var role: int = roles[i]
+		if (role == Role.TANK or role == Role.ANTI_AIR) and not vehicles[i].wrecked:
+			lead = maxf(lead, drivers[i].along)
+	if lead == -INF:
+		lead = _line.along
+	line_at = minf(lead + float(numbers.deploy_ahead_m), _line.length())
+	_take_places(line_at)
 	for pair in pairs:
-		drivers[pair.rear].lane = -verge
-	var turn: float = -1.0
-	for i in vehicles.size():
-		if roles[i] == Role.ANTI_AIR:
-			drivers[i].lane = verge * turn
-			turn = -turn
+		pair.phase = Phase.FRONT_MOVES
+		pair.since = ticks
 
 
-## Whether every living tank and anti-air vehicle is out on its verge.
-func _out_on_verges() -> bool:
+## Sets the wave up where it stands, ready for its fight, as a scenario or a
+## test stands it there: its tanks and anti-air vehicles keep the lanes they
+## stand on and their places behind its line, which runs through its foremost
+## tank, and its scouts hold where they are, off the road. Its tanks bound on
+## from there.
+func set_up_in_place() -> void:
+	bounding = true
+	deployed = true
+	_deploying = 0
+	_last_engaged = maxi(_last_engaged, ticks)
+	line_at = -INF
 	for i in vehicles.size():
-		if (roles[i] == Role.TANK or roles[i] == Role.ANTI_AIR) and not vehicles[i].wrecked \
-				and absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_VERGE_M:
+		if roles[i] == Role.TANK and not vehicles[i].wrecked:
+			line_at = maxf(line_at, drivers[i].along)
+	for i in vehicles.size():
+		var vehicle: RefCounted = vehicles[i]
+		var role: int = roles[i]
+		places[i] = null
+		if role == Role.TANK or role == Role.ANTI_AIR:
+			drivers[i].lane = drivers[i].off_line(vehicle)
+			places[i] = [drivers[i].lane, maxf(line_at - drivers[i].along, 0.0)]
+		elif role == Role.SCOUT and not vehicle.wrecked:
+			# Its route a short way ending where it stands.
+			var here := Vector2(vehicle.ground_x, vehicle.ground_z)
+			var back: Vector2 = here - Vector2(sin(vehicle.heading), -cos(vehicle.heading)) * 10.0
+			drivers[i].follow([[back.x, back.y], [here.x, here.y]], vehicle)
+			drivers[i].lane = 0.0
+			drivers[i].pulled_off = true
+	for pair in pairs:
+		pair.phase = Phase.FRONT_MOVES
+		pair.since = ticks
+
+
+## Reads the ground beside the road from `at` on and gives every tank and
+## anti-air vehicle its place in the line there (line_places), its driver
+## keeping to its lane.
+func _take_places(at: float) -> void:
+	var tanks: int = 0
+	var kinds: Array = []
+	for i in vehicles.size():
+		kinds.append(vehicles[i].id)
+		if roles[i] == Role.TANK:
+			tanks += 1
+	var want: float = maxf(float(tanks - 1), 0.0) * float(numbers.spread_m)
+	places = line_places(kinds, numbers, _room(at, -1.0, want), _room(at, 1.0, want))
+	for i in vehicles.size():
+		if places[i] != null:
+			drivers[i].lane = places[i][0]
+
+
+## How far out from the road's centre line to one side (1 right, -1 left) the
+## ground from `at` to room_look_m beyond lets the line reach, out to `want`
+## m: dry ground no steeper than steepest, at least sea_room_m from the sea,
+## and no farther out than half the radius of the road's tightest bend
+## there. Read every ROOM_STEP_M out and every ROOM_ALONG_M along. With no
+## world looked at yet, all of `want`.
+func _room(at: float, side: float, want: float) -> float:
+	var end: float = minf(at + float(numbers.room_look_m), _line.length())
+	var curve: float = _line.bend(at, end)
+	if curve > 0.0:
+		want = minf(want, 0.5 / curve)
+	if _world == null or want <= 0.0:
+		return maxf(want, 0.0)
+	var steepest: float = float(numbers.steepest)
+	var sea_room: float = float(numbers.sea_room_m)
+	# Where to read along the road, and which way is out there.
+	var feet: Array = []
+	var outs: Array = []
+	var a: float = clampf(at, 0.0, _line.length())
+	while true:
+		var h: float = _line.heading_at(a)
+		feet.append(_line.point_at(a))
+		outs.append(Vector2(cos(h), sin(h)) * side)
+		if a >= end:
+			break
+		a = minf(a + ROOM_ALONG_M, end)
+	var room: float = 0.0
+	var off: float = ROOM_STEP_M
+	while off <= want + sea_room + 1e-6:
+		var inside: bool = off <= want + 1e-6
+		for k in feet.size():
+			var p: Vector2 = feet[k] + outs[k] * off
+			if _world.structures.surface_at(p.x, p.y, _world.terrain)[1] == "sea":
+				return clampf(minf(room, off - sea_room), 0.0, want)
+			if inside:
+				var up: Vector3 = _world.terrain.normal_at(p.x, p.y)
+				if up.y <= 0.0 or sqrt(maxf(1.0 - up.y * up.y, 0.0)) > steepest * up.y:
+					return clampf(room, 0.0, want)
+		if inside:
+			room = off
+		off += ROOM_STEP_M
+	return clampf(room, 0.0, want)
+
+
+## The places in the line a wave's main body takes when it sets up (see
+## above), for vehicles of these kinds in marching order, on ground with this
+## much room either side of the road's centre line, m: each vehicle's [how far
+## right of the road it keeps (left if less than zero), how far back of the
+## line, m], or null for a scout or a truck. Every tank has a place, wrecked
+## or not, so a loss leaves a gap rather than moving the rest. The pairs are
+## the tanks two by two in marching order, as form() makes them, a tank left
+## over alone.
+static func line_places(kinds: Array, data: Dictionary, left: float, right: float) -> Array:
+	var out: Array = []
+	out.resize(kinds.size())
+	var spread: float = float(data.spread_m)
+	left = maxf(left, 0.0)
+	right = maxf(right, 0.0)
+	var units: Array = []
+	var anti_air: Array = []
+	var tanks: int = 0
+	for i in kinds.size():
+		var role: int = ROLES[kinds[i]]
+		if role == Role.TANK:
+			tanks += 1
+			if units.is_empty() or units[units.size() - 1].size() == 2:
+				units.append([i])
+			else:
+				units[units.size() - 1].append(i)
+		elif role == Role.ANTI_AIR:
+			anti_air.append(i)
+	# As many tanks abreast as the room holds spread_m apart, pairs kept
+	# together; the rest in rows behind.
+	var abreast: int = floori((left + right) / spread + 1e-6) + 1
+	if abreast < 2 and left + right >= MIN_PAIR_ROOM_M:
+		abreast = 2
+	if abreast >= 2:
+		abreast -= abreast % 2
+	abreast = clampi(abreast, 1, maxi(tanks, 1))
+	# Too narrow for two abreast: one tank a row, in file.
+	if abreast == 1:
+		var file: Array = []
+		for unit in units:
+			for t in unit:
+				file.append([t])
+		units = file
+	var rows: int = 0
+	var front_lanes: Array = []
+	var u: int = 0
+	while u < units.size():
+		# This row's pairs, from u on, and its tanks.
+		var row: Array = []
+		var count: int = 0
+		while u < units.size() and (row.is_empty() or count + units[u].size() <= abreast):
+			row.append(units[u])
+			count += units[u].size()
+			u += 1
+		var lanes: Array = _row_lanes(count, spread, left, right)
+		if rows == 0:
+			front_lanes = lanes
+		# The row's pairs from the middle out, the first just right of it and
+		# the next left of it in turn; in each, the front tank nearer the road.
+		var order: Array = []
+		for k in row.size():
+			if k % 2 == 1:
+				order.push_front(row[k])
+			else:
+				order.push_back(row[k])
+		var at: int = 0
+		for unit in order:
+			var mine: Array = []
+			for n in unit.size():
+				mine.append(lanes[at + n])
+			mine.sort_custom(func(x: float, y: float) -> bool: return absf(x) < absf(y))
+			for n in unit.size():
+				out[unit[n]] = [mine[n], float(data.row_back_m) * rows]
+			at += unit.size()
+		rows += 1
+	# The anti-air vehicles behind the last row, spread across the front row's
+	# width, from the middle out.
+	var first: float = front_lanes[0] if not front_lanes.is_empty() else 0.0
+	var width: float = front_lanes[front_lanes.size() - 1] - first if not front_lanes.is_empty() else 0.0
+	var spots: Array = []
+	for k in anti_air.size():
+		spots.append(first + width * (float(k) + 1.0) / (float(anti_air.size()) + 1.0))
+	var order_air: Array = []
+	for k in anti_air.size():
+		if k % 2 == 1:
+			order_air.push_front(anti_air[k])
+		else:
+			order_air.push_back(anti_air[k])
+	var back: float = float(data.row_back_m) * maxi(rows - 1, 0) + float(data.anti_air_back_m)
+	for k in order_air.size():
+		out[order_air[k]] = [spots[k], back]
+	return out
+
+
+## A row of `count` places spread_m apart, left to right: as near the middle
+## of the road as the room either side lets it lie, closer together only if
+## the room is too narrow.
+static func _row_lanes(count: int, spread: float, left: float, right: float) -> Array:
+	var gap: float = spread
+	if count > 1 and float(count - 1) * gap > left + right:
+		gap = (left + right) / float(count - 1)
+	var width: float = float(count - 1) * gap
+	var middle: float = clampf(0.0, -left + width * 0.5, right - width * 0.5)
+	var lanes: Array = []
+	for k in count:
+		lanes.append(middle - width * 0.5 + gap * k)
+	return lanes
+
+
+## Forming the line: each tank and anti-air vehicle drives out to its lane
+## and up to its place behind the line; once all are there, or after
+## deploy_most_s, the tanks start bounding.
+func _form_line() -> void:
+	_deploying += 1
+	for i in vehicles.size():
+		if places[i] != null and not vehicles[i].wrecked:
+			_go_to(i, line_at - places[i][1])
+	if _in_places() or _deploying >= roundi(float(numbers.deploy_most_s) * SimConstants.TICK_RATE):
+		deployed = true
+		for pair in pairs:
+			pair.phase = Phase.FRONT_MOVES
+			pair.since = ticks
+
+
+## Whether every living tank and anti-air vehicle is on its lane and up to
+## its place behind the line.
+func _in_places() -> bool:
+	for i in vehicles.size():
+		if places[i] == null or vehicles[i].wrecked:
+			continue
+		if absf(drivers[i].off_line(vehicles[i]) - drivers[i].lane) > ON_LANE_M:
+			return false
+		if drivers[i].along < _end_for(i, line_at - places[i][1]) - PLACE_AGREE_M:
 			return false
 	return true
 
 
-## Bounding in pairs. Moving up, the front tank drives one bound from where it
-## began and stops, or stops sooner closed up behind the vehicle ahead of it,
-## its partner holding; then the partner closes up behind it at the body gap
-## and stops while it holds; and again. A pair that has lost a tank moves as
-## one.
+## Where along the route vehicle i's middle can get to, going for `at`: no
+## farther than the route's end lets it.
+func _end_for(i: int, at: float) -> float:
+	return minf(at, _line.length() - vehicles[i].half.z)
+
+
+## Sends vehicle i up to `at` along the route, its middle stopping there.
+func _go_to(i: int, at: float) -> void:
+	drivers[i].stop_at = _end_for(i, at) + vehicles[i].half.z
+
+
+## Holds vehicle i where it is.
+func _hold_here(i: int) -> void:
+	drivers[i].stop_at = drivers[i].along + vehicles[i].half.z
+
+
+## Whether vehicle i has stopped, up to `at`.
+func _reached(i: int, at: float) -> bool:
+	return vehicles[i].speed == 0.0 and drivers[i].along >= _end_for(i, at) - PLACE_AGREE_M
+
+
+## Bounding in pairs, the line moving up a bound at a time: in each pair, its
+## front tank moves up to the next line while its rear tank holds and covers
+## it, then the rear tank moves up level with it while it holds; a tank whose
+## partner is lost moves up alone. Once every pair is up, or each one that
+## isn't has been at its move for stall_s, the line has moved up: the ground
+## ahead is read again for the places, and the next bound begins. The
+## anti-air vehicles move up behind each line as it forms.
 func _bound() -> void:
-	var bound: float = float(numbers.bound_m)
+	var next: float = minf(line_at + float(numbers.bound_m), _line.length())
+	var stall: int = roundi(float(numbers.stall_s) * SimConstants.TICK_RATE)
+	var all_up: bool = true
 	for pair in pairs:
-		var front: RefCounted = drivers[pair.front]
-		var rear: RefCounted = drivers[pair.rear]
-		var front_vehicle: RefCounted = vehicles[pair.front]
-		var rear_vehicle: RefCounted = vehicles[pair.rear]
-		if front_vehicle.wrecked or rear_vehicle.wrecked:
+		var front_on: bool = not vehicles[pair.front].wrecked
+		var rear_on: bool = pair.rear >= 0 and not vehicles[pair.rear].wrecked
+		if not front_on and not rear_on:
 			continue
+		var mover: int = pair.front if front_on else pair.rear
+		var partner: int = pair.rear if front_on and rear_on else -1
 		if pair.phase == Phase.FRONT_MOVES:
-			front.stop_at = pair.from + bound + front_vehicle.half.z
-			rear.stop_at = rear.along + rear_vehicle.half.z
-			rear.leader = null
-			rear.leader_driver = null
-			var arrived: bool = front.along >= front.stop_at - front_vehicle.half.z - 1.0 or front.closed_up(front_vehicle)
-			if front_vehicle.speed == 0.0 and arrived and front.along > pair.from + 1.0:
-				pair.phase = Phase.REAR_CLOSES
+			_go_to(mover, next - places[mover][1])
+			if partner >= 0:
+				_hold_here(partner)
+			if _reached(mover, next - places[mover][1]):
+				pair.phase = Phase.REAR_CLOSES if partner >= 0 else Phase.UP
+				pair.since = ticks
+		elif pair.phase == Phase.REAR_CLOSES and partner >= 0:
+			_hold_here(mover)
+			var level: float = drivers[mover].along + places[mover][1] - places[partner][1]
+			_go_to(partner, level)
+			if _reached(partner, level):
+				pair.phase = Phase.UP
+				pair.since = ticks
 		else:
-			front.stop_at = front.along + front_vehicle.half.z
-			rear.leader = front_vehicle
-			rear.leader_driver = front
-			rear.gap = float(numbers.body_gap_m)
-			if rear_vehicle.speed == 0.0 and front.along - rear.along - front_vehicle.half.z - rear_vehicle.half.z \
-					<= float(numbers.body_gap_m) + 2.0:
-				pair.phase = Phase.FRONT_MOVES
-				pair.from = front.along
+			pair.phase = Phase.UP
+			_hold_here(mover)
+			if partner >= 0:
+				_hold_here(partner)
+		if pair.phase != Phase.UP and ticks - pair.since < stall:
+			all_up = false
+	for i in vehicles.size():
+		if roles[i] == Role.ANTI_AIR and places[i] != null and not vehicles[i].wrecked:
+			_go_to(i, line_at - places[i][1])
+	if all_up and next > line_at:
+		line_at = next
+		_take_places(line_at)
+		for pair in pairs:
+			pair.phase = Phase.FRONT_MOVES
+			pair.since = ticks
 
 
 ## The break: every living vehicle's driver turns for home, back along the
@@ -501,19 +805,21 @@ func _drive_on() -> void:
 			drivers[i].pulled_off = false
 
 
-## Digging in: every vehicle not out on its verge yet pulls off, alternately
-## left and right if it has no verge of its own, and holds there; the rest
-## hold where they are.
+## Digging in: every vehicle still on the road pulls off onto a verge,
+## alternately left and right, and holds there; the rest hold where they
+## are, the main body in its places in the line.
 func _dig_in() -> void:
 	dug_in = true
 	hold_at = []
 	bringing = []
+	errand = []
 	var verge: float = float(numbers.verge_m)
 	var turn: float = 1.0
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
 		hold_at.append(driver.along)
 		bringing.append(-1)
+		errand.append(false)
 		if vehicles[i].wrecked or driver.pulled_off:
 			continue
 		if driver.lane == 0.0:
@@ -523,17 +829,17 @@ func _dig_in() -> void:
 		_move_to_verge(i)
 
 
-## Sends vehicle i out to its verge if it isn't there yet: moving up to
+## Sends vehicle i out to its lane if it isn't on it yet: moving up to
 ## verge_in_m along the road to get there, never closer than VERGE_ROOM_M
-## behind the next vehicle ahead on that side.
+## behind the next vehicle ahead on that lane.
 func _move_to_verge(i: int) -> void:
 	var driver: RefCounted = drivers[i]
-	if vehicles[i].wrecked or driver.pulled_off or absf(driver.off_line(vehicles[i]) - driver.lane) <= ON_VERGE_M:
+	if vehicles[i].wrecked or driver.pulled_off or absf(driver.off_line(vehicles[i]) - driver.lane) <= ON_LANE_M:
 		return
 	var to: float = driver.along + float(numbers.verge_in_m)
 	for j in vehicles.size():
 		var other: RefCounted = drivers[j]
-		if j == i or vehicles[j].wrecked or other.pulled_off or signf(other.lane) != signf(driver.lane) \
+		if j == i or vehicles[j].wrecked or other.pulled_off or absf(other.lane - driver.lane) >= SAME_LANE_M \
 				or other.along <= driver.along:
 			continue
 		to = minf(to, hold_at[j] - vehicles[j].half.z - vehicles[i].half.z - VERGE_ROOM_M)
@@ -542,9 +848,9 @@ func _move_to_verge(i: int) -> void:
 
 ## The convoy bringing up ammunition, dug in: each supply truck keeps on to
 ## the vehicle it is bringing to while that one is short and it has stock
-## for it, or takes the nearest one ahead of it that is short and no other
-## truck has, and drives up the road to stop abreast of it; with none left,
-## a truck that was bringing pulls onto the verge where it is.
+## for it, or takes the nearest one that is short and no other truck has,
+## and drives to it by a way of its own (_send); with none left, it waits
+## where it is.
 func _bring_up_ammunition() -> void:
 	for i in vehicles.size():
 		if roles[i] != Role.TRUCK or vehicles[i].wrecked:
@@ -554,23 +860,46 @@ func _bring_up_ammunition() -> void:
 		if client >= 0 and not _wants_from(i, client):
 			client = -1
 		if client < 0:
+			var here := Vector2(vehicles[i].ground_x, vehicles[i].ground_z)
 			var nearest: float = INF
 			for j in vehicles.size():
 				if j == i or bringing.has(j) or not _wants_from(i, j):
 					continue
-				var ahead: float = drivers[j].along - drivers[i].along
-				if ahead >= -ON_VERGE_M and ahead < nearest:
-					nearest = ahead
+				var d: float = here.distance_to(Vector2(vehicles[j].ground_x, vehicles[j].ground_z))
+				if d < nearest:
+					nearest = d
 					client = j
 		bringing[i] = client
-		if client >= 0:
-			drivers[i].lane = 0.0
-			hold_at[i] = maxf(drivers[client].along, drivers[i].along)
-		elif was >= 0:
-			# Onto the verge across the road from the last one it filled.
-			var across: float = -signf(drivers[was].lane) if drivers[was].lane != 0.0 else (1.0 if i % 2 == 0 else -1.0)
-			drivers[i].lane = float(numbers.verge_m) * across
-			_move_to_verge(i)
+		if client >= 0 and client != was:
+			_send(i, client)
+
+
+## Sends supply truck i to vehicle j by a way of its own, straight from where
+## it is to beside_m from j toward the road (or to its right, on the road),
+## its middle stopping abreast of j there. It leaves the road's line for
+## good: dug in, it holds wherever that way ends.
+func _send(i: int, j: int) -> void:
+	var truck: RefCounted = vehicles[i]
+	var here := Vector2(truck.ground_x, truck.ground_z)
+	var at := Vector2(vehicles[j].ground_x, vehicles[j].ground_z)
+	var a: float = _line.nearest_along(at)
+	var h: float = _line.heading_at(a)
+	var right := Vector2(cos(h), sin(h))
+	var off: float = (at - _line.point_at(a)).dot(right)
+	var toward: float = -signf(off) if absf(off) > 1.0 else 1.0
+	var beside: Vector2 = at + right * toward * float(numbers.beside_m)
+	var way: Vector2 = beside - here
+	var points: Array = []
+	if way.length() < 1.0:
+		# There already: a way that ends where it stands.
+		var back: Vector2 = here - Vector2(sin(truck.heading), -cos(truck.heading)) * 10.0
+		points = [[back.x, back.y], [here.x, here.y]]
+	else:
+		var end: Vector2 = beside + way.normalized() * truck.half.z
+		points = [[here.x, here.y], [end.x, end.y]]
+	drivers[i].follow(points, truck)
+	drivers[i].lane = 0.0
+	errand[i] = true
 
 
 ## Whether vehicle j of the wave is short of its load and truck i has stock
@@ -583,7 +912,8 @@ func _wants_from(i: int, j: int) -> bool:
 
 
 ## Dug in: every living vehicle holds its place, but the convoy bringing up
-## ammunition.
+## ammunition: a truck on its way to a vehicle drives to its way's end, and
+## one done with its way holds where it is.
 func _hold() -> Array:
 	_bring_up_ammunition()
 	var drives: Array = []
@@ -594,6 +924,9 @@ func _hold() -> Array:
 			continue
 		driver.leader = null
 		driver.leader_driver = null
-		driver.stop_at = hold_at[i] + vehicles[i].half.z
+		if errand[i]:
+			driver.stop_at = INF if bringing[i] >= 0 else driver.along + vehicles[i].half.z
+		else:
+			driver.stop_at = hold_at[i] + vehicles[i].half.z
 		drives.append(driver.control(vehicles[i]))
 	return drives
