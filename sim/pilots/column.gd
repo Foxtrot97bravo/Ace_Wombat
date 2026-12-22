@@ -55,7 +55,9 @@
 ## hope is gone or it has lost 30 to 40 percent, and the break is when the
 ## dying starts: its crews leave their places and run, every living vehicle
 ## turning about and making for its own ground back along the route, as fast
-## as the run goes, each behind the one nearest ahead of it on the way home.
+## as the run goes, across the field as far off the road as it stood (no
+## farther out than half the radius of the road's tightest bend ahead), each
+## behind the one ahead of it on its own lane.
 ## Its wrecks stay where they are, and it stops fighting: fighting() is false,
 ## and whoever lays its guns leaves them be.
 ##
@@ -147,6 +149,8 @@ var look_offset: int = 0
 ## column whose guns aren't manned.
 var gunners: Array = []
 var _line: RefCounted = RoadDriver.new()
+## Broken: the order its living vehicles run home in, fixed at the break.
+var _run_order: Array = []
 
 
 ## Forms a column of vehicles already in the world (in marching order) on a
@@ -729,40 +733,65 @@ func _bound() -> void:
 
 
 ## The break: every living vehicle's driver turns for home, back along the
-## route, scouts back off the verge, the bounding over.
+## route, scouts back off the verge, the bounding over. Each keeps the way it
+## stands off the road, so a line runs back across the field as it stood,
+## and the order they run in is fixed now: the nearest home first, of two
+## level the one earlier in marching order.
 func _run_home() -> void:
 	broken = true
 	bounding = false
 	var home: Array = route.duplicate()
 	home.reverse()
+	_run_order = []
 	for i in vehicles.size():
 		if vehicles[i].wrecked:
 			continue
+		var off: float = _off_road(i)
 		drivers[i].follow(home, vehicles[i])
 		drivers[i].pulled_off = false
 		drivers[i].stop_at = INF
-		drivers[i].lane = 0.0
+		# The way home runs the other way: what was right of the road is left.
+		drivers[i].lane = -off
+		_run_order.append(i)
+	_run_order.sort_custom(func(a: int, b: int) -> bool:
+		return drivers[a].along > drivers[b].along or (drivers[a].along == drivers[b].along and a < b))
 
 
-## Running home: each living vehicle at the run's speed, behind the one
-## nearest ahead of it on the way home.
+## How far vehicle i stands to the right of the column's route (left if less
+## than zero), m.
+func _off_road(i: int) -> float:
+	var at := Vector2(vehicles[i].ground_x, vehicles[i].ground_z)
+	var a: float = _line.nearest_along(at)
+	var h: float = _line.heading_at(a)
+	return (at - _line.point_at(a)).dot(Vector2(cos(h), sin(h)))
+
+
+## Running home: each living vehicle at the run's speed on its own lane,
+## drawn in to half the radius of the road's tightest bend ahead (room_look_m)
+## if that's nearer, behind the runner nearest ahead of it in the run's order
+## on the same lane.
 func _run() -> Array:
 	var speed: float = float(hope.numbers.run_kmh) / 3.6
 	var gap: float = float(hope.numbers.run_gap_m)
-	var order: Array = []
-	for i in vehicles.size():
-		if not vehicles[i].wrecked:
-			order.append(i)
-	order.sort_custom(func(a: int, b: int) -> bool: return drivers[a].along > drivers[b].along)
-	for n in order.size():
-		var driver: RefCounted = drivers[order[n]]
+	var look: float = float(numbers.room_look_m)
+	for n in _run_order.size():
+		var i: int = _run_order[n]
+		if vehicles[i].wrecked:
+			continue
+		var driver: RefCounted = drivers[i]
 		driver.speed = speed
 		driver.leader = null
 		driver.leader_driver = null
-		if n > 0:
-			driver.leader = vehicles[order[n - 1]]
-			driver.leader_driver = drivers[order[n - 1]]
-			driver.gap = gap
+		var curve: float = driver.bend(driver.along, driver.along + look)
+		if curve > 0.0 and absf(driver.lane) > 0.5 / curve:
+			driver.lane = signf(driver.lane) * 0.5 / curve
+		for m in range(n - 1, -1, -1):
+			var j: int = _run_order[m]
+			if not vehicles[j].wrecked and absf(drivers[j].lane - driver.lane) < SAME_LANE_M:
+				driver.leader = vehicles[j]
+				driver.leader_driver = drivers[j]
+				driver.gap = gap
+				break
 	var drives: Array = []
 	for i in vehicles.size():
 		drives.append(drivers[i].drive if vehicles[i].wrecked else drivers[i].control(vehicles[i]))
