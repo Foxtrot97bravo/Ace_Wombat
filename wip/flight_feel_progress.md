@@ -119,3 +119,35 @@ nothing. Step 4 starts when he says what's off.
 - Takeoff and landing once speeds go up (twice the landing speed and runway).
 - The gun gets harder at the longer fight distances: accept it, or tighten
   the bullet spread.
+
+## Speed feel plan (22 Dec, after Kish flew the test build) - proposed
+
+Kish's verdict: the air lines are way too much, the air sound is too much,
+and the real problem is the ground goes by far too slowly, even low in the
+canyon and on the deck. Ace Combat 7 and 8 both feel faster at the same
+speed. (Height alone is not the answer: he flew low.)
+
+Research: speed of self-motion is judged from how fast the scene flows
+(speed over height) and from how many edges pass per second, the second
+counting for more (Larish & Flach 1990). Kono (AC director): speed is felt
+against something - a jet you chase, the ground, buildings, cloud edges -
+and the team leads players there; AC8 built its cloud tech because speed
+can't be felt in empty sky; AC8 is real scale (older games faked it 10x)
+and locks 60 fps. Our test range: open sky, plain ground, few clouds at
+fight height, so almost nothing goes past.
+
+Plan (waiting for Kish's go):
+1. Ground full of things to pass: detail from metres to hundreds of
+   metres, and things standing on it (trees, rocks, houses, roads, the
+   trucks). Test versions in code; real art later (art director, modeller).
+2. Clouds at fight height: layers and loose puffs to skim and punch
+   through; a punch-through whoosh and grey flash.
+3. Camera that reacts to speed: lens widens as speed builds, afterburner
+   push and shake. Motion blur waits on Kish's laptop frame rate.
+4. Test range start and AI fights placed where the things are (canyon,
+   cloud edges, the ground war).
+5. Cut the stand-ins: air specks way down or out; the air sound follows
+   what the jet feels, not the doubled speed number.
+6. Kish's laptop frame rate (top-right readout) - under 60 is its own fix.
+7. Kish flies it: four moments plus a canyon run and a cloud punch. Speed
+   number stays 2 unless it still feels slow after this.
