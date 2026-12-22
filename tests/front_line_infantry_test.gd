@@ -34,6 +34,17 @@
 ## enemy tank as far as a tank's crew does (3.9 km, not 4.0). Control: a squad
 ## that shows as much as a tank (showy_squad.gd) is seen past both and
 ## caught.
+##
+## Anti-tank weapons hit as the gunner lays them (gunner.gd, used as it is,
+## measured from outside): a squad with a recoilless rifle wrecks a supply
+## truck, a scout car and an anti-air vehicle crossing side-on 300 m off,
+## each with one hit, and a tank standing side-on with two; one with a
+## one-shot launcher wrecks a scout car 150 m off with its one rocket. A
+## tank's front turns them: a tank facing the recoilless rifle 300 m off
+## takes all six rounds and is not wrecked, and facing the launcher 150 m off
+## it takes only the rocket's front share. Neither fires at a target beyond
+## its reach (600 m and 300 m off), nor on the run. Control: rounds a tank's
+## front doesn't turn wreck the tank facing the recoilless rifle, caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -46,12 +57,14 @@ const CarelessSquad = preload("res://tests/controls/careless_squad.gd")
 const ExposedSquad = preload("res://tests/controls/exposed_squad.gd")
 const ShowySquad = preload("res://tests/controls/showy_squad.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
+const Gunner = preload("res://sim/pilots/gunner.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_squads_walk_and_ride_as_men_do",
 	"test_caught_in_the_open",
 	"test_crews_see_men_only_close_in",
+	"test_anti_tank_weapons_hit_as_laid",
 ]
 
 const SQUADS_FILE: String = "res://data/ground/squads.json"
@@ -83,6 +96,14 @@ const STANDING_M: Array = [950.0, 1050.0]
 const DOWN_M: Array = [280.0, 330.0]
 const TANK_M: Array = [3900.0, 4000.0]
 const RIDING_M: float = 500.0
+## Anti-tank weapons: the ranges, m, and the crossing speed, m/s; a duel
+## lasts at most this long, s.
+const RECOILLESS_M: float = 300.0
+const LAUNCHER_M: float = 150.0
+const BEYOND_RECOILLESS_M: float = 600.0
+const BEYOND_LAUNCHER_M: float = 300.0
+const CROSSING_M_S: float = 8.0
+const DUEL_S: int = 80
 
 
 ## Ground in one long ramp rising `slope` m per m northward (toward -z), or
@@ -390,6 +411,92 @@ func test_crews_see_men_only_close_in() -> Dictionary:
 			RIDING_M, say.call(riding[0]), "never seen" if not riding[1] else "SEEN",
 			TANK_M[0], say.call(men[0]), TANK_M[1], say.call(men[1]), say.call(crew[0]), say.call(crew[1]),
 			say.call(c_standing), STANDING_M[1], say.call(c_down), DOWN_M[1], "caught" if caught else "NOT CAUGHT"],
+	}
+
+
+## One duel: a squad of a kind at the origin facing north, its weapon laid
+## by a gunner through its men's sight; a target of a kind `range_m` north of
+## it, side-on facing east (crossing its front at `crossing` m/s from a little
+## west, or standing), or head-on facing it. `armour` false strips the round
+## of what a tank's front turns (the control); `running` keeps the squad
+## running. Returns {shots, hits, damage, wrecked}.
+static func duel(kind: String, target_kind: String, range_m: float, crossing: float, head_on: bool,
+		armour: bool = true, running: bool = false) -> Dictionary:
+	var world: RefCounted = world_on(ramp(0.0))
+	var t: int = world.add_vehicle(target_kind, 0.0 if head_on else -crossing * 15.0, -range_m,
+			PI if head_on else PI * 0.5, 1)
+	var k: int = squad(world, kind, 0.0, 0.0, PI * 0.5 if running else 0.0, 0)
+	var body: RefCounted = world.squads[k]
+	var target: RefCounted = world.vehicles[t]
+	if not armour:
+		world.bomb_types[body.shell_type].front_shares = {}
+	var sight: RefCounted = Sight.new().configure(kind, DataFiles.load_json(SIGHTS_FILE))
+	var gunner: RefCounted = Gunner.new()
+	gunner.take_post(body, sight, world.bomb_types[body.shell_type], null, 1)
+	var aim: RefCounted = walking(1.0 if running else 0.0)
+	var drive := DriveInput.new()
+	var out: Dictionary = {"shots": 0, "hits": 0, "damage": 0.0, "wrecked": false}
+	var full: float = target.structure
+	var flying: int = 0
+	for tick in DUEL_S * SimConstants.TICK_RATE:
+		sight.look(world, body, 0)
+		aim.throttle = 1.0 if running else 0.0
+		gunner.control(world.tick, aim)
+		drive.brake = 1.0
+		drive.throttle = 0.0
+		if crossing > 0.0:
+			drive.throttle = clampf(0.3 + 0.2 * (crossing - target.speed), 0.0, 1.0)
+			drive.brake = 0.0
+		var before: int = world.next_bomb_id
+		world.step([], [drive], [aim])
+		if world.next_bomb_id > before:
+			out.shots += 1
+			flying += 1
+		for end in world.bomb_ends:
+			if int(end.launcher) == world.squad_launcher(k):
+				flying -= 1
+				if int(end.get("vehicle", -1)) == t:
+					out.hits += 1
+		if (target.wrecked or body.ammo == 0) and flying <= 0:
+			break
+	out.damage = full - maxf(target.structure, 0.0)
+	out.wrecked = target.wrecked
+	return out
+
+
+func test_anti_tank_weapons_hit_as_laid() -> Dictionary:
+	var lighter: Dictionary = {}
+	for kind in ["supply_truck", "scout_car", "anti_air_vehicle"]:
+		lighter[kind] = duel("recoilless_squad", kind, RECOILLESS_M, CROSSING_M_S, false)
+	var side_on: Dictionary = duel("recoilless_squad", "tank", RECOILLESS_M, 0.0, false)
+	var rocket: Dictionary = duel("launcher_squad", "scout_car", LAUNCHER_M, 0.0, false)
+	var front: Dictionary = duel("recoilless_squad", "tank", RECOILLESS_M, 0.0, true)
+	var rocket_front: Dictionary = duel("launcher_squad", "tank", LAUNCHER_M, 0.0, true)
+	var beyond: Array = [duel("recoilless_squad", "tank", BEYOND_RECOILLESS_M, 0.0, false).shots,
+		duel("launcher_squad", "scout_car", BEYOND_LAUNCHER_M, 0.0, false).shots]
+	var on_the_run: int = duel("recoilless_squad", "supply_truck", RECOILLESS_M, 0.0, false, true, true).shots
+	var c_front: Dictionary = duel("recoilless_squad", "tank", RECOILLESS_M, 0.0, true, false)
+	var shells: Dictionary = DataFiles.load_json("res://data/ground/shells.json")
+	var direct: float = float(shells.launcher_rocket.blast.direct_hit)
+	var share: float = float(shells.launcher_rocket.blast.front_shares.tank)
+	var light_ok: bool = true
+	for kind in lighter:
+		light_ok = light_ok and lighter[kind].wrecked and lighter[kind].hits == 1
+	var passed: bool = light_ok and side_on.wrecked and side_on.hits == 2 and rocket.wrecked and rocket.hits == 1 \
+			and front.shots == 6 and front.hits > 0 and not front.wrecked \
+			and rocket_front.hits == 1 and absf(rocket_front.damage - direct * share) < 0.01 and not rocket_front.wrecked \
+			and beyond[0] == 0 and beyond[1] == 0 and on_the_run == 0
+	var caught: bool = c_front.wrecked
+	var says: Callable = func(r: Dictionary) -> String:
+		return "%d shots, %d hits, %.0f damage%s" % [r.shots, r.hits, r.damage, ", wrecked" if r.wrecked else ""]
+	return {
+		"name": "Anti-tank weapons hit as laid",
+		"passed": passed and caught,
+		"detail": "a recoilless rifle against a supply truck, a scout car and an anti-air vehicle crossing %.0f m off at %.0f m/s: %s; %s; %s; against a tank standing side-on: %s; a one-shot launcher against a scout car %.0f m off: %s; a tank facing the recoilless rifle: %s; facing the launcher: %s (its front share %.0f); shots beyond reach (%.0f and %.0f m): %d and %d; on the run: %d; control: rounds a tank's front doesn't turn, against the tank facing the rifle: %s, %s" % [
+			RECOILLESS_M, CROSSING_M_S, says.call(lighter.supply_truck), says.call(lighter.scout_car),
+			says.call(lighter.anti_air_vehicle), says.call(side_on), LAUNCHER_M, says.call(rocket), says.call(front),
+			says.call(rocket_front), direct * share, BEYOND_RECOILLESS_M, BEYOND_LAUNCHER_M, beyond[0], beyond[1],
+			on_the_run, says.call(c_front), "caught" if caught else "NOT CAUGHT"],
 	}
 
 
