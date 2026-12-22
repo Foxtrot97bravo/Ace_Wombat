@@ -41,7 +41,10 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var off: float = rng.randf_range(350.0, 550.0)
 	var world: RefCounted = SimWorld.new()
 	world.terrain = Terrain.new()
-	world.terrain.make_flat(10.0)
+	if OS.get_environment("RIDGE") != "":
+		_make_ridge(world.terrain, float(OS.get_environment("RIDGE")))
+	else:
+		world.terrain.make_flat(10.0)
 	var march: Dictionary = DataFiles.load_json("res://data/ground/columns.json")
 	var sight_numbers: Dictionary = DataFiles.load_json("res://data/ground/sights.json")
 	var hope_numbers: Dictionary = DataFiles.load_json("res://data/ground/hope.json")
@@ -181,6 +184,27 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	r.ride_out = {"moved_least": snappedf(moved_least, 1.0), "squads_on_foot": on_foot, "lost": gone,
 		"set_off": next._set_off, "lead_along": snappedf(next.drivers[0].along, 1.0)}
 	return r
+
+
+## A low ridge running east and west (along x) on level ground 10 m above the
+## sea: its crest `height` m higher, 150 m behind the holding wave's line
+## (z 0) on the way home, its slopes 400 m long each side, so the line stands
+## on its forward slope and the road home goes over the crest.
+static func _make_ridge(terrain: RefCounted, height: float) -> void:
+	terrain.cell_size = 10.0
+	terrain.cells_x = 1
+	terrain.cells_z = 900
+	terrain.origin_x = 0.0
+	terrain.origin_z = -6000.0
+	var heights := PackedFloat32Array()
+	for j in terrain.cells_z + 1:
+		var z: float = terrain.origin_z + j * terrain.cell_size
+		var u: float = (z - 150.0) / 400.0
+		var h: float = 10.0 + (height * 0.5 * (1.0 + cos(PI * u)) if absf(u) < 1.0 else 0.0)
+		heights.append(h)
+		heights.append(h)
+	terrain.heights = heights
+	terrain._setup()
 
 
 func _tick(world: RefCounted, bases: Array, drives: Array, squad_drives: Array) -> void:
