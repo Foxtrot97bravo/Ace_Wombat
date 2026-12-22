@@ -1,0 +1,13 @@
+{
+	"note": "A smoke screen a vehicle throws (Front Line piece 13, the True Star's smoke grenades; drafts until Kish decides): its grenades burst ahead_m in front of it where its turret points, a row of columns across width_m, each radius_m wide and height_m tall, low enough that a jet looking down sees over it. They thicken over catch_s, stay thick so one sees visibility_m into them, and thin to nothing over the last fade_s of burn_s, about a minute in all, leaning downwind as they rise at rise_m_s. It hides what's behind it from crews alike, as a burning wreck's smoke does (sim/air/smoke.gd).",
+	"ahead_m": 35.0,
+	"width_m": 60.0,
+	"columns": 5,
+	"radius_m": 9.0,
+	"height_m": 15.0,
+	"visibility_m": 5.0,
+	"catch_s": 3.0,
+	"burn_s": 60.0,
+	"fade_s": 15.0,
+	"rise_m_s": 2.0
+}
