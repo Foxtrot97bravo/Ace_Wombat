@@ -1,7 +1,7 @@
 ## Prototype missions, Front Line: each side's tickets (waves.json,
-## base_command.gd) pay for its waves, one per vehicle as each leaves its
-## base, and for its pilots' respawns; out of tickets, no wave leaves and no
-## pilot respawns.
+## base_command.gd) pay for its waves, one per vehicle and one per squad of
+## its platoon as each leaves its base, and for its pilots' respawns; out of
+## tickets, no wave leaves and no pilot respawns.
 extends RefCounted
 
 const TestWorlds = preload("res://tests/test_worlds.gd")
@@ -39,7 +39,7 @@ static func _war(script: GDScript) -> Dictionary:
 	var waves: Dictionary = DataFiles.load_json(WAVES_FILE).duplicate(true)
 	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
 	var map: Dictionary = DataFiles.load_json(TestWorlds.FRONT_LINE_MAP)
-	var cost: int = march.wave.size()
+	var cost: int = march.wave.size() + march.get("platoon", []).size()
 	waves.bases.airbase.tickets = AIRBASE_WAVES * cost + AIRBASE_OVER
 	waves.bases.carrier.tickets = CARRIER_WAVES * cost + CARRIER_OVER
 	var bases: Array = []
@@ -54,6 +54,8 @@ static func _war(script: GDScript) -> Dictionary:
 				for vehicle in column.vehicles:
 					if not vehicle.wrecked:
 						vehicle.take_hit(1.0e9)
+				for squad in column.squads:
+					squad.lose(float(squad.men))
 	var out: Dictionary = {"sent": [], "left": [], "respawns": [], "after": [], "cost": cost, "due": []}
 	for base in bases:
 		out.sent.append(base.columns.size())
