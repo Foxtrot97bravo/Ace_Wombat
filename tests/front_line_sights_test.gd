@@ -319,7 +319,18 @@ func test_crews_spot_after_a_reaction_time_and_remember() -> Dictionary:
 
 
 ## The audit: the column's and drivers' code reaches the world nowhere but
-## through their crews' sights. Returns the lines that break that rule.
+## through their crews' sights, its vehicles' and its squads' men's, and the
+## ground (its terrain, what lies on it and the wrecks on the road): the
+## column reads the ground beside the road to set up on, as a commander reads
+## it off the map, and its drivers see the ground and the wrecks on their
+## way. Returns the lines that break that rule.
+const LOOKS: Array = ["func look(world: RefCounted)", "if sights[i].look(world, vehicles[i], side):",
+	"if squad_sights[k].look(world, squads[k], side):"]
+## Keeping the world, to read the ground of.
+const KEEPS: Array = ["var _world: RefCounted = null", "_world = world", "drivers[i].world = world",
+	"var world: RefCounted = null"]
+
+
 static func _audit() -> Array:
 	var broken: Array = []
 	for path in ["res://sim/pilots/column.gd", "res://sim/pilots/road_driver.gd"]:
@@ -327,13 +338,22 @@ static func _audit() -> Array:
 		var lines: PackedStringArray = text.split("\n")
 		for i in lines.size():
 			var line: String = lines[i].strip_edges()
-			if line.begins_with("#") or not line.contains("world"):
+			if line.begins_with("#") or not line.contains("world") or line in KEEPS or _reads_ground(line):
 				continue
-			# The one way in: the column's look(), handing the world to a sight.
-			if line.begins_with("func look(world: RefCounted)") or line.begins_with("if sights[i].look(world, vehicles[i], side):"):
-				continue
-			broken.append("%s:%d %s" % [path.get_file(), i + 1, line])
+			var looks: bool = false
+			for way in LOOKS:
+				looks = looks or line.begins_with(way)
+			if not looks:
+				broken.append("%s:%d %s" % [path.get_file(), i + 1, line])
 	return broken
+
+
+## Whether every use of the world in a line reads the ground (its terrain,
+## the surface at a point, the wrecks) or checks the world is there.
+static func _reads_ground(line: String) -> bool:
+	var rest: String = RegEx.create_from_string("_?world\\s*[!=]=\\s*null").sub(line, "", true)
+	rest = RegEx.create_from_string("_?world\\.(terrain|structures\\.(surface_at|wrecks))").sub(rest, "", true)
+	return not rest.contains("world")
 
 
 ## Marches a small column (two scout cars and two tanks) up the canyon road
@@ -409,7 +429,8 @@ static func _encounters(script: GDScript, sight_script: GDScript) -> Dictionary:
 
 
 ## Columns know only what their crews see: an audit of the column's and its
-## drivers' code finds no way to the world but the crews' sights; and in 12
+## drivers' code finds no way to the world but the crews' sights and the
+## ground they read to set up on and drive over; and in 12
 ## marches up the canyon road at an enemy tank 1.5 to 3.5 km ahead, on the
 ## road or off it, the column never heard of the enemy before the slow check
 ## had it in a crew's sight for their reaction time, and never at all if no
@@ -423,7 +444,7 @@ func test_columns_know_only_what_their_crews_see() -> Dictionary:
 		"name": "Columns know only what their crews see",
 		"passed": broken.is_empty() and r.early == 0 and r.unseen == 0 and r.cases > 0 and r.cases > r.never_seen
 				and control.early + control.unseen > 0,
-		"detail": "the audit found %d lines reaching the world outside the crews' sights%s; in %d marches at an enemy tank ahead, a crew had it in sight in %d, and the column heard of it %.1f to %.1f s after (%d too soon); in the %d where no crew could see it, it heard %d times; control: a column reading the enemy straight from the world heard too soon or unseen %d times and was caught" % [
+		"detail": "the audit found %d lines reaching the world outside the crews' sights and the ground%s; in %d marches at an enemy tank ahead, a crew had it in sight in %d, and the column heard of it %.1f to %.1f s after (%d too soon); in the %d where no crew could see it, it heard %d times; control: a column reading the enemy straight from the world heard too soon or unseen %d times and was caught" % [
 			broken.size(), (": " + "; ".join(broken)) if not broken.is_empty() else "", r.cases, r.cases - r.never_seen,
 			r.least if r.least < INF else 0.0, r.most, r.early, r.never_seen, r.unseen, control.early + control.unseen],
 	}
