@@ -67,9 +67,11 @@
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
 ## no way to win as its crews see it: outnumbered more than pull_back_odds
-## to one, or more than pull_back_trade_odds to one and, at the rate the
-## fight has gone, still outnumbered by the time it has lost all it can
-## before breaking (_cant_win). Until then
+## to one; losing members to fire it can't answer, its crews seeing none of
+## the enemy fighting it and having seen none of them go up; or outnumbered
+## more than pull_back_trade_odds to one and, at the rate the fight has gone,
+## still outnumbered by the time it has lost all it can before breaking
+## (_cant_win). Until then
 ## it attacks, and a unit that's winning never pulls back; one told to hold
 ## (holds) never does, holding until it breaks. Pulling back, its crews
 ## throw their smoke (a screen where each turret points), and it turns back
@@ -1256,17 +1258,20 @@ func _run_home() -> void:
 
 
 ## Whether it pulls back, the fight in front of it lost: not told to hold,
-## set up against an enemy its own crews saw, its hope down to
-## pull_back_hope, and no way to win (_cant_win). One that's winning isn't
-## beaten, however low its hope.
+## set up against an enemy its own crews saw or under fire within fired_s
+## (hope.gd), its hope down to pull_back_hope, and no way to win
+## (_cant_win). One that's winning isn't beaten, however low its hope.
 func _beaten() -> bool:
-	return not holds and (bounding or dug_in) and _sighted \
+	return not holds and (bounding or dug_in) \
+			and (_sighted or ticks - hope.last_fire_at < roundi(float(hope.numbers.fired_s) * SimConstants.TICK_RATE)) \
 			and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) and _cant_win()
 
 
 ## Whether it can't win the fight in front of it, as its crews see it: the
 ## enemies they see still fighting are more than pull_back_odds times its
-## friends (its own living members and the friends they see); or more than
+## friends (its own living members and the friends they see); it has lost
+## members, and they see none of the enemy fighting it and have seen none of
+## them go up, so it can't hurt whatever is hurting it; or more than
 ## pull_back_trade_odds times, and at the rate the fight has gone, the
 ## enemies they have seen go up for each one it has lost, those enemies would
 ## still outnumber its friends by the time it has lost all it can lose
@@ -1276,9 +1281,11 @@ func _beaten() -> bool:
 func _cant_win() -> bool:
 	if hope.seen_enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends:
 		return true
+	var lost: float = hope.weight_lost()
+	if lost > 0.0 and hope.seen_enemies <= 0.0 and hope.killed == 0:
+		return true
 	if hope.seen_enemies <= float(numbers.get("pull_back_trade_odds", 1.0)) * hope.seen_friends:
 		return false
-	var lost: float = hope.weight_lost()
 	if lost <= 0.0:
 		return false
 	var can_lose: float = maxf(hope.break_share * hope.weight() - lost, 0.0)
