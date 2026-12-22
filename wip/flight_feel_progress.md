@@ -103,8 +103,14 @@ Claude tunes until it's right, so the numbers come out of the feel.
       let go from 7.2 G: under 1.2 G in 0.9 s, nose 8.5 deg over the path
       at release (today 25 deg), settling to 1 deg, no bounce; dive pull-out
       9.08 G at most (today 8.61, alpha-limited).
-- [ ] Stage 15 rerun on the trim fix (the AI flies through the fly-by-wire).
-- [ ] Morning note sent to Kish
+- [x] Stage 15 rerun on the trim fix (the AI flies through the fly-by-wire):
+      all 7 passed. Stage 5 rerun with a screen: all passed, its visual
+      test and the test range's weapon keys included.
+- [x] Morning note sent to Kish (22 Dec, about 04:30 UTC) with the video.
+
+Steps 1 to 3 are done. Nothing more happens before Kish flies the test
+build: an hourly check-in that finds this has nothing to do and sends
+nothing. Step 4 starts when he says what's off.
 
 ## Open for Kish (do not decide these for him)
 
