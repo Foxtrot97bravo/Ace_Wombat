@@ -1,0 +1,10 @@
+{
+	"note": "The flight feel the test range flies by default while Kish and Claude tune it (Build plan: Flight feel). Claude's first arcade guess, 21 December 2026; the jet's apply_feel says what each number does. With none of these, the jets fly as their airframes say: the 0 key in the test range switches to that.",
+	"speed_ratio": 2.0,
+	"thrust_scale": 2.5,
+	"alpha_scale": 3.0,
+	"lift_scale": 1.0,
+	"let_go_hold": 1.0,
+	"spool_scale": 0.35,
+	"height_scale": 0.5
+}
