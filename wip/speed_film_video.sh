@@ -28,7 +28,7 @@ declare -A SECONDS_OF=(
 : > "$DIR/clips.txt"
 for m in deck canyon afterburner cloud break; do
 	for pass in before new; do
-		if [ "$pass" = before ]; then SOUND="$DIR/${m}_before/sound.f32"; WHICH="Sound: this morning's build"; else SOUND="$DIR/$m/sound.f32"; WHICH="Sound: new build"; fi
+		if [ "$pass" = before ]; then SOUND="$DIR/${m}_before/sound.f32"; WHICH="Sound\\: this morning’s build"; else SOUND="$DIR/$m/sound.f32"; WHICH="Sound\\: new build"; fi
 		ffmpeg -v error -y -framerate 60 -i "$DIR/${m}_before/frame_%03d.jpg" -framerate 60 -i "$DIR/$m/frame_%03d.jpg" \
 			-f f32le -ar $RATE -ac 2 -i "$SOUND" \
 			-filter_complex "[0:v]drawbox=x=iw-600:y=0:w=600:h=90:color=black:t=fill,scale=960:540[a];\
