@@ -53,8 +53,13 @@ Claude tunes until it's right, so the numbers come out of the feel.
 
 ## Status
 
-- [ ] Step 1: True Star suggestion
-- [ ] Step 1: Build plan stage (suggestion)
+- [x] Step 1: True Star suggestions (21 Dec, rev 84): the agreed idea as three
+      Flying paragraphs before "The promise" (sg_o0wru32upj); Flight bullet 1
+      reworded in two (sg_tzpvcpkj54, sg_ve533szc02); "Engines answer quickly"
+      (sg_5xjtt7b4fl); a note under The numbers / Flight that those numbers are
+      being set again by feel (sg_v903hefy5m). All wait for Kish to accept.
+- [x] Step 1: Build plan "Flight feel" stage before Gate 1 (sg_daerex0cd6),
+      waiting for Kish to accept.
 - [ ] Step 2: the adjustable numbers (list below as they land)
 - [ ] Step 3: the test build, the four moments flown and filmed
 - [ ] Morning note sent to Kish
