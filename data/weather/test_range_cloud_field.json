@@ -1,0 +1,649 @@
+{
+	"note": "The test range's cloud field: cloud puffs the test range adds to its weather (test_range_weather.json), so there are cloud edges to skim and heaps to punch through at fight height. Made by wip/make_cloud_field.py. Godot axes: -Z north, +X east. centre_m and size_m in metres; each drifts with the wind at its height.",
+	"features": [
+		{
+			"type": "cloud_puff",
+			"name": "low puff 1",
+			"centre_m": [
+				8976,
+				1258,
+				-5736
+			],
+			"size_m": [
+				1262,
+				308,
+				990
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 2",
+			"centre_m": [
+				-4445,
+				1499,
+				5892
+			],
+			"size_m": [
+				986,
+				611,
+				895
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 3",
+			"centre_m": [
+				7667,
+				1342,
+				2122
+			],
+			"size_m": [
+				941,
+				540,
+				1185
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 4",
+			"centre_m": [
+				-5173,
+				1517,
+				4247
+			],
+			"size_m": [
+				1193,
+				409,
+				1257
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 5",
+			"centre_m": [
+				1410,
+				1644,
+				1976
+			],
+			"size_m": [
+				1244,
+				636,
+				1449
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 6",
+			"centre_m": [
+				5169,
+				1548,
+				5820
+			],
+			"size_m": [
+				633,
+				409,
+				806
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 7",
+			"centre_m": [
+				-5262,
+				1556,
+				-7763
+			],
+			"size_m": [
+				528,
+				534,
+				631
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 8",
+			"centre_m": [
+				553,
+				1586,
+				-2358
+			],
+			"size_m": [
+				429,
+				477,
+				538
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 9",
+			"centre_m": [
+				1695,
+				1533,
+				-4040
+			],
+			"size_m": [
+				1225,
+				431,
+				1083
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 10",
+			"centre_m": [
+				744,
+				1766,
+				-7178
+			],
+			"size_m": [
+				889,
+				536,
+				853
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 11",
+			"centre_m": [
+				7766,
+				1501,
+				5782
+			],
+			"size_m": [
+				720,
+				441,
+				691
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 12",
+			"centre_m": [
+				-5501,
+				1514,
+				-301
+			],
+			"size_m": [
+				761,
+				613,
+				576
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 13",
+			"centre_m": [
+				-7853,
+				1592,
+				-468
+			],
+			"size_m": [
+				695,
+				367,
+				636
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 14",
+			"centre_m": [
+				-7588,
+				1694,
+				-2339
+			],
+			"size_m": [
+				982,
+				543,
+				806
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 15",
+			"centre_m": [
+				224,
+				1611,
+				-641
+			],
+			"size_m": [
+				1229,
+				596,
+				1200
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 16",
+			"centre_m": [
+				4227,
+				1442,
+				1149
+			],
+			"size_m": [
+				1292,
+				466,
+				1481
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 17",
+			"centre_m": [
+				7998,
+				1531,
+				-8227
+			],
+			"size_m": [
+				1106,
+				513,
+				1318
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 18",
+			"centre_m": [
+				3611,
+				1351,
+				-1984
+			],
+			"size_m": [
+				971,
+				360,
+				878
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 19",
+			"centre_m": [
+				-6433,
+				1376,
+				-5255
+			],
+			"size_m": [
+				438,
+				423,
+				560
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 20",
+			"centre_m": [
+				7689,
+				1346,
+				4012
+			],
+			"size_m": [
+				587,
+				557,
+				532
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 21",
+			"centre_m": [
+				-372,
+				1430,
+				-4765
+			],
+			"size_m": [
+				744,
+				551,
+				856
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 22",
+			"centre_m": [
+				2064,
+				1506,
+				-7866
+			],
+			"size_m": [
+				981,
+				475,
+				720
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 23",
+			"centre_m": [
+				2560,
+				1582,
+				6283
+			],
+			"size_m": [
+				427,
+				301,
+				495
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 24",
+			"centre_m": [
+				-2510,
+				1592,
+				4458
+			],
+			"size_m": [
+				610,
+				349,
+				623
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 25",
+			"centre_m": [
+				6349,
+				1348,
+				-808
+			],
+			"size_m": [
+				1204,
+				427,
+				1241
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 26",
+			"centre_m": [
+				-5088,
+				1338,
+				-6074
+			],
+			"size_m": [
+				1086,
+				530,
+				1012
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 27",
+			"centre_m": [
+				5616,
+				1364,
+				3878
+			],
+			"size_m": [
+				420,
+				540,
+				533
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 28",
+			"centre_m": [
+				-2683,
+				1753,
+				6057
+			],
+			"size_m": [
+				771,
+				559,
+				827
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 29",
+			"centre_m": [
+				7703,
+				1221,
+				-4025
+			],
+			"size_m": [
+				653,
+				320,
+				551
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 30",
+			"centre_m": [
+				-2686,
+				1492,
+				-5868
+			],
+			"size_m": [
+				684,
+				456,
+				522
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 31",
+			"centre_m": [
+				-3131,
+				1737,
+				-381
+			],
+			"size_m": [
+				773,
+				585,
+				706
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 32",
+			"centre_m": [
+				8133,
+				1305,
+				-788
+			],
+			"size_m": [
+				1263,
+				314,
+				1168
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 33",
+			"centre_m": [
+				-87,
+				1447,
+				3521
+			],
+			"size_m": [
+				1295,
+				340,
+				1544
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "low puff 34",
+			"centre_m": [
+				7504,
+				1473,
+				243
+			],
+			"size_m": [
+				462,
+				433,
+				418
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 1",
+			"centre_m": [
+				5640,
+				3160,
+				1561
+			],
+			"size_m": [
+				1431,
+				743,
+				1043
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 2",
+			"centre_m": [
+				-5795,
+				3343,
+				-1701
+			],
+			"size_m": [
+				1086,
+				441,
+				767
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 3",
+			"centre_m": [
+				2516,
+				3595,
+				-8192
+			],
+			"size_m": [
+				1017,
+				718,
+				1000
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 4",
+			"centre_m": [
+				3557,
+				3030,
+				5492
+			],
+			"size_m": [
+				1385,
+				520,
+				1222
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 5",
+			"centre_m": [
+				-1397,
+				3189,
+				5264
+			],
+			"size_m": [
+				1198,
+				487,
+				1239
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 6",
+			"centre_m": [
+				5196,
+				3341,
+				-5119
+			],
+			"size_m": [
+				1623,
+				834,
+				1391
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 7",
+			"centre_m": [
+				-4299,
+				3134,
+				-191
+			],
+			"size_m": [
+				1482,
+				701,
+				1547
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 8",
+			"centre_m": [
+				1659,
+				3277,
+				-5084
+			],
+			"size_m": [
+				1598,
+				890,
+				1476
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 9",
+			"centre_m": [
+				-3934,
+				3215,
+				-8368
+			],
+			"size_m": [
+				930,
+				724,
+				859
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 10",
+			"centre_m": [
+				-5426,
+				3220,
+				-7238
+			],
+			"size_m": [
+				900,
+				638,
+				830
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 11",
+			"centre_m": [
+				3703,
+				2995,
+				164
+			],
+			"size_m": [
+				1054,
+				625,
+				1019
+			]
+		},
+		{
+			"type": "cloud_puff",
+			"name": "high puff 12",
+			"centre_m": [
+				5553,
+				2792,
+				-2387
+			],
+			"size_m": [
+				1230,
+				516,
+				1402
+			]
+		}
+	]
+}
