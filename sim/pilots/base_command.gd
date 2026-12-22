@@ -27,7 +27,8 @@
 ## The command puts its waves into the world and gathers their crews' looks
 ## and their controls each tick, their squads' too; it never moves a vehicle
 ## or a squad any other way. A
-## wave it sent stays its own to the end, broken, dug in or gone.
+## wave it sent stays its own, broken, dug in or gone, until all of it alive
+## has ridden out again with a later wave.
 ##
 ## A base with a fleet (the carrier's) sends its waves by sea: each embarks
 ## in the fleet's landing craft as it leaves and comes ashore on the landing
