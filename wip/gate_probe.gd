@@ -11,9 +11,10 @@
 ## Each fight runs with the measured wave deciding for itself, then, if it
 ## pulled back, told to hold (holding until it breaks). Prints when it pulled
 ## back or broke, where it fell back to, when and how it joined its side's
-## next wave and what that cost, what of it was alive when it joined (its
-## held twin: at the same time), and whether either side pulled back from a
-## fight it was winning.
+## next wave and what that cost, what it kept (pulling back: once out of the
+## fight, at its spot dug in, home, or joined with its next wave, whichever
+## first; held: KEEP_S after it broke, or at the end), and whether either
+## side pulled back from a fight it was winning.
 ## Run: godot --headless --path . --script res://wip/gate_probe.gd -- [fights] [first]
 ## Env: ONLY=attack|hold runs one kind; TIMELINE=1 prints the measured wave
 ## every 4 s.
@@ -51,6 +52,7 @@ const NEXT_S: float = 90.0
 ## wave, this much longer.
 const MOST_S: float = 480.0
 const AFTER_JOIN_S: float = 5.0
+const KEEP_S: float = 90.0
 
 
 func _initialize() -> void:
@@ -62,19 +64,18 @@ func _initialize() -> void:
 		if OS.get_environment("ONLY") != "" and OS.get_environment("ONLY") != kind:
 			continue
 		var t0: int = Time.get_ticks_msec()
-		var decides: Dictionary = fight(n, false, -1)
+		var decides: Dictionary = fight(n, false)
 		print("fight %d %s decides (%.0f s real): %s" % [n, kind, (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(decides)])
 		if decides.pulled_s < 0:
 			continue
 		t0 = Time.get_ticks_msec()
-		var held: Dictionary = fight(n, true, int(decides.measured_tick))
+		var held: Dictionary = fight(n, true)
 		print("fight %d %s told to hold (%.0f s real): %s" % [n, kind, (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(held)])
 	quit()
 
 
-## Fight n, its measured wave told to hold or not; what it kept is counted
-## when it joins its next wave, or at `measure_tick` if given, or at the end.
-static func fight(n: int, holds: bool, measure_tick: int) -> Dictionary:
+## Fight n, its measured wave told to hold or not.
+static func fight(n: int, holds: bool) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6007 + 7919 * n
 	var attack: bool = n % 2 == 0
@@ -178,20 +179,19 @@ static func fight(n: int, holds: bool, measure_tick: int) -> Dictionary:
 			r.join_cost = tickets - base.tickets - (base.waves_sent - waves_sent_at) * base.wave_cost()
 		if OS.get_environment("TIMELINE") != "" and tick % 480 == 0:
 			print(_timeline(tick, measured, enemies))
-		if kept_at < 0 and (tick == measure_tick or (measure_tick < 0 and r.joined_s >= 0)):
+		# What it kept: pulling back, once out of the fight; broken, KEEP_S on.
+		if kept_at < 0 and (r.joined_s >= 0 or (measured.holding_spot and measured.dug_in) or home_sent
+				or (r.broke_s >= 0 and tick >= roundi((r.broke_s + KEEP_S) * SimConstants.TICK_RATE))):
 			kept_at = tick
 			r.kept = _kept(members)
-		# Told to hold, measured: it runs on until it breaks or wins.
-		if measure_tick >= 0 and tick >= measure_tick and (measured.broken or r.won_s >= 0):
-			break
-		if measure_tick < 0 and r.joined_s >= 0 and tick >= roundi((r.joined_s + AFTER_JOIN_S) * SimConstants.TICK_RATE):
+			r.kept_s = snappedf(tick / 120.0, 0.1)
+		if kept_at >= 0 and (r.joined_s >= 0 or r.broke_s >= 0) \
+				and tick >= kept_at + roundi(AFTER_JOIN_S * SimConstants.TICK_RATE):
 			break
 		if _alive(members) == 0:
 			break
-		# Never pulled back, the fight settled: it won and has held a while,
-		# or it broke a while ago.
-		if measure_tick < 0 and r.pulled_s < 0 and ((r.won_s >= 0 and tick >= roundi((r.won_s + 20.0) * 120.0))
-				or (r.broke_s >= 0 and tick >= roundi((r.broke_s + 60.0) * 120.0))):
+		# Never gave way, the fight settled: it won and has held a while.
+		if r.won_s >= 0 and gave_way < 0 and tick >= roundi((r.won_s + 20.0) * SimConstants.TICK_RATE):
 			break
 	if kept_at < 0:
 		kept_at = tick
