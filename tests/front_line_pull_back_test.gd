@@ -40,6 +40,15 @@
 ## throws nothing. Re-driven from a snapshot, the world matches to the bit.
 ## Controls: a screen as tall as a wreck's smoke, which hides it from the jet
 ## too, and one that never thins are both caught.
+##
+## A wave joins the next where they meet: on level ground a base sends a wave
+## up its road; OUT_S out it holds a spot as if it had fallen back there
+## (column.gd's _hold_spot), setting up and digging in. The base's next wave
+## down the road joins it where they meet (within join_m of its line,
+## columns.json): one wave on the road then, with every vehicle and squad of
+## both, its side's tickets falling only by the second wave's cost, and it
+## goes on JOINED_ON_M past the spot within JOINED_ON_S. Control: a base
+## whose waves never join is caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -51,12 +60,14 @@ const BaseCommand = preload("res://sim/pilots/base_command.gd")
 const LuckyCrewVehicle = preload("res://tests/controls/lucky_crew_vehicle.gd")
 const ForgetfulBaseCommand = preload("res://tests/controls/forgetful_base_command.gd")
 const ChargingBaseCommand = preload("res://tests/controls/charging_base_command.gd")
+const ApartBaseCommand = preload("res://tests/controls/apart_base_command.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_crews_bail_out",
 	"test_home_rides_out_again",
 	"test_smoke_hides_a_wave",
+	"test_joins_the_next_wave_where_they_meet",
 ]
 
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
@@ -105,6 +116,13 @@ const SCREEN_GONE_S: float = 70.0
 const JET_LIGHT: float = 0.9
 ## Where the jet looks down from: 1.5 km up, over the enemy, m.
 const JET_AT: Vector3 = Vector3(0.0, 1510.0, -1500.0)
+## The joining scene: how long the next wave has to come up, and how far past
+## the spot the one wave goes on within how long.
+const JOIN_MOST_S: float = 600.0
+## How long a wave sent to hold a spot has to set up and dig in there.
+const HOLD_MOST_S: float = 240.0
+const JOINED_ON_M: float = 300.0
+const JOINED_ON_S: float = 300.0
 ## The regrouping scene: the base's road, how long its first wave marches
 ## before it's hit, the places in its marching order of the tanks worn down
 ## and of those wrecked outright, how long its troops have to get home, and
@@ -191,6 +209,86 @@ func test_smoke_hides_a_wave() -> Dictionary:
 			"never let the crew see it again" if lasting.back_s < 0.0 else "let them see it again after %.1f s" % (lasting.back_s - press),
 			"both caught" if caught_tall and caught_lasting else "NOT both caught"],
 	}
+
+
+func test_joins_the_next_wave_where_they_meet() -> Dictionary:
+	var r: Dictionary = _join(BaseCommand)
+	var apart: Dictionary = _join(ApartBaseCommand)
+	var ok: bool = r.held and r.joined_s >= 0.0 and r.waves == 1 and r.took == r.both and r.cost == r.wave_cost \
+			and r.went_on >= JOINED_ON_M
+	var caught: bool = apart.waves > 1
+	return {
+		"name": "A wave joins the next where they meet",
+		"passed": ok and caught,
+		"detail": ("a wave holding a spot %.0f m up its road (dug in %s, %.0f s after it got there) was joined by its base's next wave %.0f s after it was sent, %.0f m short of its line: %d wave on the road then, with %d of the %d vehicles and squads of both, its side's tickets falling %d (a wave costs %d); it went on %.0f m past the spot in %.0f s (at least %.0f); control: a base whose waves never join had %d waves on the road, %s") % [
+			r.spot, "yes" if r.held else "NO", r.held_s, r.joined_s, r.short_m, r.waves, r.took, r.both, r.cost, r.wave_cost,
+			r.went_on, JOINED_ON_S, JOINED_ON_M, apart.waves, "caught" if caught else "NOT caught"],
+	}
+
+
+## The joining scene under a base command of `script`: where the first wave
+## held its spot and whether it dug in, when the next wave joined it (s after
+## it was sent, -1 for never) and how far short of the line its front was,
+## how many waves were on the road after, how many of both waves' living
+## vehicles and squads the one wave took, what the second wave cost, and how
+## far past the spot the one wave went on.
+static func _join(script: GDScript) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(GROUND_M)
+	world.structures.configure({})
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var numbers: Dictionary = DataFiles.load_json(WAVES_FILE).duplicate(true)
+	numbers.every_s = 1.0e9
+	numbers.bases = {"base": {"side": 0, "tickets": 400, "routes": [{"road": "road", "from": "start"}]}}
+	var base: RefCounted = script.new().configure("base", numbers, {"roads": {"road": {"points": BASE_ROAD}}}, march,
+			DataFiles.load_json(SIGHTS_FILE), DataFiles.load_json(HOPE_FILE))
+	var drives: Array = []
+	var squad_drives: Array = []
+	var r: Dictionary = {"spot": 0.0, "held": false, "held_s": -1.0, "joined_s": -1.0, "short_m": 0.0, "waves": 0, "took": 0, "both": 0,
+		"cost": 0, "wave_cost": base.wave_cost(), "went_on": 0.0}
+	for t in roundi(OUT_S * 120.0):
+		_command(world, base, drives, squad_drives)
+	var first: RefCounted = base.columns[0]
+	var lead: float = -INF
+	for i in first.vehicles.size():
+		if first.roles[i] == first.Role.TANK:
+			lead = maxf(lead, first.drivers[i].along)
+	r.spot = lead
+	first.fall_back_to = lead
+	first._hold_spot()
+	var held_by: int = world.tick + roundi(HOLD_MOST_S * 120.0)
+	while world.tick < held_by and not first.dug_in:
+		_command(world, base, drives, squad_drives)
+	r.held = first.holding_spot and first.dug_in
+	r.held_s = (world.tick - held_by) / 120.0 + HOLD_MOST_S
+	var tickets: int = base.tickets
+	base.next_tick = world.tick
+	var sent: int = world.tick
+	_command(world, base, drives, squad_drives)
+	r.cost = tickets - base.tickets
+	var everyone: Array = []
+	for column in base.columns:
+		for body in column.vehicles + column.squads:
+			if not body.wrecked:
+				everyone.append(body)
+	r.both = everyone.size()
+	var second: RefCounted = base.columns.back()
+	while world.tick - sent < roundi(JOIN_MOST_S * 120.0) and base.columns.size() > 1:
+		var front: float = BaseCommand._foremost(second)
+		_command(world, base, drives, squad_drives)
+		if base.columns.size() == 1:
+			r.joined_s = (world.tick - sent) / 120.0
+			r.short_m = r.spot - front
+	r.waves = base.columns.size()
+	if r.waves == 1:
+		var one: RefCounted = base.columns[0]
+		for body in everyone:
+			r.took += int(one.vehicles.has(body) or one.squads.has(body))
+		for t in roundi(JOINED_ON_S * 120.0):
+			_command(world, base, drives, squad_drives)
+		r.went_on = BaseCommand._foremost(one) - r.spot
+	return r
 
 
 ## The smoke scene, its screen's numbers changed by `change` (for a control):
