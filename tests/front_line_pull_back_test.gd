@@ -31,6 +31,15 @@
 ## with every one of its squads aboard and takes everything that got home
 ## RIDE_OUT_M up its road within RIDE_OUT_S. Controls: a base that leaves
 ## them behind and one that pays tickets for them again are both caught.
+##
+## Smoke hides a wave: on level ground a tank throws its smoke 1 km in front
+## of an enemy tank's crew. The crew loses it within SCREEN_UP_S and has it
+## in sight again between SCREEN_THIN_S and SCREEN_GONE_S after; through it
+## all a jet's line down to it from 1.5 km up over the enemy keeps at least
+## JET_LIGHT of its light. Its two salvos go one a press, and a third press
+## throws nothing. Re-driven from a snapshot, the world matches to the bit.
+## Controls: a screen as tall as a wreck's smoke, which hides it from the jet
+## too, and one that never thins are both caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -47,6 +56,7 @@ const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
 	"test_crews_bail_out",
 	"test_home_rides_out_again",
+	"test_smoke_hides_a_wave",
 ]
 
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
@@ -81,6 +91,20 @@ const MARCH_ON_S: float = 60.0
 ## in MARCH_ON_S, m (at walking pace it goes about 80 m).
 const WENT_ON_M: float = 40.0
 const WAVES_FILE: String = "res://data/ground/waves.json"
+const SCREENS_FILE: String = "res://data/ground/smoke_screens.json"
+const Sight = preload("res://sim/pilots/sight.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
+## The smoke scene: the enemy crew this far off, the presses (ticks), how
+## long it runs, and what the screen must do.
+const SCREEN_APART_M: float = 1000.0
+const PRESSES: Array = [120, 120 * 80, 120 * 90]
+const SCREEN_RUN_S: float = 100.0
+const SCREEN_UP_S: float = 3.0
+const SCREEN_THIN_S: float = 45.0
+const SCREEN_GONE_S: float = 70.0
+const JET_LIGHT: float = 0.9
+## Where the jet looks down from: 1.5 km up, over the enemy, m.
+const JET_AT: Vector3 = Vector3(0.0, 1510.0, -1500.0)
 ## The regrouping scene: the base's road, how long its first wave marches
 ## before it's hit, the places in its marching order of the tanks worn down
 ## and of those wrecked outright, how long its troops have to get home, and
@@ -146,6 +170,72 @@ func test_home_rides_out_again() -> Dictionary:
 			forgetful.took, forgetful.home_vehicles + forgetful.home_squads, charging.cost,
 			"both caught" if caught_forgetful and caught_charging else "NOT both caught"],
 	}
+
+
+func test_smoke_hides_a_wave() -> Dictionary:
+	var r: Dictionary = _screen({})
+	var tall: Dictionary = _screen({"height_m": 200.0})
+	var lasting: Dictionary = _screen({"burn_s": 1000.0})
+	var press: float = PRESSES[0] / 120.0
+	var ok: bool = r.lost_s >= 0.0 and r.lost_s - press <= SCREEN_UP_S and r.back_s - press >= SCREEN_THIN_S \
+			and r.back_s - press <= SCREEN_GONE_S and r.jet_least >= JET_LIGHT and r.salvos == [1, 0, 0] and r.replayed
+	var caught_tall: bool = tall.jet_least < JET_LIGHT
+	var caught_lasting: bool = lasting.back_s < 0.0 or lasting.back_s - press > SCREEN_GONE_S
+	return {
+		"name": "Smoke hides a wave",
+		"passed": ok and caught_tall and caught_lasting,
+		"detail": ("a tank threw its smoke %.0f m in front of an enemy tank's crew: they lost it %.2f s after (at most %.0f) and had it in sight again %.1f s after (between %.0f and %.0f); a jet's line down to it from 1.5 km up over the enemy kept at least %.3f of its light (at least %.1f); its salvos left after each of three presses %s; re-driven from a snapshot the state matched %s; "
+				+ "controls: a screen as tall as a wreck's smoke left the jet %.3f of the light, and one that never thins %s, %s") % [
+			SCREEN_APART_M, r.lost_s - press, SCREEN_UP_S, r.back_s - press, SCREEN_THIN_S, SCREEN_GONE_S, r.jet_least, JET_LIGHT,
+			r.salvos, "to the bit" if r.replayed else "NOT", tall.jet_least,
+			"never let the crew see it again" if lasting.back_s < 0.0 else "let them see it again after %.1f s" % (lasting.back_s - press),
+			"both caught" if caught_tall and caught_lasting else "NOT both caught"],
+	}
+
+
+## The smoke scene, its screen's numbers changed by `change` (for a control):
+## when the enemy crew lost the tank and had it in sight again (s, -1 for
+## never), the least light a jet's line down to it kept, its salvos left after
+## each press, and whether a replay matched.
+static func _screen(change: Dictionary) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(GROUND_M)
+	world.structures.configure({})
+	if not change.is_empty():
+		var numbers: Dictionary = DataFiles.load_json(SCREENS_FILE).duplicate()
+		numbers.merge(change, true)
+		world.wind.smoke._screens = numbers
+	world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)
+	world.add_vehicle("tank", 0.0, -SCREEN_APART_M, PI, 1)
+	var sight: RefCounted = Sight.new().configure("tank", DataFiles.load_json(SIGHTS_FILE))
+	var start: PackedFloat64Array = world.snapshot()
+	var record: Array = []
+	var r: Dictionary = {"lost_s": -1.0, "back_s": -1.0, "jet_least": INF, "salvos": [], "replayed": false}
+	var was_seen: bool = false
+	for t in roundi(SCREEN_RUN_S * 120.0):
+		var mine := DriveInput.new()
+		if t in PRESSES:
+			mine.buttons = DriveInput.SMOKE
+		record.append(world.step([], [mine, DriveInput.new()]))
+		if t - 1 in PRESSES:
+			r.salvos.append(world.vehicles[0].smoke_left)
+		sight.look(world, world.vehicles[1], 1)
+		var seen: bool = sight.contacts.has("vehicle 0") and sight.contacts["vehicle 0"].in_sight
+		if t > PRESSES[0]:
+			if was_seen and not seen and r.lost_s < 0.0:
+				r.lost_s = t / 120.0
+			elif seen and not was_seen and r.lost_s >= 0.0 and r.back_s < 0.0:
+				r.back_s = t / 120.0
+		was_seen = seen
+		if t >= PRESSES[0] and t < PRESSES[1]:
+			r.jet_least = minf(r.jet_least, world.sight_through(JET_AT, Sight.eyes_of(world.vehicles[0]), world.tick))
+	var end: PackedFloat64Array = world.snapshot()
+	world.restore(start)
+	for t in record.size():
+		world.step_flat(record[t])
+	r.replayed = world.snapshot() == end
+	return r
 
 
 ## The regrouping scene under a base command of `script`: whether the first
