@@ -1,0 +1,266 @@
+## Prototype missions, Front Line's infantry (Front Line piece 12;
+## sim/bodies/squad.gd, data/ground/squads.json): a squad of ten men, one
+## body with a head count, moving only through its own controls.
+##
+## Squads walk, ride and get off as men do: on the level a squad walks at its
+## walking pace and runs at its running pace; a slope changes its pace as a
+## walker's (Tobler's hiking rule: up a 1 in 10 at about 70 percent, down a 1
+## in 20 at about 119); it won't climb ground steeper than its steepest, and
+## it stops at the shore. Riding a tank that drives off, with its get-off
+## button held, it stays on while the tank is faster than get_off_m_s and
+## gets off once it isn't, beside the tank on the side it sat; on foot beside
+## a vehicle of its own side going no faster, with a seat free, it gets on
+## with its get-on button, but not on a faster one, an enemy's, or one whose
+## seat is taken. Its replay matches to the bit. Control: a squad that walks
+## as fast up any slope, climbs anything, walks into the sea and jumps off at
+## any speed (careless_squad.gd) is caught.
+extends RefCounted
+
+const SimWorld = preload("res://sim/sim_world.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
+const SimConstants = preload("res://sim/sim_constants.gd")
+const Squad = preload("res://sim/bodies/squad.gd")
+const CarelessSquad = preload("res://tests/controls/careless_squad.gd")
+
+const STAGE: String = "Prototype missions: Front Line"
+const TESTS: Array[String] = [
+	"test_squads_walk_and_ride_as_men_do",
+]
+
+const SQUADS_FILE: String = "res://data/ground/squads.json"
+## Paces are measured after this long at a steady throttle, s.
+const PACE_S: float = 20.0
+## A pace on the level agrees within this share; a slope's share of the
+## level pace within this much of Tobler's.
+const LEVEL_AGREE: float = 0.01
+const SLOPE_AGREE: float = 0.02
+## The slopes measured: up, down, and steeper than a squad's steepest.
+const UP: float = 0.1
+const DOWN: float = -0.05
+const TOO_STEEP: float = 0.7
+## Off a vehicle, a squad lands this near where it should, m.
+const OFF_AGREE_M: float = 0.2
+## A squad stops this near the shore, m.
+const SHORE_AGREE_M: float = 3.0
+
+
+## Ground in one long ramp rising `slope` m per m northward (toward -z), or
+## level for 0, `base` m up at z = 0; sea north of a line, if given.
+static func ramp(slope: float, sea_north_of: float = -INF, base: float = 300.0) -> RefCounted:
+	var terrain: RefCounted = Terrain.new()
+	terrain.cells_x = 1
+	terrain.cells_z = 40
+	terrain.cell_size = 50.0
+	terrain.origin_x = -1000.0
+	terrain.origin_z = -1000.0
+	terrain.heights = PackedFloat32Array()
+	for j in terrain.cells_z + 1:
+		var z: float = terrain.origin_z + j * terrain.cell_size
+		var h: float = 0.0 if z < sea_north_of else base - slope * z
+		terrain.heights.append(h)
+		terrain.heights.append(h)
+	terrain._setup()
+	return terrain
+
+
+static func world_on(terrain: RefCounted) -> RefCounted:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = terrain
+	world.structures.configure({})
+	return world
+
+
+## A squad of a kind on foot at a point, facing a heading, on a side, from a
+## squad script (a control in place of squad.gd's). Returns its place in the
+## world's squads.
+static func squad(world: RefCounted, kind: String, x: float, z: float, heading: float, side: int,
+		script: GDScript = Squad) -> int:
+	var k: int = world.add_squad(kind, x, z, heading, side)
+	if script != Squad:
+		var data: Dictionary = DataFiles.load_json(SQUADS_FILE)
+		var original: RefCounted = world.squads[k]
+		var control: RefCounted = script.new().configure(kind, data[kind], data)
+		control.side = side
+		control.place(world, x, z, heading)
+		if original.has_gun:
+			control.arm(original.gun, original.shell_type)
+		world.squads[k] = control
+	return k
+
+
+static func walking(throttle: float, buttons: int = 0) -> RefCounted:
+	var drive := DriveInput.new()
+	drive.throttle = throttle
+	drive.buttons = buttons
+	return drive
+
+
+## A squad's pace after PACE_S at a throttle, heading north up a ramp (or
+## south, `heading` PI, down it), m/s; and how far it went.
+static func pace(script: GDScript, slope: float, throttle: float, heading: float = 0.0) -> Vector2:
+	var world: RefCounted = world_on(ramp(slope))
+	var k: int = squad(world, "rifle_squad", 0.0, 0.0, heading, 0, script)
+	var drive: RefCounted = walking(throttle)
+	for t in roundi(PACE_S * SimConstants.TICK_RATE):
+		world.step([], [], [drive])
+	var body: RefCounted = world.squads[k]
+	return Vector2(body.speed, Vector2(body.position.x, body.position.z).length())
+
+
+## Everything the first test measures, for a squad script.
+static func _walk_and_ride(script: GDScript) -> Dictionary:
+	var numbers: Dictionary = DataFiles.load_json(SQUADS_FILE).rifle_squad
+	var out: Dictionary = {}
+	out.walk = pace(script, 0.0, 0.5).x
+	out.run = pace(script, 0.0, 1.0).x
+	out.up = pace(script, UP, 0.5).x / out.walk
+	out.down = pace(script, DOWN, 0.5).x / out.walk
+	out.steep_moved = pace(script, TOO_STEEP, 0.5).y
+	out.walk_kmh = float(numbers.walk_kmh)
+	out.run_kmh = float(numbers.run_kmh)
+	# The shore: low land 2 m up to z = -200, then the sea from the next row
+	# (where the ground falls to half a metre, z = -237.5).
+	var world: RefCounted = world_on(ramp(0.0, -200.0, 2.0))
+	var k: int = squad(world, "rifle_squad", 0.0, 0.0, 0.0, 0, script)
+	var drive: RefCounted = walking(1.0)
+	out.wet = 0
+	for t in 120 * SimConstants.TICK_RATE:
+		world.step([], [], [drive])
+		var body: RefCounted = world.squads[k]
+		if world.structures.surface_at(body.position.x, body.position.z, world.terrain)[1] == "sea":
+			out.wet += 1
+	out.shore_gap = absf(world.squads[k].position.z - (-200.0 - 50.0 * 1.5 / 2.0))
+	_ride(script, out)
+	_get_on(script, out)
+	return out
+
+
+## A tank drives off with the squad riding its deck, then brakes, the squad
+## holding its get-off button from when it starts braking; then the same
+## again from a snapshot, replayed.
+static func _ride(script: GDScript, out: Dictionary) -> void:
+	var numbers: Dictionary = DataFiles.load_json(SQUADS_FILE).rifle_squad
+	var world: RefCounted = world_on(ramp(0.0))
+	var v: int = world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)
+	var k: int = squad(world, "rifle_squad", 0.0, 0.0, 0.0, 0, script)
+	var tank: RefCounted = world.vehicles[v]
+	world.squad_ride(k, v, tank.seats[0])
+	var start: PackedFloat64Array = world.snapshot()
+	var go := DriveInput.new()
+	go.throttle = 1.0
+	var stop := DriveInput.new()
+	stop.brake = 1.0
+	var sit: RefCounted = walking(0.0)
+	var off: RefCounted = walking(0.0, DriveInput.GET_OFF)
+	var record: Array = []
+	out.got_off_at_m_s = -1.0
+	out.top_m_s = 0.0
+	out.off_side = INF
+	for t in 40 * SimConstants.TICK_RATE:
+		var braking: bool = t >= 20 * SimConstants.TICK_RATE
+		var riding: bool = world.squads[k].riding >= 0
+		record.append(world.step([], [stop if braking else go], [off if braking else sit]))
+		out.top_m_s = maxf(out.top_m_s, tank.speed)
+		if riding and world.squads[k].riding < 0 and out.got_off_at_m_s < 0.0:
+			out.got_off_at_m_s = tank.speed
+			var body: RefCounted = world.squads[k]
+			var right := Vector3(cos(tank.heading), 0.0, sin(tank.heading))
+			out.off_side = (body.position - tank.position).dot(right)
+	out.get_off_m_s = float(numbers.get_off_m_s)
+	out.off_side_should = tank.half.x + Squad.OFF_SIDE_M
+	var end: PackedFloat64Array = world.snapshot()
+	world.restore(start)
+	for flat in record:
+		world.step_flat(flat)
+	out.replays = world.snapshot() == end
+
+
+## Getting on, with the get-on button held beside: a stopped tank of its own
+## side; one of its own side once it's driving at speed (from 5 s in), then
+## braking to a stop (from 10 s); an enemy's stopped tank; and a stopped tank
+## of its own whose seat another squad rides.
+static func _get_on(script: GDScript, out: Dictionary) -> void:
+	var numbers: Dictionary = DataFiles.load_json(SQUADS_FILE).rifle_squad
+	var world: RefCounted = world_on(ramp(0.0))
+	var own: int = world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)
+	var moving: int = world.add_vehicle("tank", 100.0, 0.0, 0.0, 0)
+	var enemy: int = world.add_vehicle("tank", 200.0, 0.0, 0.0, 1)
+	var full: int = world.add_vehicle("tank", 300.0, 0.0, 0.0, 0)
+	var a: int = squad(world, "rifle_squad", 4.0, 0.0, 0.0, 0, script)
+	var b: int = squad(world, "rifle_squad", 104.0, 0.0, 0.0, 0, script)
+	var c: int = squad(world, "rifle_squad", 204.0, 0.0, 0.0, 0, script)
+	var d: int = squad(world, "rifle_squad", 304.0, 0.0, 0.0, 0, script)
+	var rider: int = squad(world, "rifle_squad", 300.0, 0.0, 0.0, 0, script)
+	world.squad_ride(rider, full, world.vehicles[full].seats[0])
+	var on: RefCounted = walking(0.0, DriveInput.GET_ON)
+	var drives: Array = [null, DriveInput.new(), null, null]
+	drives[1].throttle = 1.0
+	var squad_drives: Array = []
+	for k in world.squads.size():
+		squad_drives.append(on if k != rider else null)
+	var later: RefCounted = walking(0.0)
+	squad_drives[b] = later
+	out.boarded_at_m_s = -1.0
+	out.fast_boarded = false
+	for t in 30 * SimConstants.TICK_RATE:
+		if t == 5 * SimConstants.TICK_RATE:
+			later.buttons = DriveInput.GET_ON
+		if t == 10 * SimConstants.TICK_RATE:
+			drives[1].throttle = 0.0
+			drives[1].brake = 1.0
+		# Squad b keeps beside the moving tank until it gets on.
+		var tank: RefCounted = world.vehicles[moving]
+		if world.squads[b].riding < 0:
+			world.squads[b].place(world, tank.position.x + 4.0, tank.position.z, tank.heading)
+		world.step([], drives, squad_drives)
+		if world.squads[b].riding == moving and out.boarded_at_m_s < 0.0:
+			out.boarded_at_m_s = tank.speed
+		if world.squads[b].riding >= 0 and out.boarded_at_m_s > float(numbers.get_off_m_s):
+			out.fast_boarded = true
+	out.on_own = world.squads[a].riding == own
+	out.on_enemy = world.squads[c].riding >= 0
+	out.on_full = world.squads[d].riding >= 0
+
+
+static func _walks_and_rides(r: Dictionary) -> Dictionary:
+	var tobler_up: float = exp(-Squad.TOBLER_K * absf(UP + Squad.TOBLER_OFF)) / exp(-Squad.TOBLER_K * Squad.TOBLER_OFF)
+	var tobler_down: float = exp(-Squad.TOBLER_K * absf(DOWN + Squad.TOBLER_OFF)) / exp(-Squad.TOBLER_K * Squad.TOBLER_OFF)
+	return {
+		"level": absf(r.walk * 3.6 / r.walk_kmh - 1.0) <= LEVEL_AGREE and absf(r.run * 3.6 / r.run_kmh - 1.0) <= LEVEL_AGREE,
+		"slopes": absf(r.up / tobler_up - 1.0) <= SLOPE_AGREE and absf(r.down / tobler_down - 1.0) <= SLOPE_AGREE,
+		"steep": r.steep_moved < 1.0,
+		"shore": r.wet == 0 and r.shore_gap <= SHORE_AGREE_M,
+		"off": r.top_m_s > r.get_off_m_s and r.got_off_at_m_s >= 0.0 and r.got_off_at_m_s <= r.get_off_m_s
+			and absf(r.off_side - r.off_side_should) <= OFF_AGREE_M,
+		"on": r.on_own and not r.fast_boarded and r.boarded_at_m_s >= 0.0 and r.boarded_at_m_s <= r.get_off_m_s
+			and not r.on_enemy and not r.on_full,
+		"replays": r.replays,
+		"tobler_up": tobler_up,
+		"tobler_down": tobler_down,
+	}
+
+
+func test_squads_walk_and_ride_as_men_do() -> Dictionary:
+	var r: Dictionary = _walk_and_ride(Squad)
+	var c: Dictionary = _walk_and_ride(CarelessSquad)
+	var ok: Dictionary = _walks_and_rides(r)
+	var bad: Dictionary = _walks_and_rides(c)
+	var passed: bool = ok.level and ok.slopes and ok.steep and ok.shore and ok.off and ok.on and ok.replays
+	var caught: bool = not bad.slopes and not bad.steep and not bad.shore and not bad.off
+	return {
+		"name": "Squads walk and ride as men do",
+		"passed": passed and caught,
+		"detail": ("a squad walked at %.2f km/h (its pace %.1f) and ran at %.2f (%.1f); up a 1 in 10 at %.3f of its level pace (Tobler %.3f) and down a 1 in 20 at %.3f (%.3f); on a %.0f percent slope it went %.2f m in %.0f s; walking at the sea it stopped %.2f m from the shore with %d ticks in the sea; "
+			+ "riding a tank up to %.1f m/s it got off at %.2f m/s (at most %.1f), %.2f m to the tank's side (%.2f); it got on a stopped tank of its own, %s, one braking from speed at %.2f m/s, never faster (%s), and %s an enemy's and %s one whose seat was taken; its replay %s; "
+			+ "control: a careless squad went up the 1 in 10 at %.3f of its level pace, %.0f m up the %.0f percent slope, %d ticks into the sea and off the tank at %.1f m/s, %s") % [
+			r.walk * 3.6, r.walk_kmh, r.run * 3.6, r.run_kmh, r.up, ok.tobler_up, r.down, ok.tobler_down,
+			TOO_STEEP * 100.0, r.steep_moved, PACE_S, r.shore_gap, r.wet,
+			r.top_m_s, r.got_off_at_m_s, r.get_off_m_s, r.off_side, r.off_side_should,
+			"yes" if r.on_own else "NO", r.boarded_at_m_s, "yes" if not r.fast_boarded else "NO",
+			"not" if not r.on_enemy else "GOT ON", "not" if not r.on_full else "GOT ON",
+			"matched to the bit" if r.replays else "DIFFERED",
+			c.up, c.steep_moved, TOO_STEEP * 100.0, c.wet, c.got_off_at_m_s,
+			"caught" if caught else "NOT CAUGHT"],
+	}
