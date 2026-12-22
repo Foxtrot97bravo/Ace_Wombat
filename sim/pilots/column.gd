@@ -1422,7 +1422,7 @@ func _run() -> Array:
 	# each vehicle one makes for waits for it, for a while.
 	_claims = {}
 	if ordered and ticks - _pull_back_from < roundi(float(numbers.get("pickup_most_s", 0.0)) * SimConstants.TICK_RATE):
-		_claim_seats()
+		_claim_seats(false, true)
 	var waiting: Dictionary = {}
 	for claim in _claims.values():
 		waiting[claim.x] = true
@@ -1682,9 +1682,10 @@ func _waiting_for_squads() -> bool:
 
 ## The seat each squad on foot makes for, in squad order: its own vehicle's,
 ## if that's alive and the seat free, or else the nearest free seat on a
-## living vehicle of the column (only its trucks', `trucks_only`). A seat a
-## squad rides, or one an earlier squad makes for, is taken.
-func _claim_seats(trucks_only: bool = false) -> void:
+## living vehicle of the column (only its trucks', `trucks_only`; only the
+## nearest, `nearest`, as pulling back, when there's no time to go further).
+## A seat a squad rides, or one an earlier squad makes for, is taken.
+func _claim_seats(trucks_only: bool = false, nearest: bool = false) -> void:
 	_claims = {}
 	var taken: Dictionary = {}
 	for k in squads.size():
@@ -1699,8 +1700,8 @@ func _claim_seats(trucks_only: bool = false) -> void:
 		if squad.wrecked or squad.riding >= 0 or handed.has(squad):
 			continue
 		var best := Vector2i(-1, -1)
-		var nearest: float = INF
-		var own: int = carriers[k]
+		var closest: float = INF
+		var own: int = -1 if nearest else carriers[k]
 		if own >= 0 and not vehicles[own].wrecked and not handed.has(vehicles[own]) \
 				and (not trucks_only or roles[own] == Role.TRUCK):
 			for n in vehicles[own].seats.size():
@@ -1713,8 +1714,8 @@ func _claim_seats(trucks_only: bool = false) -> void:
 					continue
 				for n in vehicles[v].seats.size():
 					var d: float = squad.position.distance_squared_to(vehicles[v].position)
-					if not taken.has(Vector2i(v, n)) and d < nearest:
-						nearest = d
+					if not taken.has(Vector2i(v, n)) and d < closest:
+						closest = d
 						best = Vector2i(v, n)
 		if best.x >= 0:
 			taken[best] = true
