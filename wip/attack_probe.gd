@@ -23,17 +23,19 @@ const HopeTest = preload("res://tests/front_line_hope_test.gd")
 const GROUND_M: float = 10.0
 const RIDGE_M: float = 25.0
 const CREST_Z: float = 150.0
-const FAR_Z: float = 2500.0
+var FAR_Z: float = 4000.0
 const SLOPE_M: float = 400.0
 const ROAD_BACK_M: float = 1500.0
 ## The attacker's road starts this far behind the far ridge's crest.
-const BEHIND_FAR_M: float = 1500.0
-const NEXT_S: float = 120.0
+const BEHIND_FAR_M: float = 600.0
+const NEXT_S: float = 60.0
 const MOST_S: float = 360.0
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if OS.get_environment("FAR") != "":
+		FAR_Z = float(OS.get_environment("FAR"))
 	var fights: int = int(args[0]) if args.size() > 0 else 1
 	var first: int = int(args[1]) if args.size() > 1 else 0
 	for n in range(first, first + fights):
@@ -203,12 +205,12 @@ static func _alive(members: Array) -> int:
 ## Level ground GROUND_M above the sea with two low ridges across it, each
 ## RIDGE_M high with slopes SLOPE_M long: one CREST_Z behind the holding
 ## wave's line (z 0), one FAR_Z in front of it.
-static func _make_ground(terrain: RefCounted) -> void:
+func _make_ground(terrain: RefCounted) -> void:
 	terrain.cell_size = 10.0
 	terrain.cells_x = 1
-	terrain.cells_z = 1000
+	terrain.cells_z = 1200
 	terrain.origin_x = 0.0
-	terrain.origin_z = -7000.0
+	terrain.origin_z = -9000.0
 	var heights := PackedFloat32Array()
 	for j in terrain.cells_z + 1:
 		var z: float = terrain.origin_z + j * terrain.cell_size
