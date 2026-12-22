@@ -53,7 +53,7 @@ const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Native = preload("res://sim/native.gd")
 
-const VEHICLE_STATE_SIZE: int = 21
+const VEHICLE_STATE_SIZE: int = 23
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
@@ -198,6 +198,18 @@ var _turn_parts_changed: int = -1
 ## Where squads ride it (squad.gd), one squad a seat, each in its own axes
 ## from its base (right, up, back); none for a vehicle that carries no one.
 var seats: Array = []
+## Its crew: how many men (none for one that has no crew to get out), and
+## the share of its structure left at which they bail out rather than wait
+## for it to go up (vehicles.json).
+var crew: int = 0
+var bail_share: float = 0.0
+## Abandoned: worn down past its bail line, its crew got out (the True Star's
+## bail-outs). It stays where it stopped, out of the fight and counted as
+## lost, so it's wrecked, but it doesn't burn. bail_pending: they're getting
+## out this tick, and the world puts them on the ground beside it as a squad
+## (sim_world.gd).
+var abandoned: bool = false
+var bail_pending: bool = false
 
 
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
@@ -205,6 +217,10 @@ func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
 	seats = []
 	for seat in data.get("seats", []):
 		seats.append(Vector3(float(seat[0]), float(seat[1]), float(seat[2])))
+	crew = int(data.get("crew", 0))
+	bail_share = float(data.get("bail_share", 0.0))
+	abandoned = false
+	bail_pending = false
 	mass = float(data["mass_kg"])
 	power = float(data["engine_kw"]) * 1000.0 * float(data["drivetrain_efficiency"])
 	tractive_share = float(data["tractive_share"])
@@ -386,6 +402,19 @@ func _take_cover(surface: String, turn: float, dt: float) -> void:
 ## has no numbers for drive like open ground.
 func cover(surface: String) -> Dictionary:
 	return ground_table[surface] if ground_table.has(surface) else ground_table["ground"]
+
+
+## Takes damage, as a truck does. One with a crew, worn down to its bail line
+## or below without going up, is abandoned: its crew bails out. A hit that
+## takes it straight from above that line to wrecked takes them with it.
+func take_hit(amount: float) -> void:
+	if wrecked:
+		return
+	super.take_hit(amount)
+	if not wrecked and crew > 0 and structure <= bail_share * strength:
+		wrecked = true
+		abandoned = true
+		bail_pending = true
 
 
 ## Drives one tick on the controls at `offset` in the packed inputs.
@@ -608,7 +637,8 @@ func _flood() -> void:
 func write_state(out: PackedFloat64Array) -> void:
 	super.write_state(out)
 	for value in [speed, up.x, up.y, up.z, ground_x, ground_z, turret, gun_pitch, float(reload_left), round_debt,
-			float(rounds_fired), covered, float(ammo), float(stock_shells), float(stock_rounds)]:
+			float(rounds_fired), covered, float(ammo), float(stock_shells), float(stock_rounds),
+			1.0 if abandoned else 0.0, 1.0 if bail_pending else 0.0]:
 		out.append(value)
 
 
@@ -627,4 +657,6 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	ammo = int(src[offset + 12])
 	stock_shells = int(src[offset + 13])
 	stock_rounds = int(src[offset + 14])
+	abandoned = src[offset + 15] != 0.0
+	bail_pending = src[offset + 16] != 0.0
 	return offset + VEHICLE_STATE_SIZE - STATE_SIZE
