@@ -1,0 +1,33 @@
+{
+	"note": "Infantry squads (True Star, Armies; Kish, December 2026; Front Line piece 12). Each wave brings a platoon of about 40 men, four squads of ten, tracked by the squad: one body each with a head count (sim/bodies/squad.gd). All numbers are drafts until Kish decides. On foot a squad walks at walk_kmh and runs at run_kmh on level ground, getting up to pace at accel_m_s2, and turns at turn_dps; a slope changes its pace as a walker's does (Tobler's hiking rule: a rise of 1 in 10 takes about 30 percent off, a gentle fall adds a little), it won't climb ground steeper than steepest (rise over run), and it never goes into the sea. Its men stand spread over a disc around its middle: spread_m out in open order, bunched_m in close order (on the march, or just off a vehicle), moving between the two at regroup_m_s. Gone to ground (cover held, standing still), its men take cover over cover_s, and then a blast kills only cover_share of the men it would kill in the open; told to dig in, over dig_s more, only dug_share. Standing, a squad shows to an enemy like something show_m long, and gone to ground cover_show_share of that; its eyes are eye_m above the ground standing, and its men keep low gone to ground. Riding a vehicle, its men sit bunched on it, in the open; they get off only once it's below get_off_m_s, and if it is wrecked under them wreck_share of them go with it and the rest are thrown off beside it. Its weapons: a squad of a kind with an anti-tank weapon carries it as a gun (gunnery.json) the gunner lays, as a vehicle's; rifles and machine guns wait until the gunner can lay rounds at men and vehicles (GROK.md).",
+	"rifle_squad": {
+		"name": "Rifle squad",
+		"men": 10,
+		"walk_kmh": 5.0,
+		"run_kmh": 12.0,
+		"accel_m_s2": 2.0,
+		"turn_dps": 90.0,
+		"steepest": 0.6,
+		"spread_m": 15.0,
+		"bunched_m": 4.0,
+		"regroup_m_s": 1.5,
+		"cover_s": 3.0,
+		"cover_share": 0.25,
+		"dig_s": 600.0,
+		"dug_share": 0.1,
+		"show_m": 2.0,
+		"cover_show_share": 0.3,
+		"eye_m": 1.6,
+		"low_eye_m": 0.4,
+		"get_off_m_s": 3.0,
+		"wreck_share": 0.3
+	},
+	"recoilless_squad": {
+		"name": "Rifle squad with a recoilless rifle",
+		"like": "rifle_squad"
+	},
+	"launcher_squad": {
+		"name": "Rifle squad with a one-shot launcher",
+		"like": "rifle_squad"
+	}
+}
