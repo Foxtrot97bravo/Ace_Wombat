@@ -53,7 +53,7 @@ const Atmosphere = preload("res://sim/air/atmosphere.gd")
 const SimConstants = preload("res://sim/sim_constants.gd")
 const Native = preload("res://sim/native.gd")
 
-const VEHICLE_STATE_SIZE: int = 23
+const VEHICLE_STATE_SIZE: int = 25
 ## Below this speed (m/s), the engine's push is worked out as if moving this
 ## fast, so power over speed stays finite; the gears' limit takes over there
 ## anyway.
@@ -210,6 +210,14 @@ var bail_share: float = 0.0
 ## (sim_world.gd).
 var abandoned: bool = false
 var bail_pending: bool = false
+## Its smoke grenades (the True Star's smoke): how many salvos it carries
+## (vehicles.json), how many it has left, whether its smoke button was held
+## last tick (a salvo goes the tick it's pressed), and whether it threw one
+## this tick, for the world to put the screen up after its step.
+var smoke_salvos: int = 0
+var smoke_left: int = 0
+var smoke_held: bool = false
+var smoke_to_throw: bool = false
 
 
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
@@ -221,6 +229,10 @@ func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
 	bail_share = float(data.get("bail_share", 0.0))
 	abandoned = false
 	bail_pending = false
+	smoke_salvos = int(data.get("smoke_salvos", 0))
+	smoke_left = smoke_salvos
+	smoke_held = false
+	smoke_to_throw = false
 	mass = float(data["mass_kg"])
 	power = float(data["engine_kw"]) * 1000.0 * float(data["drivetrain_efficiency"])
 	tractive_share = float(data["tractive_share"])
@@ -428,6 +440,7 @@ func drive(flat: PackedFloat32Array, offset: int, dt: float, world: RefCounted) 
 	controls.clamp_ranges()
 	if has_gun:
 		_work_gun(dt)
+	_work_smoke()
 	var surfaces: Object = _native_ground(world)
 	if surfaces != null:
 		_drive_natively(surfaces, _drive_walker, dt)
@@ -628,6 +641,16 @@ func _work_gun(dt: float) -> void:
 			round_debt = 0.0
 
 
+## Throws a salvo of smoke grenades the tick its smoke button is pressed, if
+## it has one left.
+func _work_smoke() -> void:
+	var pressed: bool = controls.buttons & DriveInput.SMOKE != 0
+	if pressed and not smoke_held and smoke_left > 0:
+		smoke_left -= 1
+		smoke_to_throw = true
+	smoke_held = pressed
+
+
 func _flood() -> void:
 	speed = 0.0
 	structure = 0.0
@@ -638,7 +661,7 @@ func write_state(out: PackedFloat64Array) -> void:
 	super.write_state(out)
 	for value in [speed, up.x, up.y, up.z, ground_x, ground_z, turret, gun_pitch, float(reload_left), round_debt,
 			float(rounds_fired), covered, float(ammo), float(stock_shells), float(stock_rounds),
-			1.0 if abandoned else 0.0, 1.0 if bail_pending else 0.0]:
+			1.0 if abandoned else 0.0, 1.0 if bail_pending else 0.0, float(smoke_left), 1.0 if smoke_held else 0.0]:
 		out.append(value)
 
 
@@ -659,4 +682,6 @@ func read_state(src: PackedFloat64Array, offset: int) -> int:
 	stock_rounds = int(src[offset + 14])
 	abandoned = src[offset + 15] != 0.0
 	bail_pending = src[offset + 16] != 0.0
+	smoke_left = int(src[offset + 17])
+	smoke_held = src[offset + 18] != 0.0
 	return offset + VEHICLE_STATE_SIZE - STATE_SIZE
