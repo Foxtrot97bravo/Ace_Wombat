@@ -67,7 +67,8 @@
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
 ## the enemies its crews see still fighting more than its friends. Until then
-## it attacks, and a unit that's winning never pulls back. Pulling back, it
+## it attacks, and a unit that's winning never pulls back; one told to hold
+## (holds) never does, holding until it breaks. Pulling back, it
 ## turns for home as a broken unit runs, each vehicle keeping the way it stood
 ## off the road, but in order: at pull_back_kmh, its guns still firing at
 ## what follows, and its squads on foot getting on the nearest free seats,
@@ -178,9 +179,11 @@ var _last_engaged: int = 0
 ## moved off, and when last they saw one running from it.
 var _fought: bool = false
 var _last_runner: int = LONG_AGO
-## Pulling back from a lost fight: whether it is, and since when.
+## Pulling back from a lost fight: whether it is, and since when; and
+## whether it's told to hold, never pulling back, holding until it breaks.
 var pulling_back: bool = false
 var _pull_back_from: int = 0
+var holds: bool = false
 ## Pursuing a broken enemy: whether it is, where along the route its line's
 ## foremost vehicle was when it began, and where it last read the ground.
 var pursuing: bool = false
@@ -1160,13 +1163,13 @@ func _run_home() -> void:
 	_turn_for_home()
 
 
-## Whether the fight in front of it is lost: set up against an enemy its own
-## crews saw, its hope down to pull_back_hope, and the enemies they see still
-## fighting more than its friends (hope.gd). One that's winning isn't beaten,
-## however low its hope.
+## Whether it pulls back, the fight in front of it lost: not told to hold,
+## set up against an enemy its own crews saw, its hope down to
+## pull_back_hope, and the enemies they see still fighting more than its
+## friends (hope.gd). One that's winning isn't beaten, however low its hope.
 func _beaten() -> bool:
-	return (bounding or dug_in) and _sighted and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) \
-			and hope.seen_enemies > hope.seen_friends
+	return not holds and (bounding or dug_in) and _sighted \
+			and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) and hope.seen_enemies > hope.seen_friends
 
 
 ## Pulls back from a lost fight: turns for home, in order (see above).
