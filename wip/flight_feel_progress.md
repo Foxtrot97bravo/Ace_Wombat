@@ -80,6 +80,20 @@ Claude tunes until it's right, so the numbers come out of the feel.
       on wing_alpha. Known: AI fights are rough under the speed ratio (a
       Rookie flew straight into a hands-off player head-on), as planned
       until the lock-in retune.
+- [x] Step 3 check, two fly-by-wire fixes (both apply to today's flight too):
+      the G trim became an elevator trim (88697e2): after a hands-off dive
+      with stores on, full stick pulled 9.3 G today and 9.4 to 9.5 G in the
+      test build, because a trim learned as a fraction of the G asked grew
+      with the G; now 8.9 to 9.06 G (wip/feel_dive_trim_probe.gd,
+      wip/feel_pull_probe.gd). And the fly-by-wire's sideslip under the speed
+      ratio (deaedf4): full pedal flew 3.1 deg in the test build where today
+      flies 4.8 deg; now the same (wip/feel_pedal_probe.gd).
+      New identity hashes at the defaults, after the trim change (Hardcore
+      unchanged): light_fighter assists true cb4ddcbe, false d93b176a;
+      heavy_interceptor assists true 87bc7b90, false ca24da80; airfield
+      takeoff fd6e0a23.
+      Short runs on the trim change: Stage 3 all passed; Stage 5's three sim
+      tests passed (its visual test needs Xvfb, rerun); Stages 2, 4, 6 next.
 - [ ] Morning note sent to Kish
 
 ## Open for Kish (do not decide these for him)
