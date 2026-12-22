@@ -179,6 +179,10 @@ static func fight(n: int, holds: bool) -> Dictionary:
 			r.join_cost = tickets - base.tickets - (base.waves_sent - waves_sent_at) * base.wave_cost()
 		if OS.get_environment("TIMELINE") != "" and tick % 480 == 0:
 			print(_timeline(tick, measured, enemies))
+		if OS.get_environment("FINE") != "":
+			var span: PackedStringArray = OS.get_environment("FINE").split(",")
+			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 240 == 0:
+				print(_fine(tick, world, measured, enemies))
 		# What it kept: pulling back, once out of the fight; broken, KEEP_S on.
 		if kept_at < 0 and (r.joined_s >= 0 or (measured.holding_spot and measured.dug_in) or home_sent
 				or (r.broke_s >= 0 and tick >= roundi((r.broke_s + KEEP_S) * SimConstants.TICK_RATE))):
@@ -347,6 +351,42 @@ static func _timeline(tick: int, c: RefCounted, enemies: Array) -> String:
 	return "  %5.0f s: %s hope %.2f, sees %.0f v %.0f, lost %d, saw %d go up, can't win %s, salvos %d; enemies %s" % [
 		tick / 120.0, state, c.hope.hope, c.hope.seen_enemies, c.hope.seen_friends, lost, c.hope.killed, c._cant_win(),
 		salvos, doing]
+
+
+## Each of the measured wave's vehicles: its role, where along its road (as it
+## drives), its speed, whether it waits for a squad, and how many enemy crews
+## see it; its squads: riding, or on foot and how far from the nearest
+## vehicle; and how many smoke columns stand.
+static func _fine(tick: int, world: RefCounted, c: RefCounted, enemies: Array) -> String:
+	var parts: Array = []
+	var waiting: Dictionary = {}
+	for claim in c._claims.values():
+		waiting[claim.x] = true
+	for i in c.vehicles.size():
+		var vehicle: RefCounted = c.vehicles[i]
+		var seen_by: int = 0
+		for e in enemies:
+			for sight in e.sights:
+				for key in sight.contacts:
+					var contact: Dictionary = sight.contacts[key]
+					if contact.in_sight and contact.at.distance_to(vehicle.exposed_centre()) < 3.0:
+						seen_by += 1
+		parts.append("%d%s%s v%.1f%s s%d" % [i, vehicle.id.left(2), "X" if vehicle.wrecked else "", vehicle.speed,
+				" w" if waiting.has(i) else "", seen_by])
+	var squads: Array = []
+	for squad in c.squads:
+		if squad.wrecked:
+			squads.append("X")
+		elif squad.riding >= 0:
+			squads.append("r")
+		else:
+			var near: float = INF
+			for vehicle in c.vehicles:
+				if not vehicle.wrecked:
+					near = minf(near, vehicle.position.distance_to(squad.position))
+			squads.append("f%.0f" % near)
+	return "    %6.2f s %s | %s | squads %s | smoke %d" % [tick / 120.0, "pulling" if c.pulling_back else "broken" if c.broken else "",
+			" ".join(parts), " ".join(squads), world.wind.smoke.columns_at(tick).size() / 8]
 
 
 static func _state(c: RefCounted) -> Dictionary:
