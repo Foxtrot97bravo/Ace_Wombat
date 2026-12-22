@@ -44,6 +44,9 @@ const SHELL_SPREAD_SALT: int = 1 << 29
 
 var tick: int = 0
 var jets: Array = []
+## The flight feel every jet that joins gets (a data/feel file's numbers, see
+## the jet's apply_feel). Empty, the jets fly as their airframes say.
+var flight_feel: Dictionary = {}
 ## Missiles in flight, in the order they were fired.
 var missiles: Array = []
 ## Missile types, in the order jets brought them into the world. A missile's
@@ -119,6 +122,8 @@ func _init() -> void:
 
 
 func add_jet(jet: RefCounted) -> int:
+	if not flight_feel.is_empty():
+		jet.apply_feel(flight_feel)
 	jets.append(jet)
 	_flat_inputs.resize(input_width())
 	_jet_from.resize(jets.size())
