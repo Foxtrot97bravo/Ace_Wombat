@@ -84,7 +84,9 @@
 ## still on foot then follow it on foot, walking along its route, and join
 ## its line again when it next sets up. Digging in, they get off and dig in
 ## at their places in the line. Broken, those riding run home with their
-## vehicles and those on foot run home on foot, back along the route.
+## vehicles and those on foot run home on foot, back along the route. A
+## crew that bails out of one of its vehicles (take_crew) is one of its squads
+## from then on, with no place in the line.
 ##
 ## A column is an input source like a pilot: its drivers' and its squad
 ## leaders' controls are recorded in the tick history.
@@ -213,6 +215,8 @@ var _carrying: Dictionary = {}
 var squad_pairs: Array = []
 ## Each squad's controls this tick, worked out with its vehicles' (control).
 var squad_drives: Array = []
+## The sight numbers its crews' sights came from, for crews that bail out.
+var _sight_numbers: Dictionary = {}
 ## Waiting for its squads to get back on after its fight: the tick it began,
 ## or -1; and the seat each squad on foot makes for, {squad: [vehicle, seat]}.
 var _remount_since: int = -1
@@ -224,6 +228,7 @@ var _claims: Dictionary = {}
 ## from the sight numbers.
 func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictionary = {}, column_side: int = 0) -> void:
 	numbers = data
+	_sight_numbers = sight_numbers
 	route = points
 	vehicles = members
 	side = column_side
@@ -292,6 +297,39 @@ func take_platoon(members: Array, rides: Array, sight_numbers: Dictionary = {}) 
 	for k in range(0, squads.size(), 2):
 		squad_pairs.append({"front": k, "rear": k + 1 if k + 1 < squads.size() else -1, "phase": Phase.FRONT_MOVES,
 			"since": 0, "closing": true, "near": INF, "gained": 0})
+
+
+## Takes in the crew of one of its vehicles that bailed out (a squad of the
+## crew kind the world put beside it, sim_world.gd): one of its squads from
+## now on, with a leader and no place in the line, holding where it is while
+## the wave fights, getting on a free seat when it moves on, and running home
+## if it breaks. Its men see as they did from their vehicle: their reaction,
+## and their level's share of the vehicle's optics, on foot.
+func take_crew(crew: RefCounted) -> void:
+	var i: int = vehicles.find(crew.crew_of)
+	var leader: RefCounted = SquadLeader.new().lead(crew)
+	var sight: RefCounted = Sight.new()
+	if not _sight_numbers.is_empty():
+		sight.configure(crew.id, _sight_numbers)
+	if i >= 0:
+		var was: RefCounted = sights[i]
+		sight.reaction = was.reaction
+		var base: float = float(_sight_numbers.optics.get(vehicles[i].id, 1.0)) if _sight_numbers.has("optics") else 1.0
+		sight.optics *= was.optics / maxf(base, 1e-6)
+		sight.hear_m = was.hear_m
+		sight.strike_m = was.strike_m
+	var crews: int = vehicles.size() + squads.size() + 1
+	sight.phase = (look_offset + ((crews - 1) * Sight.LOOK_TICKS) / crews) % Sight.LOOK_TICKS
+	squads.append(crew)
+	leaders.append(leader)
+	squad_sights.append(sight)
+	squad_gunners.append(null)
+	carriers.append(-1)
+	squad_places.append(null)
+	squad_drives.append(leader.control())
+	var unit: Array = _unit()
+	for each in sights + squad_sights:
+		each.unit = unit
 
 
 ## Everyone in the wave, its vehicles and its squads: its crews know of
