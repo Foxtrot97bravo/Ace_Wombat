@@ -57,14 +57,15 @@ const BOUND_AGREE_M: float = 3.0
 ## Open ground: level, this high above the sea, with a straight road running
 ## north this far behind and ahead of where the wave starts, its vehicles
 ## this far apart; the line's width must come within SPREAD_AGREE_M of its
-## tanks' full spread, and a vehicle this near the road's centre line is on
-## it. The room open ground gives either side, m.
+## tanks' full spread, and a vehicle whose middle is this near the road's
+## centre line (its half width, 5 m, and a metre) is on it. The room open
+## ground gives either side, m.
 const OPEN_GROUND_M: float = 10.0
 const ROAD_BACK_M: float = 6000.0
 const ROAD_AHEAD_M: float = 6000.0
 const MARCH_GAP_M: float = 45.0
 const SPREAD_AGREE_M: float = 2.0
-const ON_ROAD_M: float = 10.0
+const ON_ROAD_M: float = 6.0
 const OPEN_ROOM_M: float = 10000.0
 ## One wreck: the enemy crew watches from this far in front, the wave stands
 ## this long before its tank goes up, and the crew is counted this long after,
@@ -625,12 +626,13 @@ func test_waves_spread_out_near_contact() -> Dictionary:
 	}
 
 
-## One wreck can't hide a wave: a wave set up in its line on level open
-## ground, an enemy tank's crew watching it from WATCH_FROM_M straight ahead
-## of its middle. The tank nearest the middle of its line is wrecked, and once
-## its smoke has thickened the crew still has in sight every vehicle it saw
-## before but at most one. Control: the same wave set up in file on its road,
-## its lead tank wrecked, the smoke hides most of what lies behind it, caught.
+## One wreck can't hide a wave: a wave standing in its line on level open
+## ground, in the open (its cover isn't what's tested here), an enemy tank's
+## crew watching it from WATCH_FROM_M straight ahead of its middle. The tank
+## nearest the middle of its line is wrecked, and once its smoke has
+## thickened the crew still has in sight every vehicle it saw before but at
+## most one. Control: the same wave standing in file on its road, its lead
+## tank wrecked, the smoke hides most of what lies behind it, caught.
 func test_one_wreck_cannot_hide_a_wave() -> Dictionary:
 	var line: Dictionary = _wreck_in(true)
 	var file: Dictionary = _wreck_in(false)
@@ -639,15 +641,15 @@ func test_one_wreck_cannot_hide_a_wave() -> Dictionary:
 	return {
 		"name": "One wreck can't hide a wave",
 		"passed": passed,
-		"detail": "a wave set up in its line on level open ground, an enemy tank's crew %.0f m in front of its middle: the crew had %d of the wave's other vehicles in sight before the tank nearest the middle of the line went up, and %d of them %.0f s after, its smoke at full; control: the same wave set up in file on its road, its lead tank gone up, %d in sight before and %d after, caught" % [
+		"detail": "a wave standing in its line in the open on level ground, an enemy tank's crew %.0f m in front of its middle: the crew had %d of the wave's other vehicles in sight before the tank nearest the middle of the line went up, and %d of them %.0f s after, its smoke at full; control: the same wave standing in file on its road, its lead tank gone up, %d in sight before and %d after, caught" % [
 			WATCH_FROM_M, line.before, line.after, SMOKE_FULL_S, file.before, file.after],
 	}
 
 
-## A wave set up on level open ground facing north, in its line (or in file
-## on its road, MARCH_GAP_M apart), an enemy tank watching it from
-## WATCH_FROM_M in front: after SETTLE_S, the wave's tank nearest the middle
-## of its line (or its lead) is wrecked. Returns {"before": how many of the
+## A wave standing on level open ground facing north, in the places of its
+## line (or in file on its road, MARCH_GAP_M apart), an enemy tank watching
+## it from WATCH_FROM_M in front: after SETTLE_S, the wave's tank nearest the
+## middle of its line (or its lead) is wrecked. Returns {"before": how many of the
 ## wave's other vehicles the enemy crew had in sight on its last look before
 ## the wreck, "after": how many of them it has in sight on its last look
 ## SMOKE_FULL_S after}.
@@ -674,10 +676,6 @@ static func _wreck_in(in_line: bool) -> Dictionary:
 				z = CONVOY_BACK_M + trucks * CONVOY_GAP_M
 				trucks += 1
 		world.add_vehicle(kinds[i], x, z, 0.0, 0)
-	var column: RefCounted = Column.new()
-	column.form(world.vehicles.duplicate(), [[0.0, ROAD_BACK_M], [0.0, 0.0]], numbers)
-	column._world = world
-	column.set_up_in_place()
 	var watcher: int = world.add_vehicle("tank", 0.0, -WATCH_FROM_M, PI, 1)
 	var crew: RefCounted = Sight.new().configure("tank", DataFiles.load_json(SIGHTS_FILE))
 	# The tank to go up: the one nearest the middle of the line, or the lead.
@@ -689,8 +687,6 @@ static func _wreck_in(in_line: bool) -> Dictionary:
 			marked = i
 	var counted: Array = [0, 0]
 	var wreck_tick: int = SETTLE_S * 120
-	var drives: Array = []
-	drives.resize(world.vehicles.size())
 	for t in wreck_tick + SMOKE_FULL_S * 120:
 		if t == wreck_tick:
 			world.vehicles[marked].take_hit(1.0e9)
@@ -702,9 +698,5 @@ static func _wreck_in(in_line: bool) -> Dictionary:
 				if i != marked and crew.contacts.has(key) and crew.contacts[key].in_sight:
 					seen += 1
 			counted[0 if t < wreck_tick else 1] = seen
-		var out: Array = column.control()
-		for i in out.size():
-			drives[i] = out[i]
-		drives[watcher] = DriveInput.new()
-		world.step([], drives)
+		world.step([], [])
 	return {"before": counted[0], "after": counted[1]}
