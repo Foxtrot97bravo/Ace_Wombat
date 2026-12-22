@@ -1,9 +1,10 @@
 {
-	"note": "Ground vehicles that drive (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the box in metres (width, height, length) and its structure, the damage that wrecks it; the mass; the engine's power and the share of it that reaches the tracks or wheels; the most the gears can push, as a share of the weight; the share of the power in reverse; the drag area (drag coefficient times frontal area, m²); how much rolling resistance grows per m/s; how it steers (tracked vehicles pivot on the spot, at most pivot_turn_dps; wheeled ones turn their front wheels at most steer_max_deg, on a wheelbase); and on each surface its rolling resistance and grip. No top speed is set anywhere: each vehicle's comes from its power against rolling, slope and drag. With these, on the level at sea level: the tank does about 72 km/h on a road, 50 on open ground and 30 on sand; the anti-air vehicle 61, 41 and 24; the scout car 117, 84 and 29; the supply truck 101, 60 and 21. A crater a burst left (craters.gd) is a surface of its own, a little harder going than sand (placeholders until Kish decides): through broken ground that long the tank would do about 23 km/h, the anti-air vehicle 19, the scout car 23 and the supply truck 17.",
+	"note": "Ground vehicles that drive (Prototype missions: Front Line). Game numbers, all drafts (the True Star has none yet): the box in metres (width, height, length) and its structure, the damage that wrecks it; where squads of infantry ride it (Front Line piece 12; squads.json), one squad a seat, each seat in its own axes from its base (right, up, back from its middle): a tank carries one squad on its rear deck, as tank riders did, and a supply truck one in its bed; the mass; the engine's power and the share of it that reaches the tracks or wheels; the most the gears can push, as a share of the weight; the share of the power in reverse; the drag area (drag coefficient times frontal area, m²); how much rolling resistance grows per m/s; how it steers (tracked vehicles pivot on the spot, at most pivot_turn_dps; wheeled ones turn their front wheels at most steer_max_deg, on a wheelbase); and on each surface its rolling resistance and grip. No top speed is set anywhere: each vehicle's comes from its power against rolling, slope and drag. With these, on the level at sea level: the tank does about 72 km/h on a road, 50 on open ground and 30 on sand; the anti-air vehicle 61, 41 and 24; the scout car 117, 84 and 29; the supply truck 101, 60 and 21. A crater a burst left (craters.gd) is a surface of its own, a little harder going than sand (placeholders until Kish decides): through broken ground that long the tank would do about 23 km/h, the anti-air vehicle 19, the scout car 23 and the supply truck 17.",
 	"tank": {
 		"name": "Tank",
 		"size_m": [3.7, 2.4, 7.9],
 		"structure": 600,
+		"seats": [[0.0, 2.4, 1.6]],
 		"mass_kg": 58000,
 		"engine_kw": 1100,
 		"drivetrain_efficiency": 0.7,
@@ -71,6 +72,7 @@
 		"name": "Supply truck",
 		"size_m": [2.5, 3.2, 8.0],
 		"structure": 100,
+		"seats": [[0.0, 1.3, 1.5]],
 		"mass_kg": 14000,
 		"engine_kw": 220,
 		"drivetrain_efficiency": 0.75,

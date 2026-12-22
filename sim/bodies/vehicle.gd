@@ -195,8 +195,16 @@ var _turned_at: int = -1
 var _turn_parts_changed: int = -1
 
 
+## Where squads ride it (squad.gd), one squad a seat, each in its own axes
+## from its base (right, up, back); none for a vehicle that carries no one.
+var seats: Array = []
+
+
 func configure(vehicle_id: String, data: Dictionary) -> RefCounted:
 	super.configure(vehicle_id, data)
+	seats = []
+	for seat in data.get("seats", []):
+		seats.append(Vector3(float(seat[0]), float(seat[1]), float(seat[2])))
 	mass = float(data["mass_kg"])
 	power = float(data["engine_kw"]) * 1000.0 * float(data["drivetrain_efficiency"])
 	tractive_share = float(data["tractive_share"])
