@@ -5,7 +5,7 @@
 ## gunners, under two base commands. Runs each fight with the holding wave
 ## deciding for itself and told to hold; prints when it pulled back or broke,
 ## what got home, and what its base's next wave took out.
-## Run: godot --headless --path . --script res://wip/pull_back_probe.gd -- [fights] [first]
+## Run: godot --headless --path . --script res://wip/pull_back_probe.gd -- [fights] [first] [coming waves]
 extends SceneTree
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -26,15 +26,16 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var fights: int = int(args[0]) if args.size() > 0 else 1
 	var first: int = int(args[1]) if args.size() > 1 else 0
+	var coming: int = int(args[2]) if args.size() > 2 else 2
 	for n in range(first, first + fights):
 		for holds in [false, true]:
 			var t0: int = Time.get_ticks_msec()
-			var r: Dictionary = _fight(n, holds)
+			var r: Dictionary = _fight(n, holds, coming)
 			print("fight %d %s (%.0f s real): %s" % [n, "told to hold" if holds else "decides", (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(r)])
 	quit()
 
 
-func _fight(n: int, holds: bool) -> Dictionary:
+func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242 + 7919 * n
 	var off: float = rng.randf_range(350.0, 550.0)
@@ -48,12 +49,14 @@ func _fight(n: int, holds: bool) -> Dictionary:
 	numbers.every_s = 1.0e9
 	numbers.bases = {
 		"holder": {"side": 0, "tickets": 400, "routes": [{"road": "home", "from": "start"}]},
-		"comers": {"side": 1, "tickets": -1, "routes": [{"road": "left", "from": "start"}, {"road": "right", "from": "start"}]}}
+		"comers": {"side": 1, "tickets": -1, "routes": [{"road": "left", "from": "start"}, {"road": "right", "from": "start"},
+			{"road": "middle", "from": "start"}].slice(0, coming)}}
 	var back: float = float(numbers.bunched_m) * (march.wave.size() - 1)
 	var map := {"roads": {
 		"home": {"points": [[0.0, ROAD_BACK_M], [0.0, 0.0]]},
 		"left": {"points": [[-off, -COMING_FROM_M - back], [-off, -COMING_SHORT_M]]},
-		"right": {"points": [[off, -COMING_FROM_M - back], [off, -COMING_SHORT_M]]}}}
+		"right": {"points": [[off, -COMING_FROM_M - back], [off, -COMING_SHORT_M]]},
+		"middle": {"points": [[0.0, -COMING_FROM_M - back], [0.0, -COMING_SHORT_M]]}}}
 	var holder: RefCounted = BaseCommand.new().configure("holder", numbers, map, march, sight_numbers, hope_numbers)
 	var comers: RefCounted = BaseCommand.new().configure("comers", numbers, map, march, sight_numbers, hope_numbers)
 	holder.next_tick = 1 << 50
@@ -128,8 +131,11 @@ func _fight(n: int, holds: bool) -> Dictionary:
 		comers_broke += int(c.broken)
 	r.end_s = snappedf(tick / 120.0, 0.1)
 	r.end = _state(column)
+	var comers_alive: Array = []
+	for c in comers.columns:
+		comers_alive.append(_alive(c))
 	r.comers = {"pulled": comers_pulled, "broke": comers_broke, "least_hope": snappedf(comer_least, 0.01),
-		"alive": [_alive(comers.columns[0]), _alive(comers.columns[1])]}
+		"alive": comers_alive}
 	# What got home, and the next wave its base sends.
 	var home_vehicles: Array = []
 	var home_squads: Array = []
@@ -212,8 +218,9 @@ static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> Stri
 	for i in column.vehicles.size():
 		if not column.vehicles[i].wrecked:
 			lead = minf(lead, column.vehicles[i].position.z)
-	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %d, killed %d, nearest %.0f m, its nearest to the enemy at z %.0f; comers %s" % [
-		tick / 120.0, mine_doing, column.hope.hope, column.hope.seen_enemies, column.hope.seen_friends, lost, killed, nearest, lead, doing]
+	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %.1f, saw %d go up (%d killed), can't win %s, nearest %.0f m, its nearest to the enemy at z %.0f; comers %s" % [
+		tick / 120.0, mine_doing, column.hope.hope, column.hope.seen_enemies, column.hope.seen_friends, column.hope.weight_lost(),
+		column.hope.killed, killed, column._cant_win(), nearest, lead, doing]
 
 
 static func _state(column: RefCounted) -> Dictionary:
