@@ -49,6 +49,17 @@
 ## both, its side's tickets falling only by the second wave's cost, and it
 ## goes on JOINED_ON_M past the spot within JOINED_ON_S. Control: a base
 ## whose waves never join is caught.
+##
+## A beaten wave falls back to the next spot: a wave holds a line on the
+## forward slope of a low ridge (RIDGE_M high, its crest CREST_Z behind the
+## line), its platoon on foot in the line, its road home over the crest. An
+## enemy tank stands ENEMY_AT_M out on the level ground in front. Told to
+## pull back (as if its fight were lost), its crews throw their smoke, it
+## falls back over the crest to the nearest spot out of the enemy's sight,
+## turns back to face it there, sets up and digs in within HOLD_MOST_S, none
+## of it in the enemy crew's sight once its screens are gone. Controls: a
+## wave that finds no spot and goes home, and one whose crews never throw
+## smoke, are both caught.
 extends RefCounted
 
 const SimWorld = preload("res://sim/sim_world.gd")
@@ -61,6 +72,10 @@ const LuckyCrewVehicle = preload("res://tests/controls/lucky_crew_vehicle.gd")
 const ForgetfulBaseCommand = preload("res://tests/controls/forgetful_base_command.gd")
 const ChargingBaseCommand = preload("res://tests/controls/charging_base_command.gd")
 const ApartBaseCommand = preload("res://tests/controls/apart_base_command.gd")
+const HomewardColumn = preload("res://tests/controls/homeward_column.gd")
+const SmokelessColumn = preload("res://tests/controls/smokeless_column.gd")
+const HopeTest = preload("res://tests/front_line_hope_test.gd")
+const Terrain2 = preload("res://sim/world/terrain.gd")
 
 const STAGE: String = "Prototype missions: Front Line"
 const TESTS: Array[String] = [
@@ -68,6 +83,7 @@ const TESTS: Array[String] = [
 	"test_home_rides_out_again",
 	"test_smoke_hides_a_wave",
 	"test_joins_the_next_wave_where_they_meet",
+	"test_falls_back_to_the_next_spot",
 ]
 
 const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
@@ -121,6 +137,20 @@ const JET_AT: Vector3 = Vector3(0.0, 1510.0, -1500.0)
 const JOIN_MOST_S: float = 600.0
 ## How long a wave sent to hold a spot has to set up and dig in there.
 const HOLD_MOST_S: float = 240.0
+## The ridge: how high its crest stands above the level ground, how far behind
+## the holding wave's line, and how long its slopes are, m; the wave's road
+## home, and where the enemy tank stands in front; when the wave is told to
+## pull back, and how long it has to fall back and dig in.
+const RIDGE_M: float = 25.0
+const CREST_Z: float = 150.0
+const SLOPE_M: float = 400.0
+const RIDGE_ROAD_M: float = 1500.0
+const ENEMY_AT_M: float = 2000.0
+const PULL_AT_S: float = 10.0
+const FALL_BACK_MOST_S: float = 300.0
+## A tank facing the enemy at its spot points within this of the way to it,
+## degrees.
+const FACING_DEG: float = 60.0
 const JOINED_ON_M: float = 300.0
 const JOINED_ON_S: float = 300.0
 ## The regrouping scene: the base's road, how long its first wave marches
@@ -224,6 +254,133 @@ func test_joins_the_next_wave_where_they_meet() -> Dictionary:
 			r.spot, "yes" if r.held else "NO", r.held_s, r.joined_s, r.short_m, r.waves, r.took, r.both, r.cost, r.wave_cost,
 			r.went_on, JOINED_ON_S, JOINED_ON_M, apart.waves, "caught" if caught else "NOT caught"],
 	}
+
+
+func test_falls_back_to_the_next_spot() -> Dictionary:
+	var r: Dictionary = _falls_back(Column)
+	var homeward: Dictionary = _falls_back(HomewardColumn)
+	var smokeless: Dictionary = _falls_back(SmokelessColumn)
+	var ok: bool = r.smoked == r.armoured and r.spot_z > CREST_Z and r.spot_hidden and r.held and r.dug_in \
+			and r.seen == 0 and r.facing == r.tanks and r.lost == 0
+	var caught_homeward: bool = not homeward.held
+	var caught_smokeless: bool = smokeless.smoked == 0
+	return {
+		"name": "A beaten wave falls back to the next spot",
+		"passed": ok and caught_homeward and caught_smokeless,
+		"detail": ("a wave on the forward slope of a %.0f m ridge, told to pull back with an enemy tank %.0f m out: %d of its %d armoured vehicles threw their smoke; it fell back to a spot %.0f m behind its line (the crest %.0f m behind), hidden from the enemy's eyes %s, set up and dug in there %s %.0f s after it was told, %d of its %d tanks facing the enemy (within %.0f degrees), %d of it in the enemy crew's sight at the end and %d lost; "
+				+ "controls: a wave that finds no spot held one %s (it went home), and one whose crews never throw smoke threw %d, %s") % [
+			RIDGE_M, ENEMY_AT_M, r.smoked, r.armoured, r.spot_z, CREST_Z, "yes" if r.spot_hidden else "NO",
+			"yes" if r.held and r.dug_in else "NO", r.held_s, r.facing, r.tanks, FACING_DEG, r.seen, r.lost,
+			"NO" if not homeward.held else "yes", smokeless.smoked,
+			"both caught" if caught_homeward and caught_smokeless else "NOT both caught"],
+	}
+
+
+## The falling-back scene, the wave led by `script`: how many of its armoured
+## vehicles threw smoke, of how many; where its spot was (m behind its line)
+## and whether the enemy's eyes see a vehicle's top there; whether it holds
+## the spot and dug in, and how long after it was told; how many of its tanks
+## face the enemy, of how many; how many of it the enemy crew had in sight at
+## the end; and how many it lost.
+static func _falls_back(script: GDScript) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain2.new()
+	_ridge(world.terrain)
+	world.structures.configure({})
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var sight_numbers: Dictionary = DataFiles.load_json(SIGHTS_FILE)
+	var held: Array = HopeTest._held_places(march)
+	var unit: RefCounted = HopeTest._unit(world, march, sight_numbers, [[0.0, RIDGE_ROAD_M], [0.0, 0.0]], RIDGE_ROAD_M,
+			held[1], 0, HopeTest.Role.HOLDS, script, held[0])
+	var column: RefCounted = unit.column
+	# Its platoon on foot in the line, each squad between its pair's tanks.
+	var tanks: Array = []
+	for i in march.wave.size():
+		if march.wave[i] == "tank":
+			tanks.append(i)
+	var bodies: Array = []
+	var rides: Array = []
+	var squad_at: Array = []
+	for k in march.platoon.size():
+		var a: int = tanks[(2 * k) % tanks.size()]
+		var b: int = tanks[(2 * k + 1) % tanks.size()]
+		var q: int = world.add_squad(String(march.platoon[k].kind), 0.5 * (float(held[0][a]) + float(held[0][b])),
+				maxf(float(held[1][a]), float(held[1][b])), 0.0, 0)
+		squad_at.append(q)
+		bodies.append(world.squads[q])
+		rides.append(int(march.platoon[k].rides))
+	column.take_platoon(bodies, rides, sight_numbers)
+	column.set_up_in_place()
+	column.give_hope(DataFiles.load_json(HOPE_FILE), 11)
+	var enemy: int = world.add_vehicle("tank", 0.0, -ENEMY_AT_M, PI, 1)
+	var enemy_sight: RefCounted = Sight.new().configure("tank", sight_numbers)
+	var r: Dictionary = {"smoked": 0, "armoured": 0, "spot_z": -INF, "spot_hidden": false, "held": false, "dug_in": false,
+		"held_s": -1.0, "facing": 0, "tanks": 0, "seen": 0, "lost": 0}
+	var salvos: Dictionary = {}
+	var drives: Array = []
+	drives.resize(world.vehicles.size())
+	var squad_drives: Array = []
+	var pull_tick: int = roundi(PULL_AT_S * 120.0)
+	var end_tick: int = pull_tick + roundi(FALL_BACK_MOST_S * 120.0)
+	var tick: int = 0
+	while tick < end_tick:
+		column.look(world)
+		if tick == pull_tick:
+			for vehicle in column.vehicles:
+				salvos[vehicle] = vehicle.smoke_left
+			column._pull_back()
+			if column.fall_back_to > -INF:
+				r.spot_z = RIDGE_ROAD_M - column.fall_back_to
+				var p: Vector2 = column._route_point(column.fall_back_to, 0.0)
+				var top := Vector3(p.x, world.terrain.height_at(p.x, p.y) + float(march.fall_back_top_m), p.y)
+				r.spot_hidden = world.terrain.first_hit(Sight.eyes_of(world.vehicles[enemy]), top) >= 0.0
+		var out: Array = column.control()
+		for i in out.size():
+			drives[unit.indices[i]] = out[i]
+		squad_drives.resize(world.squads.size())
+		for k in squad_at.size():
+			squad_drives[squad_at[k]] = column.squad_drives[k]
+		world.step([], drives, squad_drives)
+		enemy_sight.look(world, world.vehicles[enemy], 1)
+		tick += 1
+		if r.held_s < 0.0 and column.holding_spot and column.dug_in:
+			r.held_s = (tick - pull_tick) / 120.0
+	r.held = column.holding_spot
+	r.dug_in = column.dug_in
+	for i in column.vehicles.size():
+		var vehicle: RefCounted = column.vehicles[i]
+		if vehicle.wrecked:
+			r.lost += 1
+			continue
+		if vehicle.smoke_salvos > 0:
+			r.armoured += 1
+			r.smoked += int(vehicle.smoke_left < salvos.get(vehicle, 0))
+		if vehicle.id == "tank":
+			r.tanks += 1
+			r.facing += int(absf(rad_to_deg(wrapf(vehicle.heading, -PI, PI))) <= FACING_DEG)
+		if enemy_sight.contacts.has(Sight.vehicle_key(unit.indices[i])) and enemy_sight.contacts[Sight.vehicle_key(unit.indices[i])].in_sight:
+			r.seen += 1
+	return r
+
+
+## A low ridge running east and west on level ground GROUND_M above the sea:
+## its crest RIDGE_M higher, CREST_Z behind the holding wave's line (z 0),
+## each slope SLOPE_M long.
+static func _ridge(terrain: RefCounted) -> void:
+	terrain.cell_size = 10.0
+	terrain.cells_x = 1
+	terrain.cells_z = 900
+	terrain.origin_x = 0.0
+	terrain.origin_z = -6000.0
+	var heights := PackedFloat32Array()
+	for j in terrain.cells_z + 1:
+		var z: float = terrain.origin_z + j * terrain.cell_size
+		var u: float = (z - CREST_Z) / SLOPE_M
+		var h: float = GROUND_M + (RIDGE_M * 0.5 * (1.0 + cos(PI * u)) if absf(u) < 1.0 else 0.0)
+		heights.append(h)
+		heights.append(h)
+	terrain.heights = heights
+	terrain._setup()
 
 
 ## The joining scene under a base command of `script`: where the first wave
