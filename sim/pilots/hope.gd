@@ -85,6 +85,9 @@ var _seen_go_up: Dictionary = {}
 var _now: int = 0
 ## Whether its unit is pulling back in order (column.gd).
 var pulling_back: bool = false
+## The tick fire last landed where its crews heard it (column.gd throws smoke
+## when it comes under fire setting up).
+var last_fire_at: int = LONG_AGO
 ## The enemies its crews saw fire on it: contact key -> the tick their fire
 ## last landed on it; and where those in sight that did so within fired_s
 ## stood, as of its last update.
@@ -175,6 +178,8 @@ func update(tick: int, members: Array, sights: Array, looked: bool) -> bool:
 	_count_shots(tick, members)
 	_count_gone_up(sights)
 	var landed: Dictionary = _take_heard(members, sights)
+	if not landed.is_empty():
+		last_fire_at = tick
 	var seen: Dictionary = {}
 	if looked or not landed.is_empty():
 		seen = _enemies_in_sight(members, sights)
