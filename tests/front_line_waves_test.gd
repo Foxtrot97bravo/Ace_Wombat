@@ -82,7 +82,10 @@ const CHASING_M_S: float = 8.0
 ## marching order, bunched at the road's start and facing along it, on its
 ## side; the first two waves came as rookies, the third as veterans and the
 ## fourth as aces, each crew spotting and seeing as its level says, every gun
-## manned and every wave with its hope. Control: a base whose troops
+## manned and every wave with its hope. Every wave brought its platoon, each
+## squad of the kind the march gives it riding the vehicle it gives it, its
+## men spotting and seeing as their level says, every anti-tank weapon manned
+## (a wave knocked out loses its squads too). Control: a base whose troops
 ## never get better is caught.
 func test_bases_send_waves() -> Dictionary:
 	var held: Dictionary = _send(BaseCommand, false)
@@ -93,10 +96,10 @@ func test_bases_send_waves() -> Dictionary:
 		"name": "Bases send waves",
 		"passed": held.ok and held.per_road == [most, most, most, most] and r.ok and r.per_road == [4, 4, 4, 4]
 				and not flat.ok and flat.wrong_levels > 0,
-		"detail": "with nothing lost, each base sent %s waves down each road (at most %d on a road), %d out of place; with roads cleared by knockouts, %s, %d waves in %d minutes, %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, levels by wave %s, %d with the wrong level, %d crews spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
+		"detail": "with nothing lost, each base sent %s waves down each road (at most %d on a road), %d out of place; with roads cleared by knockouts, %s, %d waves in %d minutes, %d out of place (worst lead %.2f m from its spot, a vehicle %.2f m off its road's centre and %.2f° off its way), %d in the wrong order or side, %d unmanned or without hope, %d squads not riding as the march gives them, levels by wave %s, %d with the wrong level, %d crews or squads spotting or seeing other than their level says; control: a base whose troops never get better sent %d with the wrong level, caught" % [
 			held.per_road, most, held.misplaced, r.per_road, r.waves, WAR_MINUTES, r.misplaced, r.worst_lead,
-			r.worst_off, r.worst_facing, r.misordered, r.unmanned, r.levels, r.wrong_levels, r.wrong_crews,
-			flat.wrong_levels],
+			r.worst_off, r.worst_facing, r.misordered, r.unmanned, r.unplatooned, r.levels, r.wrong_levels,
+			r.wrong_crews, flat.wrong_levels],
 	}
 
 
@@ -127,6 +130,8 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 						if seen == nth:
 							for vehicle in base.columns[c].vehicles:
 								vehicle.take_hit(1.0e9)
+							for squad in base.columns[c].squads:
+								squad.lose(float(squad.men))
 						seen += 1
 		for base in bases:
 			base.update(world)
@@ -137,7 +142,8 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 		due.append(t)
 		t += every
 	var r: Dictionary = {"waves": 0, "per_road": [], "misplaced": 0, "worst_lead": 0.0, "worst_off": 0.0,
-		"worst_facing": 0.0, "misordered": 0, "unmanned": 0, "levels": [], "wrong_levels": 0, "wrong_crews": 0}
+		"worst_facing": 0.0, "misordered": 0, "unmanned": 0, "levels": [], "wrong_levels": 0, "wrong_crews": 0,
+		"unplatooned": 0}
 	var b: int = 0
 	for name in ["airbase", "carrier"]:
 		var base: RefCounted = bases[b]
@@ -191,6 +197,23 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 					r.unmanned += 1
 			if column.hope == null:
 				r.unmanned += 1
+			# Its platoon, riding as the march gives it.
+			var platoon: Array = march.get("platoon", [])
+			if column.squads.size() != platoon.size():
+				r.unplatooned += 1
+			for k in mini(column.squads.size(), platoon.size()):
+				var squad: RefCounted = column.squads[k]
+				var rides: RefCounted = column.vehicles[int(platoon[k].rides)]
+				if squad.id != String(platoon[k].kind) or squad.riding < 0 or world.vehicles[squad.riding] != rides \
+						or world.squad_sides[base.squad_indices[c][k]] != int(orders.side):
+					r.unplatooned += 1
+				var crew: Dictionary = waves.levels[base.level_of[c]]
+				var eyes: RefCounted = column.squad_sights[k]
+				if not is_equal_approx(eyes.reaction, float(crew.reaction_s)) \
+						or not is_equal_approx(eyes.optics, float(sights.optics.get(squad.id, 1.0)) * float(crew.optics)):
+					r.wrong_crews += 1
+				if (column.squad_gunners[k] != null) != squad.has_gun:
+					r.unmanned += 1
 			if misplaced:
 				r.misplaced += 1
 			if not ordered:
@@ -198,7 +221,8 @@ static func _send(script: GDScript, knockouts: bool) -> Dictionary:
 		r.levels.append(levels)
 		r.per_road.append_array(nth_on_road)
 		b += 1
-	r["ok"] = r.misplaced == 0 and r.misordered == 0 and r.unmanned == 0 and r.wrong_levels == 0 and r.wrong_crews == 0
+	r["ok"] = r.misplaced == 0 and r.misordered == 0 and r.unmanned == 0 and r.wrong_levels == 0 and r.wrong_crews == 0 \
+			and r.unplatooned == 0
 	return r
 
 
