@@ -19,14 +19,15 @@ const DataFiles = preload("res://sim/data_files.gd")
 const Turbulence = preload("res://sim/air/turbulence.gd")
 const StormCell = preload("res://sim/air/storm_cell.gd")
 const CloudBank = preload("res://sim/air/cloud_bank.gd")
+const CloudPuff = preload("res://sim/air/cloud_puff.gd")
 const Smoke = preload("res://sim/air/smoke.gd")
 
 ## The kinds of weather and their numbers.
 const TYPES_FILE: String = "res://data/weather/weather_types.json"
-const KINDS: Dictionary = {"storm_cell": StormCell, "cloud_bank": CloudBank}
+const KINDS: Dictionary = {"storm_cell": StormCell, "cloud_bank": CloudBank, "cloud_puff": CloudPuff}
 
-## Storm cells, cloud banks: anything with air_at, roughness_at, inside_cloud
-## and optical_depth.
+## Storm cells, cloud banks, cloud puffs: anything with air_at, roughness_at,
+## inside_cloud and optical_depth.
 var features: Array = []
 ## How far you can see in clear air, m.
 var clear_visibility: float = 40000.0
