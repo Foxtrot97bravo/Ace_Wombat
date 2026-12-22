@@ -80,7 +80,8 @@
 ## what follows, and its squads on foot getting on the nearest free seats,
 ## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
 ## with none runs back on foot; still on its way as its screen thins
-## (smoke_again_s), it throws its next salvo. It makes for the nearest spot out of sight of
+## (smoke_again_s after its last salvo, the one it threw setting up
+## included), it throws its next salvo. It makes for the nearest spot out of sight of
 ## every enemy its crews have seen (_fall_back_spot), drives fall_back_past_m
 ## beyond it, then turns back to face the enemy, sets its line up at the spot
 ## and digs in there, holding it (holding_spot) until its side's next wave
@@ -495,8 +496,8 @@ func look(world: RefCounted) -> void:
 		_pull_back()
 	if not broken and pulling_back and fall_back_to > -INF and _at_spot():
 		_hold_spot()
-	# Still falling back as its screen thins, it throws its next salvo.
-	if not broken and pulling_back and fall_back_to > -INF \
+	# Still pulling back as its screen thins, it throws its next salvo.
+	if not broken and pulling_back \
 			and ticks - _smoke_at >= roundi(float(numbers.get("smoke_again_s", INF)) * SimConstants.TICK_RATE):
 		_smoke_at = ticks
 	# Coming under fire setting up, it throws its smoke to get hull-down
@@ -1293,9 +1294,10 @@ func _cant_win() -> bool:
 	return hope.seen_enemies - can_lose * trade > hope.seen_friends - can_lose
 
 
-## Pulls back from a lost fight: throws its smoke and turns back down its
-## road, in order (see above), for the nearest spot out of the enemy's sight,
-## or home if there's none.
+## Pulls back from a lost fight: throws its smoke (unless the screen it threw
+## last, within smoke_again_s, is still up: its next salvo goes as that one
+## thins) and turns back down its road, in order (see above), for the
+## nearest spot out of the enemy's sight, or home if there's none.
 func _pull_back() -> void:
 	pulling_back = true
 	hope.pulling_back = true
@@ -1304,7 +1306,8 @@ func _pull_back() -> void:
 	holding_spot = false
 	_pull_back_from = ticks
 	_remount_since = -1
-	_smoke_at = ticks
+	if _smoke_at < 0 or ticks - _smoke_at >= roundi(float(numbers.get("smoke_again_s", 0.0)) * SimConstants.TICK_RATE):
+		_smoke_at = ticks
 	fall_back_to = _fall_back_spot()
 	_turn_for_home()
 
