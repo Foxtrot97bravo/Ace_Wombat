@@ -1,0 +1,220 @@
+## Prototype missions, Front Line piece 13: bail-outs, pulling back and
+## regrouping (sim/bodies/vehicle.gd, sim/sim_world.gd, sim/pilots/column.gd,
+## hope.gd and base_command.gd; the True Star's Bail-outs, Pulling back and
+## Regrouping).
+##
+## Crews bail out: on level ground, a tank worn down by three hits, one hit
+## once hard enough to wreck it outright, one carrying a rifle squad worn
+## down by one hit, and a supply truck worn down by two. Each worn-down one
+## is abandoned once its hit takes it down to its bail line (bail_share of
+## its strength, vehicles.json), counted as lost and out of the fight, and
+## doesn't burn; its crew (a tank's 4, a truck's 2) gets out beside it on
+## its left. The one-hit wreck burns, and nobody gets out of it. The riders
+## of the abandoned tank get off unhurt. Re-driven from a snapshot taken
+## before the hits, and rewound to between them, the world matches to the
+## bit. Then a crew that bails out of a marching wave's tank joins that wave
+## as the bases take crews in (base_command.gd) and goes on with it on foot.
+## Controls: vehicles whose crews never get out, a tank whose crew gets out
+## of a one-hit wreck, and a wave that leaves its crew where it got out are
+## each caught.
+extends RefCounted
+
+const SimWorld = preload("res://sim/sim_world.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
+const DataFiles = preload("res://sim/data_files.gd")
+const Vehicle = preload("res://sim/bodies/vehicle.gd")
+const Column = preload("res://sim/pilots/column.gd")
+const BaseCommand = preload("res://sim/pilots/base_command.gd")
+const LuckyCrewVehicle = preload("res://tests/controls/lucky_crew_vehicle.gd")
+
+const STAGE: String = "Prototype missions: Front Line"
+const TESTS: Array[String] = [
+	"test_crews_bail_out",
+]
+
+const VEHICLES_FILE: String = "res://data/ground/vehicles.json"
+const COLUMNS_FILE: String = "res://data/ground/columns.json"
+const SIGHTS_FILE: String = "res://data/ground/sights.json"
+const HOPE_FILE: String = "res://data/ground/hope.json"
+const GROUND_M: float = 10.0
+## The bail-out scene: what stands where, and the hits each takes by tick
+## (a share of its strength).
+const KINDS: Array = ["tank", "tank", "tank", "supply_truck"]
+const WORN: int = 0
+const BIG: int = 1
+const RIDDEN: int = 2
+const TRUCK: int = 3
+const APART_M: float = 200.0
+const HITS: Dictionary = {60: [[WORN, 0.33], [BIG, 1.2], [RIDDEN, 0.75], [TRUCK, 0.5]],
+	120: [[WORN, 0.33], [TRUCK, 0.3]], 180: [[WORN, 0.17]]}
+const BAIL_TICKS: int = 600
+## The tick the world is rewound to: between the hits.
+const REWIND_TICK: int = 150
+## A crew out beside its vehicle stands within this of where the world puts
+## it, m.
+const BESIDE_M: float = 0.5
+## The marching wave: its kinds, its road, when its middle tank is worn
+## down, and how long it marches on after.
+const MARCH_KINDS: Array = ["tank", "tank", "tank", "supply_truck"]
+const MARCH_ROAD_M: float = 4000.0
+const MARCH_HIT_S: float = 10.0
+const MARCH_ON_S: float = 60.0
+## A crew that goes on with its wave walks at least this far along its road
+## in MARCH_ON_S, m (at walking pace it goes about 80 m).
+const WENT_ON_M: float = 40.0
+
+
+func test_crews_bail_out() -> Dictionary:
+	var r: Dictionary = _bail_outs(Vehicle, false)
+	var never: Dictionary = _bail_outs(Vehicle, true)
+	var lucky: Dictionary = _bail_outs(LuckyCrewVehicle, false)
+	var joins: Dictionary = _crew_joins(true)
+	var left: Dictionary = _crew_joins(false)
+	var ok: bool = r.abandoned == [true, false, true, true] and r.wrecked == [true, true, true, true] \
+			and r.crews == [4, 0, 4, 2] and r.beside_worst <= BESIDE_M and r.riders_off and r.riders_men == r.riders_full \
+			and r.burning == 1 and r.replayed and r.rewound \
+			and joins.joined and joins.went >= WENT_ON_M
+	var caught_never: bool = never.crews == [0, 0, 0, 0]
+	var caught_lucky: bool = lucky.crews[BIG] > 0
+	var caught_left: bool = left.went < WENT_ON_M
+	return {
+		"name": "Crews bail out",
+		"passed": ok and caught_never and caught_lucky and caught_left,
+		"detail": ("a tank worn down by three hits, one wrecked by one, one carrying a rifle squad worn down by one and a supply truck worn down by two: abandoned %s, counted as lost %s, crews out %s (a tank's 4, a truck's 2), every crew within %.2f m of its place on its vehicle's left; the riders got off %s with %d of their %d men; %d burning (the one-hit wreck, not the abandoned ones); "
+				+ "re-driven from a snapshot the state matched %s, rewound to %.2f s and re-driven %s; a crew that bailed out of a marching wave's tank joined it %s and went on with it %.0f m on foot in %.0f s (at least %.0f); "
+				+ "controls: crews that never get out had %s out, a crew out of a one-hit wreck %d men out, and a wave that leaves its crew where it got out took it %.0f m, %s") % [
+			r.abandoned, r.wrecked, r.crews, r.beside_worst, "yes" if r.riders_off else "NO", r.riders_men, r.riders_full,
+			r.burning, "to the bit" if r.replayed else "NOT", REWIND_TICK / 120.0, "to the bit" if r.rewound else "NOT",
+			"yes" if joins.joined else "NO", joins.went, MARCH_ON_S, WENT_ON_M,
+			never.crews, lucky.crews[BIG], left.went,
+			"all caught" if caught_never and caught_lucky and caught_left else "NOT all caught"],
+	}
+
+
+## The bail-out scene, its vehicles of `vehicle_script` (the one-hit tank's
+## only, for a control), their crews never getting out if `never`: what was
+## abandoned and wrecked, how many got out of each, how far the worst crew
+## stood from its place, whether the riders got off and with how many men,
+## how many wrecks burn, and whether a replay and a rewind matched.
+static func _bail_outs(vehicle_script: GDScript, never: bool) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(GROUND_M)
+	world.structures.configure({})
+	var data: Dictionary = DataFiles.load_json(VEHICLES_FILE)
+	for i in KINDS.size():
+		var k: int = world.add_vehicle(KINDS[i], APART_M * i, 0.0, 0.0, 0)
+		if i == BIG and vehicle_script != Vehicle:
+			var original: RefCounted = world.vehicles[k]
+			var control: RefCounted = vehicle_script.new().configure(KINDS[i], data[KINDS[i]])
+			control.place(world, APART_M * i, 0.0, 0.0)
+			if original.has_gun:
+				control.arm(original.gun, original.shell_type if original.fires_shells else original.gun_type)
+			control.cover_numbers = original.cover_numbers
+			control.stock_shells = original.stock_shells
+			control.stock_rounds = original.stock_rounds
+			world.vehicles[k] = control
+		if never:
+			world.vehicles[k].bail_share = 0.0
+	var riders: int = world.add_squad("rifle_squad", APART_M * RIDDEN, 0.0, 0.0, 0)
+	world.squad_ride(riders, RIDDEN, world.vehicles[RIDDEN].seats[0])
+	var full: int = world.squads[riders].men
+	# Where each crew should stand: beside its vehicle on its left, as the
+	# vehicle stood when its crew got out (they stand still, no one drives).
+	var places: Array = []
+	for i in KINDS.size():
+		var v: RefCounted = world.vehicles[i]
+		var right := Vector3(cos(v.heading), 0.0, sin(v.heading))
+		places.append(v.position - right * (v.half.x + 2.0))
+	var start: PackedFloat64Array = world.snapshot()
+	var record: Array = []
+	var middle: PackedFloat64Array
+	for t in BAIL_TICKS:
+		_hit(world, t)
+		if t == REWIND_TICK:
+			middle = world.snapshot()
+		record.append(world.step([], [], []))
+	var end: PackedFloat64Array = world.snapshot()
+	var r: Dictionary = {"abandoned": [], "wrecked": [], "crews": [], "beside_worst": 0.0, "riders_full": full,
+		"riders_men": world.squads[riders].men, "riders_off": world.squads[riders].riding < 0,
+		"burning": world.wind.smoke.count()}
+	for i in KINDS.size():
+		var v: RefCounted = world.vehicles[i]
+		r.abandoned.append(v.abandoned)
+		r.wrecked.append(v.wrecked)
+		var men: int = 0
+		for squad in world.squads:
+			if squad.crew_of == v:
+				men += squad.men
+				var off := Vector2(squad.position.x - places[i].x, squad.position.z - places[i].z)
+				r.beside_worst = maxf(r.beside_worst, off.length())
+		r.crews.append(men)
+	# Re-driven from the start, and rewound to between the hits.
+	world.restore(start)
+	for t in BAIL_TICKS:
+		_hit(world, t)
+		world.step_flat(record[t])
+	r.replayed = world.snapshot() == end
+	world.restore(middle)
+	for t in range(REWIND_TICK, BAIL_TICKS):
+		if t != REWIND_TICK:
+			_hit(world, t)
+		world.step_flat(record[t])
+	r.rewound = world.snapshot() == end
+	return r
+
+
+static func _hit(world: RefCounted, t: int) -> void:
+	for hit in HITS.get(t, []):
+		var v: RefCounted = world.vehicles[hit[0]]
+		v.take_hit(float(hit[1]) * v.strength)
+
+
+## A wave of MARCH_KINDS marching up a straight road on level ground, its
+## middle tank worn down to its bail line MARCH_HIT_S in, its crew taken in
+## as the bases do if `take`: whether it joined the wave, and how far it
+## went along the road on foot in MARCH_ON_S after.
+static func _crew_joins(take: bool) -> Dictionary:
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(GROUND_M)
+	world.structures.configure({})
+	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
+	var members: Array = []
+	for i in MARCH_KINDS.size():
+		var k: int = world.add_vehicle(MARCH_KINDS[i], 0.0, 30.0 * i, 0.0, 0)
+		members.append(world.vehicles[k])
+	var column: RefCounted = Column.new()
+	column.form(members, [[0.0, 100.0], [0.0, -MARCH_ROAD_M]], march, DataFiles.load_json(SIGHTS_FILE), 0)
+	column.give_hope(DataFiles.load_json(HOPE_FILE), 7)
+	var columns: Array = [column]
+	var squad_at: Array = [[]]
+	var seen: int = 0
+	var drives: Array = []
+	var squad_drives: Array = []
+	var crew: RefCounted = null
+	var from: Vector3
+	var hit_tick: int = roundi(MARCH_HIT_S * 120.0)
+	for t in roundi((MARCH_HIT_S + MARCH_ON_S) * 120.0):
+		if t == hit_tick:
+			members[1].take_hit((1.0 - 0.5 * members[1].bail_share) * members[1].strength)
+		if take:
+			seen = BaseCommand.take_crews(world, columns, squad_at, seen)
+		column.look(world)
+		drives.resize(world.vehicles.size())
+		var out: Array = column.control()
+		for i in out.size():
+			drives[i] = out[i]
+		squad_drives.resize(world.squads.size())
+		for k in squad_at[0].size():
+			squad_drives[squad_at[0][k]] = column.squad_drives[k]
+		world.step([], drives, squad_drives)
+		if crew == null:
+			for squad in world.squads:
+				if squad.crew_of == members[1]:
+					crew = squad
+					from = squad.position
+	var went: float = 0.0
+	if crew != null:
+		went = from.z - crew.position.z
+	return {"joined": crew != null and column.squads.has(crew), "went": went}
