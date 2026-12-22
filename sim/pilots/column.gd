@@ -64,6 +64,17 @@
 ## Its wrecks stay where they are, and it stops fighting: fighting() is false,
 ## and whoever lays its guns leaves them be.
 ##
+## Before that, it decides for itself to pull back once the fight in front of
+## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
+## the enemies its crews see still fighting more than its friends. Until then
+## it attacks, and a unit that's winning never pulls back. Pulling back, it
+## turns for home as a broken unit runs, each vehicle keeping the way it stood
+## off the road, but in order: at pull_back_kmh, its guns still firing at
+## what follows, and its squads on foot getting on the nearest free seats,
+## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
+## with none runs home on foot. Its hope still counts, and if it goes it
+## breaks and runs.
+##
 ## Its infantry (take_platoon; Front Line piece 12): squads riding its tanks
 ## and trucks, each with a leader (squad_leader.gd), its men's own sight and,
 ## with an anti-tank weapon, a gunner. On the march they ride. Once the wave
@@ -167,6 +178,9 @@ var _last_engaged: int = 0
 ## moved off, and when last they saw one running from it.
 var _fought: bool = false
 var _last_runner: int = LONG_AGO
+## Pulling back from a lost fight: whether it is, and since when.
+var pulling_back: bool = false
+var _pull_back_from: int = 0
 ## Pursuing a broken enemy: whether it is, where along the route its line's
 ## foremost vehicle was when it began, and where it last read the ground.
 var pursuing: bool = false
@@ -423,6 +437,8 @@ func look(world: RefCounted) -> void:
 	var stock: bool = (ticks + look_offset) % Sight.LOOK_TICKS == 0
 	if hope != null and not broken and hope.update(ticks, _unit(), sights + squad_sights, stock):
 		_run_home()
+	elif hope != null and not broken and not pulling_back and _beaten():
+		_pull_back()
 
 
 ## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
@@ -458,7 +474,7 @@ func control() -> Array:
 			var v: int = vehicles.find(squad.carrier)
 			if v >= 0:
 				_carrying[v] = true
-	var drives: Array = _run() if broken else _march()
+	var drives: Array = _run() if broken or pulling_back else _march()
 	_lay_guns(drives)
 	_take_cover(drives)
 	_lead_squads()
@@ -1141,6 +1157,31 @@ func _foremost_in_line() -> float:
 ## level the one earlier in marching order.
 func _run_home() -> void:
 	broken = true
+	_turn_for_home()
+
+
+## Whether the fight in front of it is lost: set up against an enemy its own
+## crews saw, its hope down to pull_back_hope, and the enemies they see still
+## fighting more than its friends (hope.gd). One that's winning isn't beaten,
+## however low its hope.
+func _beaten() -> bool:
+	return (bounding or dug_in) and _sighted and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) \
+			and hope.seen_enemies > hope.seen_friends
+
+
+## Pulls back from a lost fight: turns for home, in order (see above).
+func _pull_back() -> void:
+	pulling_back = true
+	pursuing = false
+	dug_in = false
+	_pull_back_from = ticks
+	_remount_since = -1
+	_turn_for_home()
+
+
+## Every living vehicle's driver turns for home, back along the route, scouts
+## back off the verge, the bounding over; see _run_home.
+func _turn_for_home() -> void:
 	bounding = false
 	var home: Array = route.duplicate()
 	home.reverse()
@@ -1173,15 +1214,25 @@ func _off_road(i: int) -> float:
 ## if that's nearer, behind the runner nearest ahead of it in the run's order
 ## on the same lane.
 func _run() -> Array:
-	var speed: float = float(hope.numbers.run_kmh) / 3.6
+	var ordered: bool = pulling_back and not broken
+	var speed: float = float(numbers.pull_back_kmh if ordered else hope.numbers.run_kmh) / 3.6
 	var gap: float = float(hope.numbers.run_gap_m)
 	var look: float = float(numbers.room_look_m)
+	# Pulling back, its squads on foot make for the nearest free seats, and
+	# each vehicle one makes for waits for it, for a while.
+	_claims = {}
+	if ordered and ticks - _pull_back_from < roundi(float(numbers.get("pickup_most_s", 0.0)) * SimConstants.TICK_RATE):
+		_claim_seats()
+	var waiting: Dictionary = {}
+	for claim in _claims.values():
+		waiting[claim.x] = true
 	for n in _run_order.size():
 		var i: int = _run_order[n]
 		if vehicles[i].wrecked:
 			continue
 		var driver: RefCounted = drivers[i]
 		driver.speed = speed
+		driver.stop_at = driver.along + vehicles[i].half.z if waiting.has(i) else INF
 		driver.leader = null
 		driver.leader_driver = null
 		var curve: float = driver.bend(driver.along, driver.along + look)
@@ -1472,6 +1523,8 @@ func _lead_squads() -> void:
 			leader.stay()
 		elif broken:
 			_squad_runs_home(k)
+		elif pulling_back:
+			_squad_pulls_back(k)
 		elif dug_in:
 			_squad_digs_in(k)
 		elif _remount_since >= 0:
@@ -1582,6 +1635,15 @@ func _squad_digs_in(k: int) -> void:
 func _squad_follows(k: int) -> void:
 	var p: Vector2 = _route_point(_squad_along(k) + SQUAD_LOOK_M, 0.0)
 	leaders[k].go_to(p.x, p.y, false)
+
+
+## Pulling back: riding, it goes with its vehicle; on foot, it runs to the
+## seat it makes for and gets on, or with none, runs home on foot.
+func _squad_pulls_back(k: int) -> void:
+	if squads[k].riding < 0 and _claims.has(k):
+		_squad_remounts(k)
+	else:
+		_squad_runs_home(k)
 
 
 ## Broken: riding, it runs home with its vehicle; on foot, it runs home back
