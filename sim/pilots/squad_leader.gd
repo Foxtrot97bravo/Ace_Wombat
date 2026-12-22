@@ -22,6 +22,9 @@ const EASE_M: float = 8.0
 ## He turns his men hard for this far off their way, radians, and less for
 ## less; turned more than a right angle off it, they turn before they go.
 const TURN_FULL: float = 0.5
+## Riding, his men get off a vehicle once it goes slower than this, m/s: once
+## it has stopped.
+const STOPPED_M_S: float = 0.5
 
 ## His squad (squad.gd).
 var squad: RefCounted = null
