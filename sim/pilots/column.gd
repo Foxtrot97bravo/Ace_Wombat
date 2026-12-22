@@ -1312,9 +1312,12 @@ func _pull_back() -> void:
 ## The nearest spot back down its route out of sight of every enemy its crews
 ## have seen, where they last saw it (ENEMY_EYES_M above each): the ground
 ## between hides a vehicle's top there, fall_back_top_m above the road's
-## middle. It looks every fall_back_step_m back from fall_back_least_m behind
-## its rearmost living vehicle to fall_back_most_m behind it, or the road's
-## start; -INF if there's none, and it goes home.
+## middle. Having seen none (fire it can't answer), it looks for a spot out
+## of sight of its route ahead instead, every fall_back_eyes_m from its
+## foremost living vehicle out to the contact distance or the route's end
+## (ENEMY_EYES_M above the ground). It looks every fall_back_step_m back from
+## fall_back_least_m behind its rearmost living vehicle to fall_back_most_m
+## behind it, or the road's start; -INF if there's none, and it goes home.
 func _fall_back_spot() -> float:
 	if _world == null or not numbers.has("fall_back_most_m"):
 		return -INF
@@ -1328,10 +1331,22 @@ func _fall_back_spot() -> float:
 			known[key] = true
 			eyes.append(Vector3(seen.at) + Vector3(0.0, ENEMY_EYES_M, 0.0))
 	var rear: float = INF
+	var front: float = -INF
 	for i in vehicles.size():
 		if not vehicles[i].wrecked and not handed.has(vehicles[i]):
-			rear = minf(rear, _line.nearest_along(Vector2(vehicles[i].ground_x, vehicles[i].ground_z)))
-	if eyes.is_empty() or rear == INF:
+			var along: float = _line.nearest_along(Vector2(vehicles[i].ground_x, vehicles[i].ground_z))
+			rear = minf(rear, along)
+			front = maxf(front, along)
+	if rear == INF:
+		return -INF
+	if eyes.is_empty() and numbers.has("fall_back_eyes_m"):
+		var every: float = float(numbers.fall_back_eyes_m)
+		var a: float = front + every
+		while a <= minf(front + float(numbers.contact_m), _line.length()):
+			var p: Vector2 = _route_point(a, 0.0)
+			eyes.append(Vector3(p.x, _world.terrain.height_at(p.x, p.y) + ENEMY_EYES_M, p.y))
+			a += every
+	if eyes.is_empty():
 		return -INF
 	var top_m: float = float(numbers.fall_back_top_m)
 	var last: float = maxf(rear - float(numbers.fall_back_most_m), 0.0)
