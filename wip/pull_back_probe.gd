@@ -14,6 +14,7 @@ const DataFiles = preload("res://sim/data_files.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const BaseCommand = preload("res://sim/pilots/base_command.gd")
 const HopeTest = preload("res://tests/front_line_hope_test.gd")
+const Sight = preload("res://sim/pilots/sight.gd")
 
 const ROAD_BACK_M: float = 1500.0
 const COMING_FROM_M: float = 3000.0
@@ -39,6 +40,8 @@ func _initialize() -> void:
 	var coming: int = int(args[2]) if args.size() > 2 else 2
 	for n in range(first, first + fights):
 		for holds in [false, true]:
+			if OS.get_environment("TWIN") != "" and (OS.get_environment("TWIN") == "holds") != holds:
+				continue
 			var t0: int = Time.get_ticks_msec()
 			var r: Dictionary = _fight(n, holds, coming)
 			print("fight %d %s (%.0f s real): %s" % [n, "told to hold" if holds else "decides", (Time.get_ticks_msec() - t0) / 1000.0, JSON.stringify(r)])
@@ -140,6 +143,10 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 			comer_least = minf(comer_least, c.hope.hope)
 		if OS.get_environment("TIMELINE") != "" and tick % (240 if tick < 120 * 120 else 1200) == 0:
 			print(_timeline(tick, column, comers))
+		if OS.get_environment("FINE") != "":
+			var span: PackedStringArray = OS.get_environment("FINE").split(",")
+			if tick >= roundi(float(span[0]) * 120.0) and tick <= roundi(float(span[1]) * 120.0) and tick % 30 == 0:
+				print(_fine(tick, world, column, unit.indices, comers))
 		var left_s: float = maxf(r.pulled_s, r.broke_s) if r.pulled_s < 0 or r.broke_s < 0 else minf(r.pulled_s, r.broke_s)
 		if left_s >= 0.0 and tick >= roundi((left_s + KEEP_S) * 120.0):
 			break
@@ -289,6 +296,28 @@ static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> Stri
 	return "  %5.0f s: %s hope %.2f, sees %.0f enemies v %.0f friends, lost %.1f, saw %d go up (%d killed), can't win %s, nearest %.0f m, its nearest to the enemy at z %.0f, salvos left %d; comers %s" % [
 		tick / 120.0, mine_doing, column.hope.hope, column.hope.seen_enemies, column.hope.seen_friends, column.hope.weight_lost(),
 		column.hope.killed, killed, column._cant_win(), nearest, lead, salvos, doing]
+
+
+## Each of the holder's vehicles at a quarter-second: wrecked or not, how
+## covered, its speed and heading, how many comer crews have it in sight,
+## salvos left; and the smoke columns standing with their tops.
+static func _fine(tick: int, world: RefCounted, column: RefCounted, indices: Array, comers: RefCounted) -> String:
+	var parts: Array = []
+	for i in column.vehicles.size():
+		var vehicle: RefCounted = column.vehicles[i]
+		var key: String = Sight.vehicle_key(indices[i])
+		var seen_by: int = 0
+		for c in comers.columns:
+			for sight in c.sights:
+				if sight.contacts.has(key) and sight.contacts[key].in_sight:
+					seen_by += 1
+		parts.append("%d%s%s c%.1f v%.1f h%.0f s%d sm%d" % [i, vehicle.id.left(2), "X" if vehicle.wrecked else "",
+				vehicle.covered, vehicle.speed, rad_to_deg(wrapf(vehicle.heading, -PI, PI)), seen_by, vehicle.smoke_left])
+	var smoke: Array = []
+	var view: PackedFloat64Array = world.wind.smoke.columns_at(tick)
+	for k in view.size() / 8:
+		smoke.append("%.0f/%.2f" % [view[k * 8 + 4], view[k * 8 + 7]])
+	return "    %6.2f s %s | %s | smoke %d %s" % [tick / 120.0, "pulling" if column.pulling_back else "broken" if column.broken else "", " ".join(parts), smoke.size(), ",".join(smoke.slice(0, 6))]
 
 
 static func _state(column: RefCounted) -> Dictionary:
