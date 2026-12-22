@@ -2,12 +2,13 @@
 ## to try before the gate is written. Two kinds, turn about:
 ## - attack: a wave attacks down a road over a low ridge FAR out (drawn per
 ##   fight) into a wave set up hull-down on the forward slope of another
-##   (its crest CREST_Z behind it); the attacking wave is the one measured,
-##   its base sending its next wave NEXT_S after it.
+##   (its crest CREST_Z behind it); the attacking wave is the one measured.
 ## - hold: a wave set up hull-down on open ground, the crest of a low ridge
 ##   CREST behind it (drawn per fight) and its road home over it, faces two or
-##   three waves coming on from COMING_FROM_M out; it is the one measured,
-##   its base sending its next wave NEXT_S in.
+##   three waves coming on from COMING_FROM_M out; it is the one measured.
+## Either way, the measured wave's base sends its next wave down its road the
+## moment it gives way (pulls back or breaks), and another once all it has
+## left is home.
 ## Each fight runs with the measured wave deciding for itself, then, if it
 ## pulled back, told to hold (holding until it breaks). Prints when it pulled
 ## back or broke, where it fell back to, when and how it joined its side's
@@ -44,10 +45,8 @@ const CREST_MOST_M: float = 1200.0
 const COMING_FROM_M: float = 3000.0
 const COMING_OFF_LEAST_M: float = 350.0
 const COMING_OFF_MOST_M: float = 550.0
-## Both: the measured wave's road runs this far back to its base; its base
-## sends its next wave this long after the fight starts.
+## Both: the measured wave's road runs this far back to its base.
 const ROAD_BACK_M: float = 1500.0
-const NEXT_S: float = 90.0
 ## A fight runs at most this long; once its measured wave has joined its next
 ## wave, this much longer.
 const MOST_S: float = 480.0
@@ -110,7 +109,7 @@ static func fight(n: int, holds: bool) -> Dictionary:
 	var other: RefCounted = BaseCommand.new().configure("other", numbers, map, march, sight_numbers, hope_numbers)
 	other.waves_sent = 2 * n
 	var column: RefCounted = _set_up_holder(world, holder, march, sight_numbers, hope_numbers, numbers, n)
-	holder.next_tick = 1 << 50 if attack else roundi(NEXT_S * SimConstants.TICK_RATE)
+	holder.next_tick = 1 << 50
 	var bases: Array = [holder, other]
 	var drives: Array = []
 	var squad_drives: Array = []
@@ -135,7 +134,7 @@ static func fight(n: int, holds: bool) -> Dictionary:
 				continue
 			measured = other.columns[0]
 			members = measured.vehicles + measured.squads
-			other.next_tick = roundi(NEXT_S * SimConstants.TICK_RATE)
+			other.next_tick = 1 << 50
 			tickets = base.tickets + base.wave_cost()
 			waves_sent_at = base.waves_sent - 1
 		measured.holds = holds
@@ -144,11 +143,12 @@ static func fight(n: int, holds: bool) -> Dictionary:
 			r.pulled_s = snappedf(tick / 120.0, 0.1)
 			r.at_pull = _state(measured)
 			r.spot = snappedf(measured.fall_back_to, 1.0)
-			gave_way = tick
 		if r.broke_s < 0 and measured.broken:
 			r.broke_s = snappedf(tick / 120.0, 0.1)
-			if gave_way < 0:
-				gave_way = tick
+		# Giving way, its base sends its next wave.
+		if gave_way < 0 and (measured.pulling_back or measured.broken):
+			gave_way = tick
+			base.next_tick = tick + 1
 		if r.held_spot_s < 0 and measured.holding_spot:
 			r.held_spot_s = snappedf(tick / 120.0, 0.1)
 		if r.dug_in_s < 0 and measured.holding_spot and measured.dug_in:
