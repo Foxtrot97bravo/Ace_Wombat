@@ -74,8 +74,11 @@
 ## tanks of a pair, running there; then they bound as the tanks do, in pairs
 ## of squads, one running up to the next line while the other holds, and the
 ## line moves up only once they're up too (or have been at it stall_s).
-## Wherever they stop they go to ground, spread out. Pursuing, those on foot
-## run after the line. Its fight over, a fresh wave waits up to
+## Wherever they stop they go to ground, spread out. Pursuing, the tanks
+## chase at once, and those on foot get on the convoy's trucks, each truck
+## with a seat free waiting for the squad nearest it, which then follow the
+## chase (with no truck to get on, a squad runs after the line). Its fight
+## over, a fresh wave waits up to
 ## remount_most_s for its squads on foot to catch up and get back on (each
 ## its own vehicle's seat, or the nearest free one) before it drives on; any
 ## still on foot then follow it on foot, walking along its route, and join
@@ -514,6 +517,10 @@ func _march() -> Array:
 				_hold_here(i)
 	elif pursuing:
 		_pursue()
+		# Its squads on foot get on the convoy's trucks, which wait for them.
+		_claim_seats(true)
+		for claim in _claims.values():
+			_hold_here(claim.x)
 	elif bounding and not deployed:
 		_form_line()
 	elif bounding:
@@ -1346,9 +1353,9 @@ func _waiting_for_squads() -> bool:
 
 ## The seat each squad on foot makes for, in squad order: its own vehicle's,
 ## if that's alive and the seat free, or else the nearest free seat on a
-## living vehicle of the column. A seat a squad rides, or one an earlier
-## squad makes for, is taken.
-func _claim_seats() -> void:
+## living vehicle of the column (only its trucks', `trucks_only`). A seat a
+## squad rides, or one an earlier squad makes for, is taken.
+func _claim_seats(trucks_only: bool = false) -> void:
 	_claims = {}
 	if _world == null:
 		return
@@ -1367,14 +1374,14 @@ func _claim_seats() -> void:
 		var best := Vector2i(-1, -1)
 		var nearest: float = INF
 		var own: int = carriers[k]
-		if own >= 0 and not vehicles[own].wrecked:
+		if own >= 0 and not vehicles[own].wrecked and (not trucks_only or roles[own] == Role.TRUCK):
 			for n in vehicles[own].seats.size():
 				if not taken.has(Vector2i(own, n)):
 					best = Vector2i(own, n)
 					break
 		if best.x < 0:
 			for v in vehicles.size():
-				if vehicles[v].wrecked:
+				if vehicles[v].wrecked or (trucks_only and roles[v] != Role.TRUCK):
 					continue
 				for n in vehicles[v].seats.size():
 					var d: float = squad.position.distance_squared_to(vehicles[v].position)
@@ -1444,11 +1451,15 @@ func _squad_sets_up(k: int) -> void:
 		_squad_to(k, line_at)
 
 
-## Pursuing: riding, it rides on; on foot, it runs after the line, spread
-## out, keeping the way it stands off the road.
+## Pursuing: riding, it rides on; on foot, it runs to the truck waiting for
+## it and gets on, or with none, runs after the line, spread out, keeping the
+## way it stands off the road.
 func _squad_pursues(k: int) -> void:
 	if squads[k].riding >= 0:
 		leaders[k].stay()
+		return
+	if _claims.has(k):
+		_squad_remounts(k)
 		return
 	leaders[k].held = DriveInput.SPREAD
 	var p: Vector2 = _route_point(_squad_along(k) + SQUAD_LOOK_M, _squad_off_road(k))
