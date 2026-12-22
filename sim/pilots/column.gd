@@ -76,7 +76,8 @@
 ## off the road, but in order: at pull_back_kmh, its guns still firing at
 ## what follows, and its squads on foot getting on the nearest free seats,
 ## each vehicle a squad makes for waiting for it up to pickup_most_s; a squad
-## with none runs back on foot. It makes for the nearest spot out of sight of
+## with none runs back on foot; still on its way as its screen thins
+## (smoke_again_s), it throws its next salvo. It makes for the nearest spot out of sight of
 ## every enemy its crews have seen (_fall_back_spot), drives fall_back_past_m
 ## beyond it, then turns back to face the enemy, sets its line up at the spot
 ## and digs in there, holding it (holding_spot) until its side's next wave
@@ -489,6 +490,10 @@ func look(world: RefCounted) -> void:
 		_pull_back()
 	if not broken and pulling_back and fall_back_to > -INF and _at_spot():
 		_hold_spot()
+	# Still falling back as its screen thins, it throws its next salvo.
+	if not broken and pulling_back and fall_back_to > -INF \
+			and ticks - _smoke_at >= roundi(float(numbers.get("smoke_again_s", INF)) * SimConstants.TICK_RATE):
+		_smoke_at = ticks
 	# Coming under fire setting up, it throws its smoke to get hull-down
 	# where it stands.
 	if bounding and not deployed and not _smoked_setting_up and hope != null and not broken \
