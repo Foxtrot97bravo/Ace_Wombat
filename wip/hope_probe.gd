@@ -7,6 +7,7 @@ const HopeTest = preload("res://tests/front_line_hope_test.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const Column = preload("res://sim/pilots/column.gd")
 const TracingHope = preload("res://wip/tracing_hope.gd")
+const LossTracingHope = preload("res://wip/loss_tracing_hope.gd")
 const LossesOnlyHope = preload("res://tests/controls/losses_only_hope.gd")
 const EndlessHope = preload("res://tests/controls/endless_hope.gd")
 
@@ -16,7 +17,7 @@ func _initialize() -> void:
 	var first: int = int(args[0]) if args.size() > 0 else 0
 	var count: int = int(args[1]) if args.size() > 1 else 2
 	var mode: String = args[2] if args.size() > 2 else "real"
-	var hope_script: GDScript = {"real": TracingHope, "deaf": LossesOnlyHope, "endless": EndlessHope}[mode]
+	var hope_script: GDScript = {"real": TracingHope, "losses": LossTracingHope, "deaf": LossesOnlyHope, "endless": EndlessHope}[mode]
 	var column_script: GDScript = Column
 	for n in range(first, first + count):
 		var started: int = Time.get_ticks_usec()
