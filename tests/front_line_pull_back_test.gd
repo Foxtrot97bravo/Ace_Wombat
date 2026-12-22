@@ -12,8 +12,9 @@
 ## its left. The one-hit wreck burns, and nobody gets out of it. The riders
 ## of the abandoned tank get off unhurt. Re-driven from a snapshot taken
 ## before the hits, and rewound to between them, the world matches to the
-## bit. Then a crew that bails out of a marching wave's tank joins that wave
-## as the bases take crews in (base_command.gd) and goes on with it on foot.
+## bit. Then a crew that bails out of a tank of a wave on the march (its scout
+## car leading) joins that wave as the bases take crews in (base_command.gd)
+## and walks on along its road behind it.
 ## Controls: vehicles whose crews never get out, a tank whose crew gets out
 ## of a one-hit wreck, and a wave that leaves its crew where it got out are
 ## each caught.
@@ -55,7 +56,8 @@ const REWIND_TICK: int = 150
 const BESIDE_M: float = 0.5
 ## The marching wave: its kinds, its road, when its middle tank is worn
 ## down, and how long it marches on after.
-const MARCH_KINDS: Array = ["tank", "tank", "tank", "supply_truck"]
+const MARCH_KINDS: Array = ["scout_car", "tank", "tank", "tank", "supply_truck"]
+const MARCH_HIT: int = 2
 const MARCH_ROAD_M: float = 4000.0
 const MARCH_HIT_S: float = 10.0
 const MARCH_ON_S: float = 60.0
@@ -171,7 +173,7 @@ static func _hit(world: RefCounted, t: int) -> void:
 
 
 ## A wave of MARCH_KINDS marching up a straight road on level ground, its
-## middle tank worn down to its bail line MARCH_HIT_S in, its crew taken in
+## tank MARCH_HIT worn down to its bail line MARCH_HIT_S in, its crew taken in
 ## as the bases do if `take`: whether it joined the wave, and how far it
 ## went along the road on foot in MARCH_ON_S after.
 static func _crew_joins(take: bool) -> Dictionary:
@@ -182,7 +184,7 @@ static func _crew_joins(take: bool) -> Dictionary:
 	var march: Dictionary = DataFiles.load_json(COLUMNS_FILE)
 	var members: Array = []
 	for i in MARCH_KINDS.size():
-		var k: int = world.add_vehicle(MARCH_KINDS[i], 0.0, 30.0 * i, 0.0, 0)
+		var k: int = world.add_vehicle(MARCH_KINDS[i], 0.0, 40.0 * i, 0.0, 0)
 		members.append(world.vehicles[k])
 	var column: RefCounted = Column.new()
 	column.form(members, [[0.0, 100.0], [0.0, -MARCH_ROAD_M]], march, DataFiles.load_json(SIGHTS_FILE), 0)
@@ -197,7 +199,8 @@ static func _crew_joins(take: bool) -> Dictionary:
 	var hit_tick: int = roundi(MARCH_HIT_S * 120.0)
 	for t in roundi((MARCH_HIT_S + MARCH_ON_S) * 120.0):
 		if t == hit_tick:
-			members[1].take_hit((1.0 - 0.5 * members[1].bail_share) * members[1].strength)
+			var hit: RefCounted = members[MARCH_HIT]
+			hit.take_hit((1.0 - 0.5 * hit.bail_share) * hit.strength)
 		if take:
 			seen = BaseCommand.take_crews(world, columns, squad_at, seen)
 		column.look(world)
@@ -211,7 +214,7 @@ static func _crew_joins(take: bool) -> Dictionary:
 		world.step([], drives, squad_drives)
 		if crew == null:
 			for squad in world.squads:
-				if squad.crew_of == members[1]:
+				if squad.crew_of == members[MARCH_HIT]:
 					crew = squad
 					from = squad.position
 	var went: float = 0.0
