@@ -415,12 +415,11 @@ func scouts_lost() -> bool:
 ## fights. Returns one DriveInput per vehicle, in order.
 func control() -> Array:
 	_carrying = {}
-	if _world != null:
-		for squad in squads:
-			if squad.riding >= 0 and not squad.wrecked:
-				var v: int = vehicles.find(_world.vehicles[squad.riding])
-				if v >= 0:
-					_carrying[v] = true
+	for squad in squads:
+		if squad.carrier != null and not squad.wrecked:
+			var v: int = vehicles.find(squad.carrier)
+			if v >= 0:
+				_carrying[v] = true
 	var drives: Array = _run() if broken else _march()
 	_lay_guns(drives)
 	_take_cover(drives)
@@ -1387,14 +1386,12 @@ func _waiting_for_squads() -> bool:
 ## squad rides, or one an earlier squad makes for, is taken.
 func _claim_seats(trucks_only: bool = false) -> void:
 	_claims = {}
-	if _world == null:
-		return
 	var taken: Dictionary = {}
 	for k in squads.size():
 		var squad: RefCounted = squads[k]
-		if squad.wrecked or squad.riding < 0:
+		if squad.wrecked or squad.carrier == null:
 			continue
-		var v: int = vehicles.find(_world.vehicles[squad.riding])
+		var v: int = vehicles.find(squad.carrier)
 		if v >= 0:
 			taken[Vector2i(v, vehicles[v].seats.find(squad.seat))] = true
 	for k in squads.size():
@@ -1471,7 +1468,7 @@ func _target_in_reach(k: int) -> bool:
 ## Whether squad k rides a vehicle that has stopped.
 func _carrier_stopped(k: int) -> bool:
 	var squad: RefCounted = squads[k]
-	return squad.riding >= 0 and _world != null and absf(_world.vehicles[squad.riding].speed) < SquadLeader.STOPPED_M_S
+	return squad.carrier != null and absf(squad.carrier.speed) < SquadLeader.STOPPED_M_S
 
 
 ## Set up: riding, it gets off once its vehicle has stopped within drop_m of
