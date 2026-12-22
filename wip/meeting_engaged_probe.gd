@@ -13,6 +13,7 @@ const SimWorld = preload("res://sim/sim_world.gd")
 const Terrain = preload("res://sim/world/terrain.gd")
 const DataFiles = preload("res://sim/data_files.gd")
 const Column = preload("res://sim/pilots/column.gd")
+const AccountHope = preload("res://wip/account_hope.gd")
 
 
 func _initialize() -> void:
@@ -46,7 +47,7 @@ func _initialize() -> void:
 			members.append(world.vehicles[k])
 		var column: RefCounted = Column.new()
 		column.form(members, points, march, sight_numbers, side)
-		column.give_hope(hope_numbers, 31 * n + side + 1)
+		column.give_hope(hope_numbers, 31 * n + side + 1, AccountHope)
 		column.man_guns(world.bomb_types, world.gun_types, 1009 * n + 101 * side)
 		columns.append(column)
 		indices.append(places)
@@ -66,6 +67,7 @@ func _initialize() -> void:
 				if columns[c].broken:
 					finish = tick
 					winner = 1 - c
+					columns[winner].hope.watch_from = columns[winner].ticks + 1
 					print("side %d broke at %.1f s; winner %d, lost %d, hope %.2f, spent %s" % [c, tick / 120.0, winner,
 						columns[winner].vehicles.size() - WavesTest._alive(columns[winner]), columns[winner].hope.hope,
 						WavesTest._spent(columns[winner])])
