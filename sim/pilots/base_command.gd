@@ -5,7 +5,9 @@
 ## column (column.gd) with its crews' sights, its hope and its gunners, and
 ## its platoon of infantry (the march's platoon, columns.json), each squad
 ## riding the vehicle of the wave it's given, with its leader, its men's
-## sight and its gunner. Waves due together leave one a tick, in route order.
+## sight and its gunner; every few waves one squad also carries a
+## shoulder-fired anti-air missile. Waves due together leave one a tick, in
+## route order.
 ##
 ## Its side's tickets are one pile (waves.json): a wave costs one per vehicle
 ## as it leaves, and a pilot's respawn costs respawn_tickets (spend). Without
@@ -215,6 +217,11 @@ func _send_wave(world: RefCounted, r: int, level: int, kinds: Array, points: Arr
 		squad_places.append(k)
 		bodies.append(world.squads[k])
 		rides.append(i)
+	# Every few waves one squad also carries a shoulder-fired anti-air missile.
+	var missile: Dictionary = march.get("anti_air_missile", {})
+	if not missile.is_empty() and (columns.size() + 1) % maxi(int(missile.every), 1) == 0 \
+			and int(missile.squad) < bodies.size():
+		bodies[int(missile.squad)].anti_air_missile = String(missile.missile)
 	column.take_platoon(bodies, rides, sight_numbers)
 	var crews: Dictionary = numbers.levels[level]
 	for sight in column.sights + column.squad_sights:
