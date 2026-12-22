@@ -1,78 +1,50 @@
-## Scratch (Operation Poseidon's wip/): a tank between two others on open
-## ground is wrecked; does its smoke hide the far tank from the near one's
-## crew, natively and in GDScript, and does the crew see it go up first?
+## Scratch (Operation Poseidon's wip/): a tank throws smoke in front of an
+## enemy tank's crew 1 km off; prints when the crew has it in sight, how much
+## light a jet's line down to it keeps, its salvos left, and whether a replay
+## matches.
 ## Run: godot --headless --path . --script res://wip/smoke_probe.gd
 extends SceneTree
 
-const TestWorlds = preload("res://tests/test_worlds.gd")
+const SimWorld = preload("res://sim/sim_world.gd")
+const Terrain = preload("res://sim/world/terrain.gd")
 const DataFiles = preload("res://sim/data_files.gd")
+const DriveInput = preload("res://sim/drive_input.gd")
 const Sight = preload("res://sim/pilots/sight.gd")
+
+const PRESSES: Array = [120, 120 * 90, 120 * 100]
+const LOOKS_S: Array = [0.9, 2.0, 5.0, 30.0, 55.0, 62.0, 70.0, 80.0]
 
 
 func _initialize() -> void:
-	var world: RefCounted = TestWorlds.front_line()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
-	var found: Array = []
-	for attempt in 4000:
-		var p := Vector2(rng.randf_range(-9000.0, 9000.0), rng.randf_range(-8000.0, 8000.0))
-		var h: float = rng.randf_range(-PI, PI)
-		var way := Vector2(sin(h), -cos(h))
-		var spots: Array = [p, p + way * 300.0, p + way * 600.0]
-		var ok: bool = true
-		for s in spots:
-			if world.structures.surface_at(s.x, s.y, world.terrain)[1] != "ground":
-				ok = false
-		if not ok:
-			continue
-		var heights: Array = []
-		for s in spots:
-			heights.append(world.terrain.height_at(s.x, s.y))
-		var eyes := Vector3(p.x, heights[0] + 2.8, p.y)
-		var far := Vector3(spots[2].x, heights[2] + 1.2, spots[2].y)
-		if world.terrain.first_hit(eyes, far) >= 0.0 or absf(heights[1] - heights[0]) > 3.0 or absf(heights[2] - heights[0]) > 3.0:
-			continue
-		found = [spots, h]
-		break
-	if found.is_empty():
-		print("no spot found")
-		quit()
-		return
-	var spots: Array = found[0]
-	var h: float = found[1]
-	var near: int = world.add_vehicle("tank", spots[0].x, spots[0].y, h, 0)
-	var middle: int = world.add_vehicle("tank", spots[1].x, spots[1].y, h, 1)
-	var far: int = world.add_vehicle("tank", spots[2].x, spots[2].y, h, 1)
-	world.jet_sides = []
-	var numbers: Dictionary = DataFiles.load_json("res://data/ground/sights.json")
-	var crew: RefCounted = Sight.new().configure("tank", numbers)
-	var gd_crew: RefCounted = Sight.new().configure("tank", numbers)
-	var log: Array = []
-	for t in 120 * 40:
-		if t == 120 * 5:
-			world.vehicles[middle].take_hit(1.0e6)
-		crew.view = Sight.view_of(world)
-		crew.look(world, world.vehicles[near], 0)
-		gd_crew.view = null
-		gd_crew.look(world, world.vehicles[near], 0)
-		if t % 120 == 0 or (t > 600 and t < 600 + 240 and t % 24 == 0):
-			var eyes: Vector3 = Sight.eyes_of(world.vehicles[near])
-			var at: Vector3 = world.vehicles[far].exposed_centre()
-			var through: float = world.sight_through(eyes, at, world.tick)
-			var m: Dictionary = crew.contacts.get(Sight.vehicle_key(middle), {})
-			var f: Dictionary = crew.contacts.get(Sight.vehicle_key(far), {})
-			var gm: Dictionary = gd_crew.contacts.get(Sight.vehicle_key(middle), {})
-			var gf: Dictionary = gd_crew.contacts.get(Sight.vehicle_key(far), {})
-			log.append("%5.2f s: through %.4f; native middle %s far %s; gdscript middle %s far %s" % [
-				t / 120.0, through, _state(m), _state(f), _state(gm), _state(gf)])
-		world.step([], [])
-	for line in log:
-		print(line)
-	print("columns %d: %s" % [world.wind.smoke.count(), str(world.wind.smoke.column(0)) if world.wind.smoke.count() > 0 else ""])
+	var world: RefCounted = SimWorld.new()
+	world.terrain = Terrain.new()
+	world.terrain.make_flat(10.0)
+	world.structures.configure({})
+	world.add_vehicle("tank", 0.0, 0.0, 0.0, 0)
+	world.add_vehicle("tank", 0.0, -1000.0, PI, 1)
+	var sight: RefCounted = Sight.new().configure("tank", DataFiles.load_json("res://data/ground/sights.json"))
+	var start: PackedFloat64Array = world.snapshot()
+	var record: Array = []
+	var looks: Dictionary = {}
+	for s in LOOKS_S:
+		looks[roundi(s * 120.0)] = s
+	for t in 120 * 105:
+		var mine := DriveInput.new()
+		if t in PRESSES:
+			mine.buttons = DriveInput.SMOKE
+		record.append(world.step([], [mine, DriveInput.new()]))
+		sight.look(world, world.vehicles[1], 1)
+		if looks.has(t):
+			var target: Vector3 = Sight.eyes_of(world.vehicles[0])
+			var jet_behind: float = world.sight_through(Vector3(0.0, 2010.0, 600.0), target, world.tick)
+			var jet_over_enemy: float = world.sight_through(Vector3(0.0, 1510.0, -1500.0), target, world.tick)
+			var crew_line: float = world.sight_through(Sight.eyes_of(world.vehicles[1]), target, world.tick)
+			print("%5.1f s: enemy crew has it in sight %s (light on its line %.3f); a jet's line down from behind keeps %.3f, from over the enemy %.3f; salvos left %d, smoke columns %d" % [
+				looks[t], str(sight.contacts.has("vehicle 0") and sight.contacts["vehicle 0"].in_sight), crew_line, jet_behind, jet_over_enemy,
+				world.vehicles[0].smoke_left, world.wind.smoke.count()])
+	var end: PackedFloat64Array = world.snapshot()
+	world.restore(start)
+	for t in record.size():
+		world.step_flat(record[t])
+	print("replay matches: %s" % str(world.snapshot() == end))
 	quit()
-
-
-static func _state(c: Dictionary) -> String:
-	if c.is_empty():
-		return "none"
-	return "in sight" if c.in_sight else "remembered"
