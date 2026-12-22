@@ -18,7 +18,10 @@ const HopeTest = preload("res://tests/front_line_hope_test.gd")
 const ROAD_BACK_M: float = 1500.0
 const COMING_FROM_M: float = 3000.0
 const COMING_SHORT_M: float = 300.0
-const MOST_S: float = 1200.0
+const MOST_S: float = 900.0
+## Once every wave coming on has broken, pulled back or gone, the fight runs
+## this much longer.
+const AFTER_S: float = 20.0
 const RIDE_OUT_S: float = 180.0
 
 
@@ -46,6 +49,10 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	else:
 		world.terrain.make_flat(10.0)
 	var march: Dictionary = DataFiles.load_json("res://data/ground/columns.json")
+	if OS.get_environment("PULL_HOPE") != "":
+		march.pull_back_hope = float(OS.get_environment("PULL_HOPE"))
+	if OS.get_environment("PULL_KMH") != "":
+		march.pull_back_kmh = float(OS.get_environment("PULL_KMH"))
 	var sight_numbers: Dictionary = DataFiles.load_json("res://data/ground/sights.json")
 	var hope_numbers: Dictionary = DataFiles.load_json("res://data/ground/hope.json")
 	var numbers: Dictionary = DataFiles.load_json("res://data/ground/waves.json").duplicate(true)
@@ -112,6 +119,7 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	var comers_pulled: int = 0
 	var comers_broke: int = 0
 	var comer_least: float = 1.0
+	var beaten_at: int = -1
 	while tick < roundi(MOST_S * 120.0):
 		_tick(world, bases, drives, squad_drives)
 		tick += 1
@@ -128,6 +136,16 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 		if (column.pulling_back or column.broken) and _all_home(holder, column):
 			break
 		if _alive(column) == 0:
+			break
+		if beaten_at < 0 and not column.pulling_back and not column.broken and comers.columns.size() == coming:
+			var all_beaten: bool = true
+			for c in comers.columns:
+				if not c.broken and not c.pulling_back and _alive(c) > 0:
+					all_beaten = false
+			if all_beaten:
+				beaten_at = tick
+				r.won_s = snappedf(tick / 120.0, 0.1)
+		if beaten_at >= 0 and tick - beaten_at >= roundi(AFTER_S * 120.0):
 			break
 	for c in comers.columns:
 		comers_pulled += int(c.pulling_back)
