@@ -471,9 +471,9 @@ func look(world: RefCounted) -> void:
 
 ## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
 ## squad is reported where it lies along the route. Returns 1 if one in
-## sight still fights it, plus 2 if one in sight runs from it. One its crews
-## saw fire on it lately (hope.gd) still fights it, moving away or not: it
-## pulls back, it doesn't run.
+## sight still fights it, plus 2 if one in sight runs from it. One still in
+## the fight (hope.gd: seen firing on it lately, or beside one that was)
+## still fights it, moving away or not: it pulls back, it doesn't run.
 func _take_in(body: RefCounted, sight: RefCounted) -> int:
 	var took: int = 0
 	var contacts: Dictionary = sight.contacts
@@ -485,7 +485,7 @@ func _take_in(body: RefCounted, sight: RefCounted) -> int:
 		_sighted = true
 		if not seen.in_sight:
 			continue
-		var firing: bool = hope != null and hope.fired_lately(key, ticks)
+		var firing: bool = hope != null and hope.still_fighting(key, seen.at)
 		if _fights_on(body, seen, firing):
 			took |= 1
 		elif _runs_from(body, seen, firing):
