@@ -288,7 +288,9 @@ static func _timeline(tick: int, column: RefCounted, comers: RefCounted) -> Stri
 				if not mine.wrecked:
 					nearest = minf(nearest, mine.position.distance_to(vehicle.position))
 		doing.append("%s %.2f" % ["broken" if c.broken else "pulling back" if c.pulling_back else "pursuing" if c.pursuing \
-				else "bounding" if c.bounding else "marching", c.hope.hope])
+				else "bounding" if c.bounding else "marching", c.hope.hope]
+				+ (" (sees %.0f v %.0f, lost %.1f, saw %d go up, can't win %s, sighted %s)" % [c.hope.seen_enemies, c.hope.seen_friends,
+				c.hope.weight_lost(), c.hope.killed, c._cant_win(), c._sighted] if OS.get_environment("COMERS") != "" else ""))
 	var mine_doing: String = "broken" if column.broken else "pulling back to %.0f" % column.fall_back_to if column.pulling_back \
 			else ("holding its spot%s" % (", dug in" if column.dug_in else "")) if column.holding_spot else "holding"
 	var lead: float = INF
