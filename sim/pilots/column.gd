@@ -40,8 +40,11 @@
 ## wherever they stop, as the scouts do where they pull off. Once, for a
 ## while, every live enemy its crews have had in sight within the contact
 ## distance has been running from it, or there was none (the enemy broke, or
-## is gone), the fight in front is over: a wave that is spent, having lost a
-## share of its strength or with its hope fallen that far, digs in where it
+## is gone), the fight in front is over; but a wave that sees the other side
+## break pursues it first (_start_pursuit), and its fight is over only once
+## the runners are gone or it has chased far enough. Then a wave that is
+## spent, having lost a share of its strength or with its hope fallen that
+## far, digs in where it
 ## is: every vehicle still on the road pulls off, alternately left and right,
 ## a short way up the road, and all of them hold their places and dig in,
 ## ready for the counterattack, while its convoy brings up ammunition: each
@@ -88,6 +91,10 @@ const ROOM_ALONG_M: float = 100.0
 ## Two tanks abreast need at least this much room, m: with less, the line is
 ## one tank a row.
 const MIN_PAIR_ROOM_M: float = 12.0
+## The enemy in front has broken once its crews have seen runners within
+## this long and none of its enemies still fighting for this long, s.
+const ROUTED_S: float = 1.0
+const LONG_AGO: int = -(1 << 40)
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its first tank moving up to the next line while the other
@@ -128,6 +135,15 @@ var errand: Array = []
 ## when last they had a live one close (or it set up, if later).
 var _sighted: bool = false
 var _last_engaged: int = 0
+## Whether its crews have had an enemy in front that fought since it last
+## moved off, and when last they saw one running from it.
+var _fought: bool = false
+var _last_runner: int = LONG_AGO
+## Pursuing a broken enemy: whether it is, where along the route its line's
+## foremost vehicle was when it began, and where it last read the ground.
+var pursuing: bool = false
+var _pursue_from: float = 0.0
+var _room_at: float = 0.0
 ## The tank pairs, in marching order: {"front": index, "rear": index, "phase",
 ## "since": the tick its phase began}.
 var pairs: Array = []
@@ -242,6 +258,7 @@ func report_contact(along: float) -> void:
 func look(world: RefCounted) -> void:
 	_world = world
 	var engaged: bool = false
+	var running: bool = false
 	for i in vehicles.size():
 		drivers[i].world = world
 		if vehicles[i].wrecked:
@@ -253,9 +270,14 @@ func look(world: RefCounted) -> void:
 					_sighted = true
 					if seen.in_sight and _fights_on(vehicles[i], seen):
 						engaged = true
+					elif seen.in_sight and _runs_from(vehicles[i], seen):
+						running = true
 		ticks = sights[i].now
 	if engaged:
 		_last_engaged = ticks
+		_fought = true
+	if running:
+		_last_runner = ticks
 	# Its hope takes stock five times a second, of what its crews last saw, on
 	# the column's own tick of every five, so the columns don't all take stock
 	# at once.
@@ -332,9 +354,15 @@ func _march() -> Array:
 	if front_tank >= 0 and not bounding:
 		if lost or contact - drivers[front_tank].along < float(numbers.contact_m):
 			_start_bounding()
+	var routed: int = roundi(ROUTED_S * SimConstants.TICK_RATE)
+	if bounding and not pursuing and _fought and ticks - _last_engaged >= routed and ticks - _last_runner < routed:
+		_start_pursuit()
+	elif pursuing and ticks - _last_engaged < routed:
+		_set_up_again()
 	# Who follows whom: on the march, each vehicle on the road the one alive
-	# ahead of it; set up, the main body keeps its places in the line, and the
-	# convoy keeps back behind the rearmost of it.
+	# ahead of it; set up, the main body keeps its places in the line (and
+	# pursuing, its scouts go with it), and the convoy keeps back behind the
+	# rearmost of it.
 	var ahead: int = _rearmost_in_line() if bounding else -1
 	for i in vehicles.size():
 		var driver: RefCounted = drivers[i]
@@ -344,12 +372,14 @@ func _march() -> Array:
 		driver.stop_at = INF
 		driver.leader = null
 		driver.leader_driver = null
-		if bounding and places[i] != null:
+		if bounding and (places[i] != null or roles[i] == Role.SCOUT):
 			continue
 		if ahead >= 0:
 			_follow(i, ahead)
 		ahead = i
-	if bounding and not deployed:
+	if pursuing:
+		_pursue()
+	elif bounding and not deployed:
 		_form_line()
 	elif bounding:
 		_bound()
@@ -428,6 +458,7 @@ func _start_bounding() -> void:
 func set_up_in_place() -> void:
 	bounding = true
 	deployed = true
+	pursuing = false
 	_deploying = 0
 	_last_engaged = maxi(_last_engaged, ticks)
 	line_at = -INF
@@ -732,6 +763,64 @@ func _bound() -> void:
 			pair.since = ticks
 
 
+## Seeing the other side break (Kish, December 2026): once its crews have
+## fought an enemy in front, and see runners with none of its enemies still
+## fighting, the wave pursues. Its bounding is over: its whole line drives
+## after the runners at pursue_kmh, keeping its lanes, its scouts going with
+## it from where they stand and its guns still firing, and the ground ahead
+## is read again every bound_m. Once an enemy fights again, it sets up where
+## it is; once no runner has been in sight for clear_s, or it has chased
+## pursue_most_m, its fight is over (_fight_over).
+func _start_pursuit() -> void:
+	pursuing = true
+	deployed = true
+	_pursue_from = _foremost_in_line()
+	_room_at = _pursue_from
+	for i in vehicles.size():
+		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
+			var off: float = _off_road(i)
+			drivers[i].follow(route, vehicles[i])
+			drivers[i].pulled_off = false
+			drivers[i].lane = off
+
+
+## Pursuing: every living vehicle of the line and its scouts at the chase's
+## speed, as far as the route goes.
+func _pursue() -> void:
+	var front: float = _foremost_in_line()
+	if front >= _room_at + float(numbers.bound_m):
+		_room_at = front
+		_take_places(front)
+	var speed: float = float(numbers.pursue_kmh) / 3.6
+	for i in vehicles.size():
+		if vehicles[i].wrecked or drivers[i].pulled_off or (places[i] == null and roles[i] != Role.SCOUT):
+			continue
+		drivers[i].speed = speed
+		_go_to(i, INF)
+
+
+## An enemy fights again: the chase is over, and the wave sets up where it
+## is, its line forming on its foremost tank.
+func _set_up_again() -> void:
+	pursuing = false
+	deployed = false
+	_deploying = 0
+	line_at = minf(_foremost_in_line(), _line_end())
+	_take_places(line_at)
+	for pair in pairs:
+		pair.phase = Phase.FRONT_MOVES
+		pair.since = ticks
+
+
+## How far along the route the foremost living vehicle of its line is, m.
+func _foremost_in_line() -> float:
+	var front: float = -INF
+	for i in vehicles.size():
+		if places[i] != null and not vehicles[i].wrecked:
+			front = maxf(front, drivers[i].along)
+	return front if front != -INF else _line.along
+
+
 ## The break: every living vehicle's driver turns for home, back along the
 ## route, scouts back off the verge, the bounding over. Each keeps the way it
 ## stands off the road, so a line runs back across the field as it stood,
@@ -811,13 +900,30 @@ func _fights_on(vehicle: RefCounted, seen: Dictionary) -> bool:
 	return Vector3(seen.heading).dot(away.normalized()) <= float(numbers.get("fleeing_m_s", INF))
 
 
+## Whether an enemy a crew sees is running from it: within the contact
+## distance of it, and moving away faster than fleeing_m_s.
+func _runs_from(vehicle: RefCounted, seen: Dictionary) -> bool:
+	var away: Vector3 = seen.at - vehicle.position
+	if away.length() > float(numbers.contact_m):
+		return false
+	away.y = 0.0
+	if away.length() < 1.0:
+		return false
+	return Vector3(seen.heading).dot(away.normalized()) > float(numbers.get("fleeing_m_s", INF))
+
+
 ## Whether the fight it set up for is over: it is set up against an enemy
 ## its own crews saw, and for clear_s since it set up none of them has had a
-## live one close that wasn't running.
+## live one close that wasn't running; and pursuing, none has seen a runner
+## for clear_s either, or it has chased pursue_most_m.
 func _fight_over() -> bool:
 	if dug_in or not bounding or not _sighted or not numbers.has("clear_s"):
 		return false
-	return ticks - _last_engaged >= roundi(float(numbers.clear_s) * SimConstants.TICK_RATE)
+	var clear: int = roundi(float(numbers.clear_s) * SimConstants.TICK_RATE)
+	if ticks - _last_engaged < clear:
+		return false
+	return not pursuing or ticks - _last_runner >= clear \
+			or _foremost_in_line() - _pursue_from >= float(numbers.pursue_most_m)
 
 
 ## Spent: it has lost spent_share of its strength, or its hope has fallen to
@@ -838,6 +944,8 @@ func _drive_on() -> void:
 	contact = INF
 	bounding = false
 	_sighted = false
+	_fought = false
+	pursuing = false
 	for i in vehicles.size():
 		drivers[i].lane = 0.0
 		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
@@ -850,6 +958,7 @@ func _drive_on() -> void:
 ## are, the main body in its places in the line.
 func _dig_in() -> void:
 	dug_in = true
+	pursuing = false
 	hold_at = []
 	bringing = []
 	errand = []
