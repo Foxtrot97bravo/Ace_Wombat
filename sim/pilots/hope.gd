@@ -18,6 +18,13 @@
 ## Fire it can answer is fire from a shooter one of its crews sees, within
 ## reach of one of its guns that could hurt it: shells hurt vehicles, gun
 ## rounds hurt jets. Its numbers are in res://data/ground/hope.json.
+##
+## Its infantry count too (Front Line piece 12): a squad is one of its members
+## as a vehicle is, its men looking and listening as a crew does, and each
+## man counts as man_share of a vehicle, in its strength and its losses (a
+## man lost drops its hope man_share as much as a vehicle going up). An enemy
+## squad seen counts as one enemy, as a vehicle does, running from it or
+## coming on.
 extends RefCounted
 
 const SimConstants = preload("res://sim/sim_constants.gd")
@@ -30,9 +37,14 @@ var numbers: Dictionary = {}
 var hope: float = 1.0
 ## The share of its strength whose loss breaks it whatever its hope.
 var break_share: float = 0.35
-## Its strength when it formed, and how many of them it has lost.
+## Its strength when it formed, and how many of them it has lost: its
+## vehicles, and its squads' men.
 var strength: int = 0
 var lost: int = 0
+var men_full: int = 0
+var men_lost: int = 0
+## How much of a vehicle a man counts for.
+var man_share: float = 0.0
 var broken: bool = false
 ## When it broke (in the ticks update() counts) and how many it had lost by
 ## then.
@@ -57,10 +69,17 @@ func configure(hope_numbers: Dictionary, unit_seed: int, members: Array) -> RefC
 	var draw := RandomNumberGenerator.new()
 	draw.seed = unit_seed
 	break_share = lerpf(float(numbers.break_least), float(numbers.break_most), draw.randf())
-	strength = members.size()
-	_reloads.resize(strength)
-	_rounds.resize(strength)
-	for i in strength:
+	man_share = float(numbers.get("man_share", 0.0))
+	strength = 0
+	men_full = 0
+	for member in members:
+		if "men_full" in member:
+			men_full += int(member.men_full)
+		else:
+			strength += 1
+	_reloads.resize(members.size())
+	_rounds.resize(members.size())
+	for i in members.size():
 		_reloads[i] = members[i].reload_left
 		_rounds[i] = members[i].rounds_fired
 	return self
@@ -68,7 +87,16 @@ func configure(hope_numbers: Dictionary, unit_seed: int, members: Array) -> RefC
 
 ## The share of its strength it has lost.
 func share_lost() -> float:
-	return float(lost) / maxf(float(strength), 1.0)
+	return _weight_lost() / maxf(_weight(), 1.0)
+
+
+## Its strength and its losses in vehicles, a man counting man_share of one.
+func _weight() -> float:
+	return float(strength) + man_share * float(men_full)
+
+
+func _weight_lost() -> float:
+	return float(lost) + man_share * float(men_lost)
 
 
 ## Takes in this tick's news from its members and its crews' sights (which
@@ -91,7 +119,7 @@ func update(tick: int, members: Array, sights: Array, looked: bool) -> bool:
 	if looked:
 		_look(tick, members, sights, seen)
 	hope = clampf(hope, 0.0, 1.0)
-	if hope <= 0.0 or lost >= ceili(break_share * strength - 1e-6):
+	if hope <= 0.0 or _weight_lost() >= break_share * _weight() - 1e-6:
 		broken = true
 		broke_tick = tick
 		lost_at_break = lost
@@ -99,12 +127,15 @@ func update(tick: int, members: Array, sights: Array, looked: bool) -> bool:
 	return false
 
 
-## Every member gone up since last time drops its hope; one that comes soon
-## after the last, more.
+## Every member gone up since last time drops its hope, and every man lost
+## man_share as much; one that comes soon after the last, more.
 func _count_losses(tick: int, members: Array) -> void:
 	var now: int = 0
+	var men_now: int = 0
 	for member in members:
-		if member.wrecked:
+		if "men_full" in member:
+			men_now += int(member.men_full) - int(member.men)
+		elif member.wrecked:
 			now += 1
 	var fast: int = roundi(float(numbers.fast_s) * SimConstants.TICK_RATE)
 	while lost < now:
@@ -112,6 +143,13 @@ func _count_losses(tick: int, members: Array) -> void:
 		hope -= float(numbers.loss_drop)
 		if tick - _last_loss <= fast:
 			hope -= float(numbers.fast_drop)
+		_last_loss = tick
+	if men_now > men_lost:
+		var gone: float = man_share * float(men_now - men_lost)
+		hope -= float(numbers.loss_drop) * gone
+		if tick - _last_loss <= fast:
+			hope -= float(numbers.fast_drop) * gone
+		men_lost = men_now
 		_last_loss = tick
 
 
@@ -235,14 +273,14 @@ func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
 		_coming_on(members, seen, dt)
 
 
-## Seeing the other side break: each enemy vehicle its crews see running
-## from it, moving away from the nearest of its living members faster than
-## running_m_s, lifts its hope by rout_rise, once.
+## Seeing the other side break: each enemy vehicle or squad its crews see
+## running from it, moving away from the nearest of its living members faster
+## than running_m_s, lifts its hope by rout_rise, once.
 func _see_runners(members: Array, seen: Dictionary) -> void:
 	var fast: float = float(numbers.get("running_m_s", INF))
 	for key in seen:
 		var contact: Dictionary = seen[key]
-		if contact.kind != "vehicle" or _seen_running.has(key):
+		if (contact.kind != "vehicle" and contact.kind != "squad") or _seen_running.has(key):
 			continue
 		var from := Vector3.ZERO
 		var best: float = INF
@@ -264,13 +302,13 @@ func _see_runners(members: Array, seen: Dictionary) -> void:
 			hope += float(numbers.rout_rise)
 
 
-## The nearest enemy vehicle it sees, coming on while it fires back.
+## The nearest enemy vehicle or squad it sees, coming on while it fires back.
 func _coming_on(members: Array, seen: Dictionary, dt: float) -> void:
 	var nearest: Dictionary = {}
 	var from := Vector3.ZERO
 	var best: float = INF
 	for contact in seen.values():
-		if contact.kind != "vehicle":
+		if contact.kind != "vehicle" and contact.kind != "squad":
 			continue
 		for member in members:
 			if member.wrecked:
