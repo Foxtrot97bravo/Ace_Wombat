@@ -122,6 +122,10 @@ var rounds_to_fire: int = 0
 ## Its rifles and machine guns fire no rounds yet (GROK.md): the count a
 ## unit's hope watches for fire thrown back stays at 0.
 var rounds_fired: int = 0
+## The shoulder-fired anti-air missile it also carries, every few waves one
+## squad (the True Star; columns.json's anti_air_missile), or "" for none.
+## Firing it, its lock and when to fire are missile work (GROK.md).
+var anti_air_missile: String = ""
 
 var controls := DriveInput.new()
 
