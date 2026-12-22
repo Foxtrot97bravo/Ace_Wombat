@@ -119,6 +119,9 @@ var ammo: int = -1
 var load_full: int = -1
 var shells_to_fire: int = 0
 var rounds_to_fire: int = 0
+## Its rifles and machine guns fire no rounds yet (GROK.md): the count a
+## unit's hope watches for fire thrown back stays at 0.
+var rounds_fired: int = 0
 
 var controls := DriveInput.new()
 
