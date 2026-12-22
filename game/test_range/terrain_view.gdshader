@@ -33,6 +33,14 @@ float noise_at(vec2 p, float size) {
 	return texture(detail, p / size).r;
 }
 
+// The same noise laid on the ground from above and, on slopes, from the
+// side the slope faces as well, each by how much the ground faces that way,
+// so cliffs get the pattern across them instead of streaks running down them.
+float face_noise(vec3 w, vec3 faces, float size) {
+	return faces.y * texture(detail, w.xz / size).r + faces.x * texture(detail, w.zy / size).r
+		+ faces.z * texture(detail, w.xy / size).r;
+}
+
 // How much of a pattern this many metres across survives at this pixel's
 // footprint: 1 when it's many pixels wide, 0 when it's under one.
 float keep(float size_m, float footprint) {
@@ -58,11 +66,14 @@ void fragment() {
 	float h = world_position.y;
 	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
 	float footprint = max(fwidth(p.x), fwidth(p.y));
+	// Which way the ground faces, for laying the noise on slopes.
+	vec3 faces = pow(abs(world_normal), vec3(4.0));
+	faces /= faces.x + faces.y + faces.z;
 
 	float n_big = noise_at(p, 1100.0);
-	float n_mid = noise_at(p, 170.0);
-	float n_small = noise_at(p, 24.0);
-	float n_fine = noise_at(p, 4.3);
+	float n_mid = face_noise(world_position, faces, 170.0);
+	float n_small = face_noise(world_position, faces, 24.0);
+	float n_fine = face_noise(world_position, faces, 4.3);
 
 	// Fields: a cell grid turned off north, each cell split once across or
 	// along at its own place, each part its own crop.
