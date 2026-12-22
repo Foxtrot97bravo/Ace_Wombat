@@ -7,7 +7,10 @@
 ## landing on them that they can't answer, when one of their own goes up or
 ## the losses come fast, and when the enemy keeps coming whatever they throw
 ## back. It rises when they see their own jets hitting the enemy in front of
-## them, or when friends arrive. Nothing else moves it, and it never comes
+## them, when friends arrive, or when they see the other side break: each
+## enemy vehicle they see running from them lifts it, once (Kish, December
+## 2026), so a unit that sees its enemy break holds on through the last
+## losses its shells still bring. Nothing else moves it, and it never comes
 ## back on its own. The unit breaks when its hope is gone, and whatever its
 ## hope once it has lost its share of its strength, drawn for each unit
 ## between the True Star's 30 and 40 percent. Broken, it stays broken.
@@ -42,6 +45,8 @@ var _reloads := PackedInt32Array()
 var _rounds := PackedInt32Array()
 var _known_friends: Dictionary = {}
 var _looked: bool = false
+## The enemy vehicles its crews have seen running from it, once each.
+var _seen_running: Dictionary = {}
 
 
 ## Gives a unit of these members its hope, from the hope numbers, its break
@@ -223,10 +228,40 @@ func _look(tick: int, members: Array, sights: Array, seen: Dictionary) -> void:
 			if _looked:
 				hope += float(numbers.friend_rise) * weight
 	_looked = true
+	_see_runners(members, seen)
 	if friends > 0.0 and enemies > friends:
 		hope -= float(numbers.outnumbered_per_s) * minf(enemies / friends - 1.0, float(numbers.outnumbered_most)) * dt
 	if tick - _last_shot <= roundi(float(numbers.fired_s) * SimConstants.TICK_RATE):
 		_coming_on(members, seen, dt)
+
+
+## Seeing the other side break: each enemy vehicle its crews see running
+## from it, moving away from the nearest of its living members faster than
+## running_m_s, lifts its hope by rout_rise, once.
+func _see_runners(members: Array, seen: Dictionary) -> void:
+	var fast: float = float(numbers.get("running_m_s", INF))
+	for key in seen:
+		var contact: Dictionary = seen[key]
+		if contact.kind != "vehicle" or _seen_running.has(key):
+			continue
+		var from := Vector3.ZERO
+		var best: float = INF
+		for member in members:
+			if member.wrecked:
+				continue
+			var d: float = member.position.distance_to(contact.at)
+			if d < best:
+				best = d
+				from = member.position
+		if best == INF:
+			return
+		var away: Vector3 = contact.at - from
+		away.y = 0.0
+		if away.length() < 1.0:
+			continue
+		if Vector3(contact.heading).dot(away.normalized()) > fast:
+			_seen_running[key] = true
+			hope += float(numbers.rout_rise)
 
 
 ## The nearest enemy vehicle it sees, coming on while it fires back.
