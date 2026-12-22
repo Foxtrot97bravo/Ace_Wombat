@@ -1,5 +1,5 @@
 {
-	"note": "Ground vehicles' guns (Prototype missions: Front Line). Game numbers, all drafts: the turret's pivot height above the vehicle's base and the barrel's length from it; how fast the turret turns and the gun lifts, \u00b0/s, and how low and high it can point; for a gun firing shells (shells.json), the shell, its muzzle velocity, its spread (one standard deviation) and the reload time; for a gun firing rounds (Stage 11's rounds), its rounds per second, muzzle velocity, drag, damage, spread, barrels and self-destruct time, as the jets' guns have (data/guns/guns.json: a round of the twin 35 mm does a little more than the jets' 30 mm's 3.4). The gunner lays the gun with a human error (one standard deviation, mrad), fires once the gun is laid within its tolerance, and only at targets within the gun's reach. Each gun carries a load (shells or rounds), drafted from real vehicles: a main battle tank about 40 shells, a twin 35 mm anti-air gun 640 rounds; empty, it can't fire until a supply truck tops it up (resupply.json).",
+	"note": "Ground vehicles' guns (Prototype missions: Front Line). Game numbers, all drafts: the turret's pivot height above the vehicle's base and the barrel's length from it; how fast the turret turns and the gun lifts, \u00b0/s, and how low and high it can point; for a gun firing shells (shells.json), the shell, its muzzle velocity, its spread (one standard deviation) and the reload time; for a gun firing rounds (Stage 11's rounds), its rounds per second, muzzle velocity, drag, damage, spread, barrels and self-destruct time, as the jets' guns have (data/guns/guns.json: a round of the twin 35 mm does a little more than the jets' 30 mm's 3.4). The gunner lays the gun with a human error (one standard deviation, mrad), fires once the gun is laid within its tolerance, and only at targets within the gun's reach. Each gun carries a load (shells or rounds), drafted from real vehicles: a main battle tank about 40 shells, a twin 35 mm anti-air gun 640 rounds; empty, it can't fire until a supply truck tops it up (resupply.json). An infantry squad's anti-tank weapon is laid the same way, keyed by the squad's kind (squads.json; Front Line piece 12): a MAAWS-style recoilless rifle (84 mm, 255 m/s, a round every 10 s, six rounds carried, reaching 500 m) and an M72-style one-shot launcher (66 mm, 145 m/s, one rocket, reaching 200 m), fired from the shoulder a metre up. Drafts from the real weapons until Kish decides.",
 	"tank": {
 		"pivot_m": 2.0,
 		"barrel_m": 5.5,
@@ -35,6 +35,38 @@
 		},
 		"reach_m": 3500.0,
 		"load": 640,
+		"lay_error_mrad": 2.0,
+		"lay_tolerance_mrad": 3.0
+	},
+	"recoilless_squad": {
+		"pivot_m": 1.0,
+		"barrel_m": 0.6,
+		"traverse_dps": 60.0,
+		"elevate_dps": 30.0,
+		"lowest_deg": -20.0,
+		"highest_deg": 30.0,
+		"shell": "recoilless_round",
+		"muzzle_m_s": 255.0,
+		"dispersion_mrad": 1.0,
+		"reload_s": 10.0,
+		"reach_m": 500.0,
+		"load": 6,
+		"lay_error_mrad": 1.5,
+		"lay_tolerance_mrad": 2.0
+	},
+	"launcher_squad": {
+		"pivot_m": 1.0,
+		"barrel_m": 0.5,
+		"traverse_dps": 60.0,
+		"elevate_dps": 30.0,
+		"lowest_deg": -20.0,
+		"highest_deg": 30.0,
+		"shell": "launcher_rocket",
+		"muzzle_m_s": 145.0,
+		"dispersion_mrad": 2.5,
+		"reload_s": 1.0,
+		"reach_m": 200.0,
+		"load": 1,
 		"lay_error_mrad": 2.0,
 		"lay_tolerance_mrad": 3.0
 	}

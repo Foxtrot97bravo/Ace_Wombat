@@ -1,5 +1,5 @@
 {
-	"note": "Shells ground guns fire (Prototype missions: Front Line): each flies as a Stage 10 bomb body, under gravity and its drag (drag area, m², times the drag factor by Mach), and bursts with a blast like a bomb's (direct hit on the box it strikes, the full blast within full_within_m, falling off to nothing at edge_m). Game numbers, all drafts, as the True Star has none: a tank shell's direct hit takes two thirds of a tank, and its blast wrecks anything lighter close by. A naval shell (a destroyer's 127 mm, data/naval/ships.json) carries more explosive: its direct hit takes most of a tank, and its blast wrecks a scout car or a truck within a few metres. A burst on open ground, a road or sand leaves a crater crater_m wide that stays (sim/world/craters.gd; placeholders until Kish decides). Men in the open within men_m of a shell's burst are killed (sim/bodies/squad.gd), drafts until Kish decides (Front Line piece 12).",
+	"note": "Shells ground guns fire (Prototype missions: Front Line): each flies as a Stage 10 bomb body, under gravity and its drag (drag area, m², times the drag factor by Mach), and bursts with a blast like a bomb's (direct hit on the box it strikes, the full blast within full_within_m, falling off to nothing at edge_m). Game numbers, all drafts, as the True Star has none: a tank shell's direct hit takes two thirds of a tank, and its blast wrecks anything lighter close by. A naval shell (a destroyer's 127 mm, data/naval/ships.json) carries more explosive: its direct hit takes most of a tank, and its blast wrecks a scout car or a truck within a few metres. A burst on open ground, a road or sand leaves a crater crater_m wide that stays (sim/world/craters.gd; placeholders until Kish decides). Men in the open within men_m of a shell's burst are killed (sim/bodies/squad.gd), drafts until Kish decides (Front Line piece 12). The infantry's anti-tank rounds (Front Line piece 12; gunnery.json's recoilless_squad and launcher_squad): a MAAWS-style recoilless rifle round (84 mm, 3.2 kg) and an M72-style one-shot launcher's rocket (66 mm, 1 kg), each flown unpowered from its muzzle velocity. Their shaped charges make little blast but a hard direct hit: the recoilless round's takes three quarters of a tank and wrecks anything lighter, the rocket's half a tank. A tank's front armour turns both: struck on its front (the round coming at it from within front_arc_deg of its nose), a tank takes only front_shares of the direct hit, so infantry threaten tanks only caught side-on, as the True Star has it. Drafts until Kish decides.",
 	"tank_shell": {
 		"name": "Tank shell",
 		"mass_kg": 23,
@@ -13,5 +13,19 @@
 		"drag_area_m2": 0.0127,
 		"drag_mach": [[0, 0.2], [0.8, 0.22], [1.0, 0.4], [1.2, 0.38], [2.0, 0.3], [3.0, 0.26], [4.0, 0.24]],
 		"blast": {"direct_hit": 500, "full_within_m": 6.0, "full": 150, "edge_m": 20.0, "crater_m": 2.5, "men_m": 18.0}
+	},
+	"recoilless_round": {
+		"name": "Recoilless rifle round",
+		"mass_kg": 3.2,
+		"drag_area_m2": 0.00554,
+		"drag_mach": [[0, 0.2], [0.8, 0.22], [1.0, 0.4], [1.2, 0.38], [2.0, 0.3]],
+		"blast": {"direct_hit": 450, "full_within_m": 1.0, "full": 40, "edge_m": 4.0, "crater_m": 0.5, "men_m": 6.0, "front_shares": {"tank": 0.1}, "front_arc_deg": 30.0}
+	},
+	"launcher_rocket": {
+		"name": "One-shot launcher rocket",
+		"mass_kg": 1.0,
+		"drag_area_m2": 0.00342,
+		"drag_mach": [[0, 0.3], [0.8, 0.32], [1.0, 0.5], [1.2, 0.46], [2.0, 0.36]],
+		"blast": {"direct_hit": 300, "full_within_m": 0.5, "full": 30, "edge_m": 3.0, "crater_m": 0.3, "men_m": 4.0, "front_shares": {"tank": 0.05}, "front_arc_deg": 30.0}
 	}
 }
