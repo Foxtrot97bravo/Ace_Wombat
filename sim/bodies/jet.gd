@@ -149,7 +149,9 @@ var fbw_alpha_lead: float = 0.3
 ## multiplied by it. Turns, rolls and climbs take the same time; speeds, the
 ## distances they cover and the sound barrier all scale.
 var speed_ratio: float = 1.0
-## How hard the engine pushes, on top of that.
+## How hard the engine pushes, on top of that, below the sound barrier: the
+## extra fades out between Mach 0.8 and 1, so the jet gets up to speed
+## quicker without its top speed running away.
 var thrust_scale: float = 1.0
 ## The wing works at this many times the jet's angle of attack: the same
 ## lift, drag and pitch at that many times fewer degrees, so the nose sits
@@ -1074,7 +1076,7 @@ func thrust_at(altitude: float, flight_mach: float, core: float, wet: float) -> 
 	var sigma: float = Atmosphere.density(altitude * height_scale) / SEA_LEVEL_DENSITY
 	var dry: float = (thrust_idle + (thrust_military - thrust_idle) * core) * pow(sigma, dry_density_exponent) * dry_ram.at(flight_mach)
 	var boost: float = wet * (afterburner_peak() - thrust_military) * pow(sigma, afterburner_density_exponent) * afterburner_ram.at(flight_mach)
-	return (dry + boost) * thrust_scale
+	return (dry + boost) * lerpf(thrust_scale, 1.0, smoothstep(0.8, 1.0, flight_mach))
 
 
 ## The linear and angular accelerations for a state: [world m/s², body rad/s²].
