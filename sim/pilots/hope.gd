@@ -156,7 +156,7 @@ func fired_lately(key: String, tick: int) -> bool:
 
 
 ## Whether an enemy its crews see (keyed `key`, at `at`) is still in the
-## fight, as of its last update: they saw it fire on it within fired_s, or
+## fight, as of its last update: they saw it fire on it within still_fighting_s, or
 ## it is within with_firing_m of one in sight that they did, its unit still
 ## fighting even where it doesn't fire itself.
 func still_fighting(key: String, at: Vector3) -> bool:
