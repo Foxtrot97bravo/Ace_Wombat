@@ -64,8 +64,23 @@
 ## Its wrecks stay where they are, and it stops fighting: fighting() is false,
 ## and whoever lays its guns leaves them be.
 ##
-## A column is an input source like a pilot: its drivers' controls are
-## recorded in the tick history.
+## Its infantry (take_platoon; Front Line piece 12): squads riding its tanks
+## and trucks, each with a leader (squad_leader.gd), its men's own sight and,
+## with an anti-tank weapon, a gunner. On the march they ride. Once the wave
+## sets up they get off as their vehicles stop, and each squad takes a place
+## in the line midway between the two tanks of a pair, running there; then
+## they bound as the tanks do, in pairs of squads, one running up to the next
+## line while the other holds, and the line moves up only once they're up too
+## (or have been at it stall_s). Wherever they stop they go to ground, spread
+## out. Pursuing, those on foot run after the line. Its fight over, a fresh
+## wave waits for its squads to get back on (each to its own vehicle, or the
+## nearest with a seat free) before it drives on, for up to remount_most_s;
+## any left on foot then stay where they are and dig in. Digging in, they get
+## off and dig in where they stand. Broken, those riding run home with their
+## vehicles and those on foot run home on foot, back along the route.
+##
+## A column is an input source like a pilot: its drivers' and its squad
+## leaders' controls are recorded in the tick history.
 extends RefCounted
 
 const RoadDriver = preload("res://sim/pilots/road_driver.gd")
@@ -74,6 +89,7 @@ const Sight = preload("res://sim/pilots/sight.gd")
 const Hope = preload("res://sim/pilots/hope.gd")
 const Gunner = preload("res://sim/pilots/gunner.gd")
 const DriveInput = preload("res://sim/drive_input.gd")
+const SquadLeader = preload("res://sim/pilots/squad_leader.gd")
 
 ## A vehicle within this of its lane is on it. Digging in, one pulling off
 ## keeps at least this far behind the next one ahead on its lane, and lanes
@@ -95,6 +111,9 @@ const MIN_PAIR_ROOM_M: float = 12.0
 ## this long and none of its enemies still fighting for this long, s.
 const ROUTED_S: float = 1.0
 const LONG_AGO: int = -(1 << 40)
+## A squad pursuing or running home makes for a point this far along the
+## route from where it is, on its own line beside it, m.
+const SQUAD_LOOK_M: float = 60.0
 
 enum Role { SCOUT, TANK, ANTI_AIR, TRUCK }
 ## A pair's phase: its first tank moving up to the next line while the other
@@ -167,6 +186,28 @@ var gunners: Array = []
 var _line: RefCounted = RoadDriver.new()
 ## Broken: the order its living vehicles run home in, fixed at the break.
 var _run_order: Array = []
+## Its infantry (take_platoon): its squads (squad.gd), each one's leader, its
+## men's sight and its gunner (null with no anti-tank weapon); the vehicle of
+## the column each rode out on (its place in vehicles), or -1; each one's
+## place in the line, [how far right of the road it keeps (left if less than
+## zero), how far back of the line, m], or null; and whether each was left
+## behind when the wave drove on.
+var squads: Array = []
+var leaders: Array = []
+var squad_sights: Array = []
+var squad_gunners: Array = []
+var carriers: Array = []
+var squad_places: Array = []
+var left_behind: Array = []
+## The squads two by two, bounding as the tank pairs do: {"front", "rear"
+## (-1 for one alone), "phase", "since"}.
+var squad_pairs: Array = []
+## Each squad's controls this tick, worked out with its vehicles' (control).
+var squad_drives: Array = []
+## Waiting for its squads to get back on after its fight: the tick it began,
+## or -1; and the seat each squad on foot makes for, {squad: [vehicle, seat]}.
+var _remount_since: int = -1
+var _claims: Dictionary = {}
 
 
 ## Forms a column of vehicles already in the world (in marching order) on a
@@ -211,14 +252,56 @@ func form(members: Array, points: Array, data: Dictionary, sight_numbers: Dictio
 	places.resize(vehicles.size())
 
 
+## Gives the column its infantry: squads already in the world (squad.gd), in
+## order, and for each the vehicle of the column it rides (its place in
+## vehicles), or -1 for one on foot. Each gets a leader, and its men a sight
+## from the sight numbers, their looks spread among its crews'.
+func take_platoon(members: Array, rides: Array, sight_numbers: Dictionary = {}) -> void:
+	squads = members
+	carriers = rides.duplicate()
+	leaders = []
+	squad_sights = []
+	squad_gunners = []
+	squad_places = []
+	left_behind = []
+	squad_drives = []
+	var crews: int = vehicles.size() + squads.size()
+	for k in squads.size():
+		var leader: RefCounted = SquadLeader.new().lead(squads[k])
+		leaders.append(leader)
+		var sight: RefCounted = Sight.new()
+		if not sight_numbers.is_empty():
+			sight.configure(squads[k].id, sight_numbers)
+		sight.phase = (look_offset + ((vehicles.size() + k) * Sight.LOOK_TICKS) / crews) % Sight.LOOK_TICKS
+		squad_sights.append(sight)
+		squad_gunners.append(null)
+		squad_places.append(null)
+		left_behind.append(false)
+		squad_drives.append(leader.control())
+	var unit: Array = _unit()
+	for sight in sights + squad_sights:
+		sight.unit = unit
+	squad_pairs = []
+	for k in range(0, squads.size(), 2):
+		squad_pairs.append({"front": k, "rear": k + 1 if k + 1 < squads.size() else -1, "phase": Phase.FRONT_MOVES,
+			"since": 0})
+
+
+## Everyone in the wave, its vehicles and its squads: its crews know of
+## them without looking.
+func _unit() -> Array:
+	return vehicles + squads
+
+
 ## Gives the column its hope, from the hope numbers (res://data/ground/hope.json)
 ## and its own seed: its crews start listening, and it can break. A test may
 ## hand it another hope script.
 func give_hope(hope_numbers: Dictionary, unit_seed: int, script: GDScript = Hope) -> void:
 	hope = script.new()
 	hope.configure(hope_numbers, unit_seed, vehicles)
-	for sight in sights:
-		sight.unit = vehicles
+	var unit: Array = _unit()
+	for sight in sights + squad_sights:
+		sight.unit = unit
 		sight.hear_m = float(hope_numbers.near_m)
 		sight.strike_m = float(hope_numbers.strike_m)
 
@@ -237,6 +320,14 @@ func man_guns(shell_types: Array, round_types: Array, salt: int) -> void:
 		gunner.take_post(vehicle, sights[i], shell_types[vehicle.shell_type] if vehicle.fires_shells else null,
 				null if vehicle.fires_shells else round_types[vehicle.gun_type], salt + i)
 		gunners.append(gunner)
+	# Its squads' anti-tank weapons, laid as a tank's gun is.
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		squad_gunners[k] = null
+		if squad.has_gun:
+			var gunner: RefCounted = Gunner.new()
+			gunner.take_post(squad, squad_sights[k], shell_types[squad.shell_type], null, salt + vehicles.size() + k)
+			squad_gunners[k] = gunner
 
 
 ## Whether its crews are still fighting: not once it has broken.
@@ -249,9 +340,9 @@ func report_contact(along: float) -> void:
 	contact = minf(contact, along)
 
 
-## Every crew looks out through its sight, each on its own phase, and the
-## column hears of every enemy vehicle any of them has spotted, where it lies
-## along the route.
+## Every crew looks out through its sight, each on its own phase, its squads'
+## men too, and the column hears of every enemy vehicle and squad any of them
+## has spotted, where it lies along the route.
 ## Given hope, it takes in what they saw and heard, and runs once it breaks.
 ## It keeps the world's time by its crews'. This is the column's only way to
 ## the world; call it every tick.
@@ -264,15 +355,18 @@ func look(world: RefCounted) -> void:
 		if vehicles[i].wrecked:
 			continue
 		if sights[i].look(world, vehicles[i], side):
-			for seen in sights[i].spotted():
-				if seen.kind == "vehicle":
-					report_contact(_line.nearest_along(Vector2(seen.at.x, seen.at.z)))
-					_sighted = true
-					if seen.in_sight and _fights_on(vehicles[i], seen):
-						engaged = true
-					elif seen.in_sight and _runs_from(vehicles[i], seen):
-						running = true
+			var took: int = _take_in(vehicles[i], sights[i])
+			engaged = engaged or took & 1 != 0
+			running = running or took & 2 != 0
 		ticks = sights[i].now
+	for k in squads.size():
+		if squads[k].wrecked:
+			continue
+		if squad_sights[k].look(world, squads[k], side):
+			var took: int = _take_in(squads[k], squad_sights[k])
+			engaged = engaged or took & 1 != 0
+			running = running or took & 2 != 0
+		ticks = squad_sights[k].now
 	if engaged:
 		_last_engaged = ticks
 		_fought = true
@@ -284,6 +378,23 @@ func look(world: RefCounted) -> void:
 	var stock: bool = (ticks + look_offset) % Sight.LOOK_TICKS == 0
 	if hope != null and not broken and hope.update(ticks, vehicles, sights, stock):
 		_run_home()
+
+
+## What one crew or squad (`body`) spotted, taken in: every enemy vehicle or
+## squad is reported where it lies along the route. Returns 1 if one in
+## sight still fights it, plus 2 if one in sight runs from it.
+func _take_in(body: RefCounted, sight: RefCounted) -> int:
+	var took: int = 0
+	for seen in sight.spotted():
+		if seen.kind != "vehicle" and seen.kind != "squad":
+			continue
+		report_contact(_line.nearest_along(Vector2(seen.at.x, seen.at.z)))
+		_sighted = true
+		if seen.in_sight and _fights_on(body, seen):
+			took |= 1
+		elif seen.in_sight and _runs_from(body, seen):
+			took |= 2
+	return took
 
 
 func scouts_lost() -> bool:
@@ -299,6 +410,7 @@ func control() -> Array:
 	var drives: Array = _run() if broken else _march()
 	_lay_guns(drives)
 	_take_cover(drives)
+	_lead_squads()
 	return drives
 
 
@@ -336,11 +448,16 @@ func _lay_guns(drives: Array) -> void:
 
 ## The drivers' controls on the march, set up, and once dug in.
 func _march() -> Array:
+	var remounting: bool = false
 	if _fight_over() and not dug_in:
 		if _spent():
 			_dig_in()
+		elif _waiting_for_squads():
+			remounting = true
 		else:
 			_drive_on()
+	if not remounting:
+		_remount_since = -1
 	if dug_in:
 		return _hold()
 	var lost: bool = scouts_lost()
@@ -377,7 +494,12 @@ func _march() -> Array:
 		if ahead >= 0:
 			_follow(i, ahead)
 		ahead = i
-	if pursuing:
+	if remounting:
+		# Every vehicle holds where it is while its squads get back on.
+		for i in vehicles.size():
+			if not vehicles[i].wrecked and not drivers[i].pulled_off:
+				_hold_here(i)
+	elif pursuing:
 		_pursue()
 	elif bounding and not deployed:
 		_form_line()
@@ -445,7 +567,7 @@ func _start_bounding() -> void:
 		lead = _line.along
 	line_at = minf(lead + float(numbers.deploy_ahead_m), _line_end())
 	_take_places(line_at)
-	for pair in pairs:
+	for pair in pairs + squad_pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.since = ticks
 
@@ -476,7 +598,13 @@ func set_up_in_place() -> void:
 			drivers[i].follow(_where_it_stands(vehicle), vehicle)
 			drivers[i].lane = 0.0
 			drivers[i].pulled_off = true
-	for pair in pairs:
+	# Its squads: riding, they take their places from the pairs' once off;
+	# on foot, they keep where they stand.
+	_squad_places()
+	for k in squads.size():
+		if squads[k].riding < 0 and not squads[k].wrecked:
+			squad_places[k] = [_squad_off_road(k), maxf(line_at - _squad_along(k), 0.0)]
+	for pair in pairs + squad_pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.since = ticks
 
@@ -496,6 +624,33 @@ func _take_places(at: float) -> void:
 	for i in vehicles.size():
 		if places[i] != null:
 			drivers[i].lane = places[i][0]
+	_squad_places()
+
+
+## Each squad's place in the line, from the tanks' places: squad k midway
+## between the two tanks of pair k (the tanks' pairs taken in turn again for
+## more squads than pairs, each turn a quarter of spread_m farther right), as
+## far back as the farther of the two; beside a tank alone, spread_m / 2 out
+## from it, away from the road.
+func _squad_places() -> void:
+	var spread: float = float(numbers.spread_m)
+	for k in squads.size():
+		squad_places[k] = null
+		if pairs.is_empty():
+			continue
+		var pair: Dictionary = pairs[k % pairs.size()]
+		var a: Variant = places[pair.front]
+		var b: Variant = places[pair.rear] if pair.rear >= 0 else null
+		if a == null:
+			continue
+		var lane: float = float(a[0])
+		var back: float = float(a[1])
+		if b != null:
+			lane = 0.5 * (float(a[0]) + float(b[0]))
+			back = maxf(back, float(b[1]))
+		else:
+			lane += (1.0 if lane >= 0.0 else -1.0) * 0.5 * spread
+		squad_places[k] = [lane + 0.25 * spread * float(k / pairs.size()), back]
 
 
 ## How far out from the road's centre line to one side (1 right, -1 left) the
@@ -755,12 +910,83 @@ func _bound() -> void:
 	for i in vehicles.size():
 		if roles[i] == Role.ANTI_AIR and places[i] != null and not vehicles[i].wrecked:
 			_go_to(i, line_at - places[i][1])
-	if all_up and next > line_at + PLACE_AGREE_M:
+	var squads_up: bool = _bound_squads(next, stall)
+	if all_up and squads_up and next > line_at + PLACE_AGREE_M:
 		line_at = next
 		_take_places(line_at)
-		for pair in pairs:
+		for pair in pairs + squad_pairs:
 			pair.phase = Phase.FRONT_MOVES
 			pair.since = ticks
+
+
+## Its squads bounding to the next line, as the tank pairs do: in each pair
+## of squads on foot, the first runs up to its place there while the other
+## holds where it is, then the other runs up while the first holds. Returns
+## whether every pair is up, or has been at its move for `stall` ticks.
+func _bound_squads(next: float, stall: int) -> bool:
+	var all_up: bool = true
+	for pair in squad_pairs:
+		var front_on: bool = _in_the_line(pair.front)
+		var rear_on: bool = pair.rear >= 0 and _in_the_line(pair.rear)
+		if not front_on and not rear_on:
+			continue
+		var mover: int = pair.front if front_on else pair.rear
+		var partner: int = pair.rear if front_on and rear_on else -1
+		if pair.phase == Phase.FRONT_MOVES:
+			_squad_to(mover, next)
+			if partner >= 0:
+				leaders[partner].stay()
+			if leaders[mover].there():
+				pair.phase = Phase.REAR_CLOSES if partner >= 0 else Phase.UP
+				pair.since = ticks
+		elif pair.phase == Phase.REAR_CLOSES and partner >= 0:
+			leaders[mover].stay()
+			_squad_to(partner, next)
+			if leaders[partner].there():
+				pair.phase = Phase.UP
+				pair.since = ticks
+		else:
+			pair.phase = Phase.UP
+			leaders[mover].stay()
+			if partner >= 0:
+				leaders[partner].stay()
+		if pair.phase != Phase.UP and ticks - pair.since < stall:
+			all_up = false
+	return all_up
+
+
+## Whether squad k fights in the line: alive, on foot, with a place in it.
+func _in_the_line(k: int) -> bool:
+	return not squads[k].wrecked and squads[k].riding < 0 and squad_places[k] != null and not left_behind[k]
+
+
+## Sends squad k running to its place behind the line standing `at` along
+## the route.
+func _squad_to(k: int, at: float) -> void:
+	var place: Array = squad_places[k]
+	var p: Vector2 = _route_point(at - float(place[1]), float(place[0]))
+	leaders[k].go_to(p.x, p.y, true)
+
+
+## The point `off` m right of the route (left if less than zero) where it
+## stands `along` m along it.
+func _route_point(along: float, off: float) -> Vector2:
+	var a: float = clampf(along, 0.0, _line.length())
+	var h: float = _line.heading_at(a)
+	return _line.point_at(a) + Vector2(cos(h), sin(h)) * off
+
+
+## How far along the route squad k stands, and how far right of it (left if
+## less than zero), m.
+func _squad_along(k: int) -> float:
+	return _line.nearest_along(Vector2(squads[k].position.x, squads[k].position.z))
+
+
+func _squad_off_road(k: int) -> float:
+	var at := Vector2(squads[k].position.x, squads[k].position.z)
+	var a: float = _line.nearest_along(at)
+	var h: float = _line.heading_at(a)
+	return (at - _line.point_at(a)).dot(Vector2(cos(h), sin(h)))
 
 
 ## Seeing the other side break (Kish, December 2026): once its crews have
@@ -807,7 +1033,7 @@ func _set_up_again() -> void:
 	_deploying = 0
 	line_at = minf(_foremost_in_line(), _line_end())
 	_take_places(line_at)
-	for pair in pairs:
+	for pair in pairs + squad_pairs:
 		pair.phase = Phase.FRONT_MOVES
 		pair.since = ticks
 
@@ -951,6 +1177,11 @@ func _drive_on() -> void:
 		if roles[i] == Role.SCOUT and not vehicles[i].wrecked and drivers[i].pulled_off:
 			drivers[i].follow(route, vehicles[i])
 			drivers[i].pulled_off = false
+	# Any squad still on foot is left where it is.
+	for k in squads.size():
+		if not squads[k].wrecked and squads[k].riding < 0:
+			left_behind[k] = true
+	_remount_since = -1
 
 
 ## Digging in: every vehicle still on the road pulls off onto a verge,
@@ -1087,3 +1318,150 @@ func _hold() -> Array:
 			driver.stop_at = hold_at[i] + vehicles[i].half.z
 		drives.append(driver.control(vehicles[i]))
 	return drives
+
+
+## Whether it waits for its squads to get back on before it drives on: it
+## has waited less than remount_most_s, and some squad on foot has a seat in
+## the column to make for (_claim_seats). It starts waiting the first time.
+func _waiting_for_squads() -> bool:
+	if squads.is_empty():
+		return false
+	if _remount_since < 0:
+		_remount_since = ticks
+	if ticks - _remount_since >= roundi(float(numbers.get("remount_most_s", 600.0)) * SimConstants.TICK_RATE):
+		_claims = {}
+		return false
+	_claim_seats()
+	return not _claims.is_empty()
+
+
+## The seat each squad on foot makes for, in squad order: its own vehicle's,
+## if that's alive and the seat free, or else the nearest free seat on a
+## living vehicle of the column. A seat a squad rides, or one an earlier
+## squad makes for, is taken.
+func _claim_seats() -> void:
+	_claims = {}
+	if _world == null:
+		return
+	var taken: Dictionary = {}
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		if squad.wrecked or squad.riding < 0:
+			continue
+		var v: int = vehicles.find(_world.vehicles[squad.riding])
+		if v >= 0:
+			taken[Vector2i(v, vehicles[v].seats.find(squad.seat))] = true
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		if squad.wrecked or squad.riding >= 0 or left_behind[k]:
+			continue
+		var best := Vector2i(-1, -1)
+		var nearest: float = INF
+		var own: int = carriers[k]
+		if own >= 0 and not vehicles[own].wrecked:
+			for n in vehicles[own].seats.size():
+				if not taken.has(Vector2i(own, n)):
+					best = Vector2i(own, n)
+					break
+		if best.x < 0:
+			for v in vehicles.size():
+				if vehicles[v].wrecked:
+					continue
+				for n in vehicles[v].seats.size():
+					var d: float = squad.position.distance_squared_to(vehicles[v].position)
+					if not taken.has(Vector2i(v, n)) and d < nearest:
+						nearest = d
+						best = Vector2i(v, n)
+		if best.x >= 0:
+			taken[best] = true
+			_claims[k] = best
+
+
+## Its squads' orders this tick, by what the wave is doing, and their
+## controls into squad_drives: their leaders take them there, and their
+## gunners lay their anti-tank weapons while it fights.
+func _lead_squads() -> void:
+	var fight: bool = fighting()
+	for k in squads.size():
+		var squad: RefCounted = squads[k]
+		var leader: RefCounted = leaders[k]
+		leader.held = 0
+		if squad.wrecked:
+			leader.stay()
+		elif broken:
+			_squad_runs_home(k)
+		elif dug_in or left_behind[k]:
+			leader.stay()
+			leader.held = DriveInput.GET_OFF | DriveInput.COVER | DriveInput.DIG | DriveInput.SPREAD
+		elif _remount_since >= 0:
+			_squad_remounts(k)
+		elif pursuing:
+			_squad_pursues(k)
+		elif bounding:
+			_squad_sets_up(k)
+		elif squad.riding < 0:
+			# On the march on foot: its vehicle was lost under it, and it stays.
+			left_behind[k] = true
+			leader.stay()
+			leader.held = DriveInput.COVER | DriveInput.DIG | DriveInput.SPREAD
+		else:
+			leader.stay()
+		var drive: RefCounted = leader.control()
+		if squad_gunners[k] != null and fight and not squad.wrecked:
+			squad_gunners[k].control(ticks, drive)
+		squad_drives[k] = drive
+
+
+## Set up: riding, it gets off once its vehicle is slow enough; on foot, it
+## goes to ground spread out wherever it stops, forming up at its place in
+## the line while the line forms. Bounding, its pair's orders this tick
+## stand (_bound_squads).
+func _squad_sets_up(k: int) -> void:
+	if squads[k].riding >= 0:
+		leaders[k].stay()
+		leaders[k].held = DriveInput.GET_OFF
+		return
+	leaders[k].held = DriveInput.COVER | DriveInput.SPREAD
+	if squad_places[k] == null:
+		leaders[k].stay()
+	elif not deployed:
+		_squad_to(k, line_at)
+
+
+## Pursuing: riding, it rides on; on foot, it runs after the line, spread
+## out, keeping the way it stands off the road.
+func _squad_pursues(k: int) -> void:
+	if squads[k].riding >= 0:
+		leaders[k].stay()
+		return
+	leaders[k].held = DriveInput.SPREAD
+	var p: Vector2 = _route_point(_squad_along(k) + SQUAD_LOOK_M, _squad_off_road(k))
+	leaders[k].go_to(p.x, p.y, true)
+
+
+## Its fight over and waiting for its squads: on foot, each runs to the seat
+## it makes for and gets on; one with none to make for holds.
+func _squad_remounts(k: int) -> void:
+	if squads[k].riding >= 0:
+		leaders[k].stay()
+		return
+	var claim: Variant = _claims.get(k)
+	if claim == null:
+		leaders[k].stay()
+		leaders[k].held = DriveInput.COVER | DriveInput.SPREAD
+		return
+	var vehicle: RefCounted = vehicles[claim.x]
+	var seat: Vector3 = vehicle.position + vehicle.orientation() * vehicle.seats[claim.y]
+	leaders[k].held = DriveInput.GET_ON
+	leaders[k].go_to(seat.x, seat.z, true)
+
+
+## Broken: riding, it runs home with its vehicle; on foot, it runs home back
+## along the route, keeping the way it stands off the road.
+func _squad_runs_home(k: int) -> void:
+	var along: float = _squad_along(k)
+	if squads[k].riding >= 0 or along <= SquadLeader.THERE_M:
+		leaders[k].stay()
+		return
+	var p: Vector2 = _route_point(maxf(along - SQUAD_LOOK_M, 0.0), _squad_off_road(k))
+	leaders[k].go_to(p.x, p.y, true)
