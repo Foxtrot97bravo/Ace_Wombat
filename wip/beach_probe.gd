@@ -16,7 +16,7 @@ func _initialize() -> void:
 	print("beach ", map.front_line.beach, " carrier waters ", map.front_line.carrier_waters)
 	var z: float = 300.0
 	while z <= 2700.0:
-		var shore: float = Fleet.waterline_x(world, z, -15000.0)
+		var shore: float = Fleet.shore_x(world, z, -15000.0)
 		var line: String = "z %5.0f: waterline x %8.1f;" % [z, shore]
 		for up in [10.0, 25.0, 60.0, 150.0, 300.0]:
 			var under: Array = world.structures.surface_at(shore + up, z, world.terrain)
