@@ -84,6 +84,12 @@ func _fight(n: int, holds: bool, coming: int) -> Dictionary:
 	# The holding wave, set up in its line at the end of its road, its
 	# platoon on foot between its pairs' tanks.
 	var held: Array = HopeTest._held_places(march)
+	# On the ridge, the convoy keeps back convoy_back_m behind the line as in
+	# the game, over the crest.
+	if OS.get_environment("RIDGE") != "":
+		for i in march.wave.size():
+			if Column.ROLES[march.wave[i]] == Column.Role.TRUCK:
+				held[1][i] = float(held[1][i]) - HopeTest.HOLD_CONVOY_M + float(march.convoy_back_m)
 	var unit: RefCounted = HopeTest._unit(world, march, sight_numbers, [[0.0, ROAD_BACK_M], [0.0, 0.0]], ROAD_BACK_M,
 			held[1], 0, HopeTest.Role.HOLDS, Column, held[0])
 	var column: RefCounted = unit.column
