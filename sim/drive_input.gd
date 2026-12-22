@@ -14,9 +14,11 @@ const FIRE: int = 1
 const COVER: int = 2
 const DIG: int = 4
 ## A squad's own buttons (squad.gd): spread its men out in open order (let
-## go, they close up), and get off the vehicle it rides.
+## go, they close up), get off the vehicle it rides, and get on the one it
+## stands beside.
 const SPREAD: int = 8
 const GET_OFF: int = 16
+const GET_ON: int = 32
 
 ## Forward is positive, -1 (full reverse) to 1.
 var throttle: float = 0.0
