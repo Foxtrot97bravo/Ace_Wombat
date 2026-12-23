@@ -2,7 +2,10 @@
 ## fights ahead of the gate, job k of 2, keeping each record where the gate
 ## reads it back (tests/front_line_pull_back_gate_test.gd's fight()), so two
 ## jobs fill it on two cores and a restart loses one fight at most.
-## Run: godot --headless --path . --script res://wip/gate_fill.gd -- <job 0 or 1>
+## Run: godot --headless --path . --script res://wip/gate_fill.gd -- <job 0 or 1> [reverse]
+## ("reverse" works through the job's fights from the last, to help a job
+## still running finish from the other end; a fight already kept is read
+## back, not fought.)
 extends SceneTree
 
 const Gate = preload("res://tests/front_line_pull_back_gate_test.gd")
@@ -30,7 +33,10 @@ func _initialize() -> void:
 	for n in Gate.ATTACK_FIGHTS:
 		work.append([n, Column, ApartBaseCommand, true])
 		work.append([n, Column, ChargingJoinBaseCommand, true])
-	for i in work.size():
+	var order: Array = range(work.size())
+	if args.size() > 1 and args[1] == "reverse":
+		order.reverse()
+	for i in order:
 		if (i / 2) % 2 != job:
 			continue
 		var item: Array = work[i]
