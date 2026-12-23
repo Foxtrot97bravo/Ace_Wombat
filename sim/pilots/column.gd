@@ -67,10 +67,12 @@
 ## Before that, it decides for itself to pull back once the fight in front of
 ## it is lost (the True Star; _pull_back): its hope down to pull_back_hope and
 ## no way to win as its crews see it, counting every enemy they have seen
-## within known_s, not only those in sight: before it has lost any fighting
-## member, outnumbered more than pull_back_odds to one; after, losing them to
-## fire it can't answer, or, at the rate the fight has gone, due to break
-## before the enemy does (_cant_win). Until then
+## within known_s, not only those in sight: outnumbered more than
+## pull_back_odds to one; losing members to fire it can't answer, its crews seeing none of
+## the enemy fighting it and having seen none of them go up; or outnumbered
+## more than pull_back_trade_odds to one and, at the rate the fight has gone,
+## still outnumbered by the time it has lost all it can before breaking
+## (_cant_win). Until then
 ## it attacks, and a unit that's winning never pulls back; one told to hold
 ## (holds) never does, holding until it breaks. Pulling back, its crews
 ## throw their smoke (a screen where each turret points), and it turns back
@@ -1268,32 +1270,33 @@ func _beaten() -> bool:
 			and hope.hope <= float(numbers.get("pull_back_hope", -1.0)) and _cant_win()
 
 
-## Whether it can't win the fight in front of it, as its crews see it,
-## counting the enemies they know of (_known_enemies). With none of its
-## fighting members lost yet (its supply trucks left out: a truck shot behind
-## the line says nothing of whether the line can win), all it has to go on is
-## numbers: the enemies are more than pull_back_odds times its friends (its
-## own living members and the friends they see). Once it has lost some: it
-## sees none of the enemy and has seen none go up, so it can't hurt whatever
-## is hurting it; or, at the rate the fight has gone (the enemies its crews
-## have seen go up for each fighting member it has lost), by the time it has
-## lost all it can before it breaks (its break share of its strength, hope.gd)
-## it will have put out of the fight fewer than the enemy has still to lose
-## before it breaks, taking the enemy to break at the same share of its
-## strength as it knows it (the enemies known and those seen go up). A fight
-## is won when the other side breaks, not when it is gone.
+## Whether it can't win the fight in front of it, as its crews see it: the
+## enemies they know of (_known_enemies) are more than pull_back_odds times
+## its friends (its own living members and the friends they see); it has lost
+## fighting members (its supply trucks left out: a truck shot behind the line
+## says nothing of whether the line can win), and they see none of the enemy
+## fighting it and have seen none of them go up, so it can't hurt whatever is
+## hurting it; or more than
+## pull_back_trade_odds times, and at the rate the fight has gone, the
+## enemies they have seen go up for each fighting member it has lost, those
+## enemies would still outnumber its friends by the time it has lost all it
+## can lose before it breaks (its break share of its strength, hope.gd; a man
+## counts man_share of a vehicle). With no fighting member lost yet, the last
+## two give it no reason to think so.
 func _cant_win() -> bool:
 	var enemies: float = _known_enemies()
-	var lost: float = _fighting_lost()
-	if lost <= 0.0:
-		return enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends
-	if enemies <= 0.0 and hope.killed == 0:
+	if enemies > float(numbers.get("pull_back_odds", INF)) * hope.seen_friends:
 		return true
-	var killed: float = float(hope.killed)
+	var lost: float = _fighting_lost()
+	if lost > 0.0 and enemies <= 0.0 and hope.killed == 0:
+		return true
+	if enemies <= float(numbers.get("pull_back_trade_odds", 1.0)) * hope.seen_friends:
+		return false
+	if lost <= 0.0:
+		return false
 	var can_lose: float = maxf(hope.break_share * hope.weight() - hope.weight_lost(), 0.0)
-	var will_put_out: float = can_lose * killed / lost
-	var must_put_out: float = hope.break_share * (enemies + killed) - killed
-	return will_put_out < must_put_out
+	var trade: float = float(hope.killed) / lost
+	return enemies - can_lose * trade > hope.seen_friends - can_lose
 
 
 ## What it has lost of its fighting strength, in vehicles as hope.gd weighs
