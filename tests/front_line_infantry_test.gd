@@ -38,7 +38,9 @@
 ## Anti-tank weapons hit as the gunner lays them (gunner.gd, used as it is,
 ## measured from outside): a squad with a recoilless rifle wrecks a supply
 ## truck, a scout car and an anti-air vehicle crossing side-on 300 m off,
-## each with one hit, and a tank standing side-on with two; one with a
+## each with one hit, and puts a tank standing side-on out of the fight with
+## one, the hit leaving it so worn down that its crew bails out and leaves it
+## (Front Line piece 13's bail-outs; before them it took two); one with a
 ## one-shot launcher wrecks a scout car 150 m off with its one rocket. A
 ## tank's front turns them: a tank facing the recoilless rifle 300 m off
 ## takes all six rounds and is not wrecked, and facing the launcher 150 m off
@@ -523,6 +525,7 @@ static func duel(kind: String, target_kind: String, range_m: float, crossing: fl
 			break
 	out.damage = full - maxf(target.structure, 0.0)
 	out.wrecked = target.wrecked
+	out.abandoned = target.get("abandoned") == true
 	return out
 
 
@@ -544,13 +547,15 @@ func test_anti_tank_weapons_hit_as_laid() -> Dictionary:
 	var light_ok: bool = true
 	for kind in lighter:
 		light_ok = light_ok and lighter[kind].wrecked and lighter[kind].hits == 1
-	var passed: bool = light_ok and side_on.wrecked and side_on.hits == 2 and rocket.wrecked and rocket.hits == 1 \
+	var passed: bool = light_ok and side_on.wrecked and side_on.abandoned and side_on.hits == 1 and rocket.wrecked \
+			and rocket.hits == 1 \
 			and front.shots == 6 and front.hits > 0 and not front.wrecked \
 			and rocket_front.hits == 1 and absf(rocket_front.damage - direct * share) < 0.01 and not rocket_front.wrecked \
 			and beyond[0] == 0 and beyond[1] == 0 and on_the_run == 0
 	var caught: bool = c_front.wrecked
 	var says: Callable = func(r: Dictionary) -> String:
-		return "%d shots, %d hits, %.0f damage%s" % [r.shots, r.hits, r.damage, ", wrecked" if r.wrecked else ""]
+		return "%d shots, %d hits, %.0f damage%s" % [r.shots, r.hits, r.damage,
+				(", abandoned, its crew out" if r.get("abandoned", false) else ", wrecked") if r.wrecked else ""]
 	return {
 		"name": "Anti-tank weapons hit as laid",
 		"passed": passed and caught,
