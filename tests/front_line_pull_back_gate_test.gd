@@ -27,6 +27,14 @@
 ## given way; an enemy wave that starts to pull back after the measured wave
 ## gave way pulled back from a fight it was winning.
 ##
+## Each fight's record is kept in user://pull_back_gate/<key>/, the key a
+## hash of every file the fights can depend on (sim/, data/, native/bin/,
+## the test's controls, this file and the hope test it borrows from), so a
+## run cut off by a restart picks up where it stopped, and fights already
+## fought on the same code by wip/gate_fill.gd (two at once, one a core) are
+## read back rather than fought again. The sim is the same every time from
+## the same start, so a kept record is the fight itself.
+##
 ## Controls, each deciding on a few of the same fights and held against the
 ## gate's own wave held on them, each caught by the gate: a wave that pulls
 ## back on its hope alone (pulls back from fights held would win), one that
@@ -245,9 +253,64 @@ static func _by_kind(r: Dictionary) -> String:
 	return "; ".join(parts)
 
 
+## Where kept records live: one folder per hash of the code and data.
+const KEPT_DIR: String = "user://pull_back_gate"
+## The folders and files whose contents the fights depend on.
+const DEPENDS_ON: Array = ["res://sim", "res://data", "res://native/bin", "res://tests/controls",
+	"res://tests/front_line_pull_back_gate_test.gd", "res://tests/front_line_hope_test.gd"]
+
+static var _key: String = ""
+
+
 ## Fight n, its measured wave from `column_script` under a base from
-## `base_script`, told to hold or not.
+## `base_script`, told to hold or not: the record kept for it on this code if
+## there is one, else fought and kept.
 static func fight(n: int, holds: bool, column_script: GDScript, base_script: GDScript) -> Dictionary:
+	var path: String = "%s/%s/%d_%s_%s_%s.json" % [KEPT_DIR, source_key(), n, "held" if holds else "decides",
+		column_script.resource_path.get_file().get_basename(), base_script.resource_path.get_file().get_basename()]
+	if FileAccess.file_exists(path):
+		var kept: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if kept is Dictionary:
+			return kept
+	var r: Dictionary = _fight(n, holds, column_script, base_script)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(r))
+	return r
+
+
+## A hash of every file the fights depend on (DEPENDS_ON), worked out once.
+static func source_key() -> String:
+	if _key != "":
+		return _key
+	var files: Array = []
+	for root in DEPENDS_ON:
+		if root.ends_with(".gd"):
+			files.append(root)
+		else:
+			_list_files(root, files)
+	files.sort()
+	var lines: PackedStringArray = []
+	for f in files:
+		lines.append("%s %s" % [f, FileAccess.get_md5(f)])
+	_key = "\n".join(lines).md5_text()
+	return _key
+
+
+static func _list_files(dir_path: String, out: Array) -> void:
+	var dir: DirAccess = DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for f in dir.get_files():
+		if not f.ends_with(".import") and not f.ends_with(".uid"):
+			out.append(dir_path.path_join(f))
+	for d in dir.get_directories():
+		_list_files(dir_path.path_join(d), out)
+
+
+## Fight n, fought.
+static func _fight(n: int, holds: bool, column_script: GDScript, base_script: GDScript) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6007 + 7919 * n
 	var attack: bool = n % 2 == 0
@@ -315,7 +378,7 @@ static func fight(n: int, holds: bool, column_script: GDScript, base_script: GDS
 		var now: float = snappedf(tick / SimConstants.TICK_RATE, 0.1)
 		if r.pulled_s < 0.0 and measured.pulling_back:
 			r.pulled_s = now
-			r.spot = snappedf(measured.fall_back_to, 1.0)
+			r.spot = snappedf(measured.fall_back_to, 1.0) if measured.fall_back_to > -INF else -1.0
 		if r.broke_s < 0.0 and measured.broken:
 			r.broke_s = now
 		# Giving way, its base sends its next wave.
