@@ -33,11 +33,28 @@ func _initialize() -> void:
 	for n in Gate.ATTACK_FIGHTS:
 		work.append([n, Column, ApartBaseCommand, true])
 		work.append([n, Column, ChargingJoinBaseCommand, true])
-	var order: Array = range(work.size())
+	# Shared out between the two jobs by how long each fight takes, the
+	# longest first (holding against three takes about 400 s twinned, an
+	# attack 170, holding against two 45; a control fights only its decider).
+	var cost: Array = []
+	for i in work.size():
+		var n: int = work[i][0]
+		var deciding_only: bool = work[i][3]
+		var c: float = 170.0 if n % 2 == 0 else (400.0 if n % 4 == 3 else 45.0)
+		cost.append(c * (0.5 if deciding_only else 1.0))
+	var by_cost: Array = range(work.size())
+	by_cost.sort_custom(func(a: int, b: int) -> bool: return cost[a] > cost[b] or (cost[a] == cost[b] and a < b))
+	var load: Array = [0.0, 0.0]
+	var job_of: Dictionary = {}
+	for i in by_cost:
+		var j: int = 0 if load[0] <= load[1] else 1
+		job_of[i] = j
+		load[j] += cost[i]
+	var order: Array = by_cost.duplicate()
 	if args.size() > 1 and args[1] == "reverse":
 		order.reverse()
 	for i in order:
-		if (i / 2) % 2 != job:
+		if job_of[i] != job:
 			continue
 		var item: Array = work[i]
 		var t0: int = Time.get_ticks_msec()
