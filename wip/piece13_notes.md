@@ -73,15 +73,26 @@ pull-back, won. So the 2x may not hold over the whole mix: it holds where the
 way back is in the enemy's sight, not where cover is close behind.
 
 Gate run: the gate keeps each fight's record under a hash of the code and
-data (user://pull_back_gate/<key>/), and wip/gate_fill.gd fills them in two
-jobs, one a core. Restarted from scratch 20:46 EST on commit 87b46ef (key
-1ce8c1f65f3f4fefeeeabc2c6e1b0e66) after a beaten wave was found not to join a
-next wave already set up and fighting (fight 11: it fell back through it):
-base_command.gd now joins them. About 100 minutes. After a restart, start
-both jobs again (godot ... wip/gate_fill.gd -- 0, and -- 1); then run the
-gate test, which reads the records back.
-Still to rerun after the gate (lost to the restart): the infantry, cover and
-ammunition suites (columns suite passed 6 of 6 on 0cd7946).
+data it depends on (user://pull_back_gate/<key>/), and wip/gate_fill.gd fills
+them in two jobs, one a core. Restarted from scratch 21:22 EST on commit
+bafc87c (key b556ce19392c773394c8f9c1b6192eb1), after: a beaten wave now
+joins a next wave already set up and fighting (fight 11 fell back through
+one); a try at judging a lost fight by who breaks first was reverted (it
+broke Waves fight it out's meeting 4 and didn't stop fight 43); the
+footslogging control's seat claim was fixed (the infantry suite hadn't
+compiled since the nearest-seat change; the load check missed it because it
+only read the last line). About 100 minutes. After a restart, start both jobs
+again (godot ... wip/gate_fill.gd -- 0, and -- 1); then run the gate test,
+which reads the records back.
+
+Fight 43 (holding against three, cover 629 m back): the wave pulls back at
+21 s, outnumbered more than two to one counting a wave that had already broken
+(its vehicles not yet seen running), while its held twin wins at 35 s. Expect
+the gate to count it as pulling back from a fight it was winning.
+Still to rerun after the gate: the infantry suite (it didn't compile until
+c4cc80c), and the cover and ammunition suites (lost to a restart). The columns
+suite passed 6 of 6 on 0cd7946; the waves suite 3 of 3 and the short Breaking
+on hope run held on 0cd7946.
 
 ## Known risk seen on the way
 
