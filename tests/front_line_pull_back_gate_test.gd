@@ -29,7 +29,7 @@
 ##
 ## Each fight's record is kept in user://pull_back_gate/<key>/, the key a
 ## hash of every file the fights can depend on (sim/, data/, native/bin/,
-## the test's controls, this file and the hope test it borrows from), so a
+## the controls it uses, this file and the hope test it borrows from), so a
 ## run cut off by a restart picks up where it stopped, and fights already
 ## fought on the same code by wip/gate_fill.gd (two at once, one a core) are
 ## read back rather than fought again. The sim is the same every time from
@@ -256,8 +256,11 @@ static func _by_kind(r: Dictionary) -> String:
 ## Where kept records live: one folder per hash of the code and data.
 const KEPT_DIR: String = "user://pull_back_gate"
 ## The folders and files whose contents the fights depend on.
-const DEPENDS_ON: Array = ["res://sim", "res://data", "res://native/bin", "res://tests/controls",
-	"res://tests/front_line_pull_back_gate_test.gd", "res://tests/front_line_hope_test.gd"]
+const DEPENDS_ON: Array = ["res://sim", "res://data", "res://native/bin",
+	"res://tests/front_line_pull_back_gate_test.gd", "res://tests/front_line_hope_test.gd",
+	"res://tests/controls/hope_only_column.gd", "res://tests/controls/late_column.gd",
+	"res://tests/controls/smokeless_column.gd", "res://tests/controls/apart_base_command.gd",
+	"res://tests/controls/charging_join_base_command.gd", "res://tests/controls/charging_base_command.gd"]
 
 static var _key: String = ""
 
