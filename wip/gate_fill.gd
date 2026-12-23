@@ -1,0 +1,47 @@
+## Scratch (Operation Poseidon's wip/): fights the Pulling back pays gate's
+## fights ahead of the gate, job k of 2, keeping each record where the gate
+## reads it back (tests/front_line_pull_back_gate_test.gd's fight()), so two
+## jobs fill it on two cores and a restart loses one fight at most.
+## Run: godot --headless --path . --script res://wip/gate_fill.gd -- <job 0 or 1>
+extends SceneTree
+
+const Gate = preload("res://tests/front_line_pull_back_gate_test.gd")
+const Column = preload("res://sim/pilots/column.gd")
+const BaseCommand = preload("res://sim/pilots/base_command.gd")
+const HopeOnlyColumn = preload("res://tests/controls/hope_only_column.gd")
+const LateColumn = preload("res://tests/controls/late_column.gd")
+const SmokelessColumn = preload("res://tests/controls/smokeless_column.gd")
+const ApartBaseCommand = preload("res://tests/controls/apart_base_command.gd")
+const ChargingJoinBaseCommand = preload("res://tests/controls/charging_join_base_command.gd")
+
+
+func _initialize() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var job: int = int(args[0]) if args.size() > 0 else 0
+	print("key %s" % Gate.source_key())
+	var work: Array = []
+	for n in Gate.PAIRS:
+		work.append([n, Column, BaseCommand, false])
+	for n in Gate.HOLD_TWO_FIGHTS:
+		work.append([n, HopeOnlyColumn, BaseCommand, true])
+	for n in Gate.HOLD_THREE_FIGHTS:
+		work.append([n, LateColumn, BaseCommand, true])
+		work.append([n, SmokelessColumn, BaseCommand, true])
+	for n in Gate.ATTACK_FIGHTS:
+		work.append([n, Column, ApartBaseCommand, true])
+		work.append([n, Column, ChargingJoinBaseCommand, true])
+	for i in work.size():
+		if (i / 2) % 2 != job:
+			continue
+		var item: Array = work[i]
+		var t0: int = Time.get_ticks_msec()
+		var d: Dictionary = Gate.fight(item[0], false, item[1], item[2])
+		var line: String = "%d %s %s decides: pulled %.1f broke %.1f won %.1f joined %.1f kept %s" % [item[0],
+				item[1].resource_path.get_file(), item[2].resource_path.get_file(), d.pulled_s, d.broke_s, d.won_s,
+				d.joined_s, d.kept]
+		if d.pulled_s >= 0.0 and not item[3]:
+			var h: Dictionary = Gate.fight(item[0], true, item[1], item[2])
+			line += " | held: broke %.1f won %.1f kept %s" % [h.broke_s, h.won_s, h.kept]
+		print("%s (%.0f s)" % [line, (Time.get_ticks_msec() - t0) / 1000.0])
+	print("job %d done" % job)
+	quit()
