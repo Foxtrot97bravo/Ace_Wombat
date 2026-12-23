@@ -1,4 +1,4 @@
-# Front Line piece 13: where it stands (22 December 2026)
+# Front Line piece 13: where it stands (22 December 2026, evening)
 
 ## Kish's decision, 22 December (locked into the True Star, rev 88, and the Build plan, rev 139)
 
@@ -10,63 +10,69 @@
   it and they go on together, for no tickets.
 - Waves carry smoke grenades: a low screen hides them from the enemy's tanks
   and crews for about a minute, not from jets overhead. Popped to fall back,
-  and to get hull-down where they stand when both sides are caught in the
-  open.
-- The tanks' guns stay as they are (modern stabilized guns hit on the move);
-  the answer is smoke and the ground. No wide flanking.
-- The gate now measures what a wave keeps (not brings home), still twice.
+  and to get hull-down where they stand when caught under fire in the open.
+- The tanks' guns stay as they are; the answer is smoke and the ground. No
+  wide flanking.
+- The gate measures what a wave keeps (not brings home), still twice.
+- True Star suggestion waiting for Kish (rev 90): the smoke line's "when it
+  and the enemy are both caught in the open" reworded to "when it comes
+  under fire in the open", as built.
 
-Next to build (tasks 73-77): smoke grenades in the world; falling back to the
-next spot; smoke to get hull-down under fire in the open; the next wave
-joining where they meet; tests, then the gate.
+## Built and tested (all on sim-core)
 
-Bail-outs, pulling back and regrouping. Scratch notes so a reset loses
-nothing; the Build plan gets the results when the piece is done.
+- Tickets, bail-outs, regrouping at home: as before, tests pass.
+- Smoke grenades: two salvos per tank, anti-air vehicle and scout car; a
+  screen of five low columns 35 m ahead where the turret points; hides from
+  ground crews for about a minute, not from jets. "Smoke hides a wave" passes.
+- Falling back: a beaten wave smokes, falls back to the nearest spot out of
+  sight of every enemy its crews saw (searched back from its main body's
+  rear, not its convoy), sets up there facing the enemy and digs in. Having
+  seen no enemy (fire it can't answer), the spot is out of sight of its road
+  ahead. "A beaten wave falls back to the next spot" passes.
+- Joining: a wave holding its spot, or still pulling back in order, joins its
+  side's next wave down the same road once that wave, on the march, comes
+  within 300 m. "A wave joins the next where they meet" passes.
+- Under fire: a wave on the march that comes under fire sets up where it
+  stands and smokes, whether or not it sees who's firing.
+- Beaten: hope down to 0.6 and can't win, counting every enemy its crews saw
+  within 60 s (known_s; smoke doesn't make them go away) and not seen running:
+  outnumbered more than 2 to 1; losing fighting members to fire it can't
+  answer; or, at any odds, losing the trade so it would still be outnumbered
+  when it has lost all it can. Supply trucks are left out of what it weighs
+  as losses (trucks shot behind the line said nothing about the line and made
+  waves pull back from fights they then won).
+- Salvos: pulling back, the next salvo goes 20 s after the last (smoke_again_s,
+  was 50: a wave driving back leaves its first screen's shadow in about 30 s).
 
-## Built and tested
+## Found on the way
 
-- Tickets: a wave costs its vehicles and its squads (24). Tickets test passes.
-- Bail-outs: crews get out at 30% structure left, beside the vehicle on its
-  left; a one-hit wreck takes its crew; abandoned vehicles count as lost,
-  don't burn; crews join their wave (base_command.gd's take_crews).
-  "Crews bail out" passes with three controls.
-- Regrouping: whatever of a beaten wave is home (within home_m, now 600 m)
-  rides out with the next wave down its road, no tickets again; the beaten
-  wave is let go once all of it alive is handed on. "What gets home rides
-  out again" passes with two controls.
-- Pulling back (column.gd): decided at hope <= pull_back_hope (0.6) when it
-  can't win: outnumbered more than pull_back_odds (2) to one, or at the rate
-  it's trading losses still outnumbered when it has lost all it can before
-  breaking. Goes home at 35 km/h, firing, squads on foot picking up seats.
-  While pulling back, the enemy's numbers and advance no longer drain its
-  hope. An enemy still firing (or within with_firing_m, 300 m, of one that
-  is) isn't running: no rout lift, no chase.
-- Tests changed: waves meetings and the hope gate's fights take in bailed-out
-  crews (orphan crews standing still kept fights going: "Waves fight it out"
-  failed on the pre-pull-back code for that reason; rerun needed).
+- Attacking waves never pulled back from hull-down defenders they couldn't
+  see (they were never "sighted", and can't-win needed enemies in sight); they
+  marched on under fire and broke. Fixed by the under-fire and unanswered-fire
+  rules above.
+- Truck losses in the open made a holding wave pull back from a fight it
+  would have won (its held twin won). Fixed by leaving trucks out.
+- The pull_back_trade_odds 1.5 patch for that made even meetings end with
+  both waves broken ("Waves fight it out" failed, 2 of 8). With trucks left
+  out, the patch is no longer needed: set to 0, meetings 0 and 6 end right.
+- Smoke from setting up under fire also covers a wave that later breaks, so
+  an attacking wave held until it breaks gets away nearly as well as one that
+  pulls back.
 
-## Open: the "Pulling back pays" gate (needs Kish)
+## The gate (tests/front_line_pull_back_gate_test.gd)
 
-wip/pull_back_probe.gd runs one wave holding a line against two or three
-coming on, deciding for itself and told to hold.
+50 twin fights, two kinds turn about: attacking over a ridge into a wave set
+up hull-down (the attacker measured), and holding against two or three waves
+with cover 150-1200 m behind (the holder measured). Controls: pulling back on
+hope alone, late, without smoke, never joining, charging for joining.
 
-- Flat ground, the first rule (hope 0.4 and outnumbered): pulled back from a
-  fight it would have won (2 waves; the attackers were about to break), then
-  lost all 20 vehicles driving 1.5 km home in sight of their guns.
-- Open ground is a killing field: the gunner hits 22 of 24 at up to 3 km,
-  moving or not, so a wave pulling back in order and one running are shot up
-  alike while in sight.
-- Facing 2-3 times its numbers, hope runs out in about 17 s with 2 vehicles
-  lost, so holding until it breaks costs little before the break.
-- Low ridge (line on the forward slope, crest 150 m behind, road home over
-  it), 3 waves coming on, current rule: pulling back brought home 34 vehicles
-  and 92 men in 3 fights, holding 19 and 74 (1.8x and 1.2x). Each wave that
-  pulled back still broke 10 to 17 s later, climbing to the crest under fire.
-- 2 waves coming on: 2 of 3 fights it held and won; in 1 it pulled back at
-  hope 0.17 from a fight its held twin won 9 s later.
+Probe numbers before the run (wip/gate_probe.gd): attacks 18 kept against 16
+held (1.1x, every attacker pulls back); holding against three with cover
+580-1026 m back 14 against 2 and 7 against 2; holding against two: no
+pull-back, won. So the 2x may not hold over the whole mix: it holds where the
+way back is in the enemy's sight, not where cover is close behind.
 
-Each 3-wave fight pair takes about 5 min to run, so a 100-fight gate is
-about 2 to 4 hours.
+Gate run started 19:00 EST on commit 0cd7946; about 3 hours.
 
 ## Known risk seen on the way
 
