@@ -4,7 +4,7 @@
 extends "res://sim/pilots/column.gd"
 
 
-func _claim_seats(trucks_only: bool = false) -> void:
+func _claim_seats(trucks_only: bool = false, nearest: bool = false) -> void:
 	_claims = {}
 
 
