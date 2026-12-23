@@ -72,12 +72,14 @@ held (1.1x, every attacker pulls back); holding against three with cover
 pull-back, won. So the 2x may not hold over the whole mix: it holds where the
 way back is in the enemy's sight, not where cover is close behind.
 
-Gate run started 19:00 EST on commit 0cd7946 was lost to an environment
-restart at 19:40. The gate now keeps each fight's record under a hash of the
-code and data (user://pull_back_gate/<key>/), and wip/gate_fill.gd fills them
-in two jobs (one a core): started 19:46 on commit bf9aaed, key
-1b80e4deb6576e1e3299a61062133d22. After a restart, start both jobs again;
-then run the gate test, which reads the records back.
+Gate run: the gate keeps each fight's record under a hash of the code and
+data (user://pull_back_gate/<key>/), and wip/gate_fill.gd fills them in two
+jobs, one a core. Restarted from scratch 20:46 EST on commit 87b46ef (key
+1ce8c1f65f3f4fefeeeabc2c6e1b0e66) after a beaten wave was found not to join a
+next wave already set up and fighting (fight 11: it fell back through it):
+base_command.gd now joins them. About 100 minutes. After a restart, start
+both jobs again (godot ... wip/gate_fill.gd -- 0, and -- 1); then run the
+gate test, which reads the records back.
 Still to rerun after the gate (lost to the restart): the infantry, cover and
 ammunition suites (columns suite passed 6 of 6 on 0cd7946).
 
