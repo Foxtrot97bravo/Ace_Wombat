@@ -59,40 +59,40 @@
   an attacking wave held until it breaks gets away nearly as well as one that
   pulls back.
 
-## The gate (tests/front_line_pull_back_gate_test.gd)
+## The gate (tests/front_line_pull_back_gate_test.gd): did not pass
 
-50 twin fights, two kinds turn about: attacking over a ridge into a wave set
-up hull-down (the attacker measured), and holding against two or three waves
-with cover 150-1200 m behind (the holder measured). Controls: pulling back on
-hope alone, late, without smoke, never joining, charging for joining.
+Run once on commit bafc87c (key b556ce19392c773394c8f9c1b6192eb1, filled by
+wip/gate_fill.gd, then the test read the records back), 22 December 22:45:
 
-Probe numbers before the run (wip/gate_probe.gd): attacks 18 kept against 16
-held (1.1x, every attacker pulls back); holding against three with cover
-580-1026 m back 14 against 2 and 7 against 2; holding against two: no
-pull-back, won. So the 2x may not hold over the whole mix: it holds where the
-way back is in the enemy's sight, not where cover is close behind.
+- 50 fights, 37 twins: 37 pulled back, 13 never did (all 13 won: holding
+  against two).
+- Kept: pulling back 611 vehicles and 3,326 men, held until it broke 464 and
+  2,616: 1.32x and 1.27x (the gate wants 2x).
+  - attack (25 twins): 447 and 2,334 against 392 and 2,066 (1.14x). The held
+    attacker smoked when it first came under fire and got away under it.
+  - holding against three (12 twins): 164 and 992 against 72 and 550 (2.28x
+    and 1.80x).
+- Joins: 37 of 37 joined their side's next wave, 0 tickets more.
+- Fights 27, 43 and 47 (holding against three, cover 196-629 m back): pulled
+  back at 19-23 s from a fight its held twin won at 32-57 s, counting a wave
+  that had already broken among the enemies it knew of (its vehicles not yet
+  seen running); in 47 an enemy wave then pulled back too.
+- Controls: hope alone, no smoke, never joining, charging for joining caught;
+  pulling back late NOT caught (kept 4.5x: its smoke covered the run).
 
-Gate run: the gate keeps each fight's record under a hash of the code and
-data it depends on (user://pull_back_gate/<key>/), and wip/gate_fill.gd fills
-them in two jobs, one a core. Restarted from scratch 21:22 EST on commit
-bafc87c (key b556ce19392c773394c8f9c1b6192eb1), after: a beaten wave now
-joins a next wave already set up and fighting (fight 11 fell back through
-one); a try at judging a lost fight by who breaks first was reverted (it
-broke Waves fight it out's meeting 4 and didn't stop fight 43); the
-footslogging control's seat claim was fixed (the infantry suite hadn't
-compiled since the nearest-seat change; the load check missed it because it
-only read the last line). About 100 minutes. After a restart, start both jobs
-again (godot ... wip/gate_fill.gd -- 0, and -- 1); then run the gate test,
-which reads the records back.
+Waiting on Kish: whether the 2x should hold only where the way back is in the
+enemy's sight, and whether to keep working the can't-win rule for the 3
+fights it got wrong. A try at judging a lost fight by who breaks first
+(commit 56cfd46, reverted in cb2d68e) didn't fix fight 43 alone and broke
+Waves fight it out's meeting 4 (a winner pursuing into a wave that fell back
+to a spot); a fix would need that plus not counting a wave seen breaking.
 
-Fight 43 (holding against three, cover 629 m back): the wave pulls back at
-21 s, outnumbered more than two to one counting a wave that had already broken
-(its vehicles not yet seen running), while its held twin wins at 35 s. Expect
-the gate to count it as pulling back from a fight it was winning.
-Still to rerun after the gate: the infantry suite (it didn't compile until
-c4cc80c), and the cover and ammunition suites (lost to a restart). The columns
-suite passed 6 of 6 on 0cd7946; the waves suite 3 of 3 and the short Breaking
-on hope run held on 0cd7946.
+## Other suites after today's changes
+
+Columns 6 of 6, cover 5 of 5, ammunition 4 of 4, infantry 7 of 7 (its
+anti-tank check now expects a tank side-on out of the fight after one hit,
+its crew bailing out, as bail-outs make it), waves 3 of 3, the short
+Breaking on hope run holds. Results written into the Build plan (rev 143).
 
 ## Known risk seen on the way
 
