@@ -350,8 +350,12 @@ func _gather_home(r: int) -> Array:
 
 ## A wave holding a spot it fell back to (column.gd's holding_spot), or still
 ## pulling back to it or home in order, joins its side's next wave down the
-## same road once that wave, on the march, comes within join_m (columns.json)
-## of its line (pulling back, of its rearmost living vehicle): from there the
+## same road once that wave, on the march or set up and fighting its way on
+## (not broken, pulling back, holding a spot or dug in), comes within join_m
+## (columns.json) of its line (pulling back, of its rearmost living vehicle),
+## from behind or ahead, some of it no more than join_m past that either: a
+## beaten wave that falls back through a wave already in the fight joins it
+## there. From there the
 ## two are one wave, for no tickets, the arriving wave's vehicles first in
 ## each part of the marching order (scouts, the main body, the convoy) and
 ## then the other's, with every squad of both. The new wave goes on at the
@@ -369,10 +373,9 @@ func _join_where_they_meet(world: RefCounted) -> void:
 			continue
 		for c in range(h + 1, columns.size()):
 			var next: RefCounted = columns[c]
-			if route_of[c] != route_of[h] or next.broken or next.pulling_back or next.holding_spot \
-					or next.bounding or next.dug_in:
+			if route_of[c] != route_of[h] or next.broken or next.pulling_back or next.holding_spot or next.dug_in:
 				continue
-			if _foremost(next) >= meet - join:
+			if _foremost(next) >= meet - join and _rearmost(next) <= meet + join:
 				_merge(world, h, c)
 				return
 
